@@ -1,6 +1,5 @@
 import type {
   BackendId,
-  InstructionFileInfo,
   MemoryEntry,
   MemoryType,
   MethodName,
@@ -21,9 +20,6 @@ import {
 import { useApp } from '../../../state/app.tsx';
 
 export const skillKey = (s: SkillInfo) => `${s.scope}:${s.source ?? ''}:${s.plugin ?? ''}:${s.name}`;
-/** How Claude Code calls it: `/name`, a plugin's skill as `/plugin:name`. */
-export const callName = (s: SkillInfo) => (s.source === 'plugin' ? `/${s.plugin}:${s.name}` : `/${s.name}`);
-
 /** A value per repo, loaded while someone reads it and dropped when nobody does. */
 function perRepo<M extends MethodName>(
   method: M,
@@ -45,7 +41,7 @@ function usePerRepo<V>(family: LiveFamily<V | undefined>, repoId: string | null)
 
 /* ---------------- skills ---------------- */
 
-/** One list per repo ('' = no repo): Settings, the profile menu and its drill-ins share it. */
+/** One list per repo ('' = no repo): Settings reads the installed list. Chat can include repo skills. */
 const skillsFamily = createLiveStore({
   method: 'skills.list',
   params: (repoId: string) => (repoId ? { repoId } : {}),
@@ -74,24 +70,6 @@ export function useSkills(repoId: string | undefined, active = true) {
   return { skills, error: l.error, link, busy };
 }
 
-/* ---------------- instruction files ---------------- */
-
-const instructionsFamily = perRepo('skills.instructions', (repoId) => ({ repoId }));
-
-/** AGENTS.md and each CLI's own instruction file in a repo, with the one-click fix (shown first, D26). */
-export function useInstructions(repoId: string | undefined, active = true) {
-  const { api, toast } = useApp();
-  const { snap, store } = usePerRepo(instructionsFamily, repoId && active ? repoId : null);
-  const [fix, busy] = useAction(async (f: InstructionFileInfo) => {
-    if (!repoId || f.file === 'AGENTS.md') return undefined;
-    const next = await api.call('skills.instructions.fix', { repoId, file: f.file });
-    store?.set(next);
-    toast(`Updated ${f.file}`);
-    return next;
-  });
-  return { files: snap.data, error: snap.error, fix, busy };
-}
-
 /* ---------------- memory ---------------- */
 
 export type MemoryDraft = { id?: string; type: MemoryType; name: string; description: string; body: string };
@@ -118,7 +96,7 @@ export function useMemory(repoId: string | undefined, active = true) {
   const [share] = useAction(async (m: MemoryEntry) => {
     if (!repoId) return undefined;
     const r = await api.call('memory.share', { repoId, id: m.id });
-    toast('Added to AGENTS.md: every agent reads it');
+    toast('Added to AGENTS.md');
     return r;
   });
   return { list: snap.data, error: snap.error, save, forget, share };

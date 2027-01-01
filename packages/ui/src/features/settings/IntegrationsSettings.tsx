@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { SettingsGroup } from '../../design/layout.tsx';
+import { Empty, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
@@ -18,7 +18,6 @@ import { toolOf } from '../../domains/connectors/tools.ts';
 import { useApp } from '../../state/app.tsx';
 import { useOverlays } from '../../state/overlays.ts';
 import { IntegrationImport } from './IntegrationImport.tsx';
-import './integrations.css';
 
 type Dialog =
   | { kind: 'import' }
@@ -51,98 +50,94 @@ export function IntegrationsSettings() {
   const close = () => setDialog(null);
   const saved = (name: string) => {
     close();
-    toast(`${toolOf(name, connectors).label} saved. New sessions use it.`);
+    toast(`${toolOf(name, connectors).label} is available in new sessions.`);
   };
   const more = connectors && connectorCatalog.filter((entry) => !installedEntry(entry, connectors));
 
+  const actions = (
+    <div className="row gap-2">
+      <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'import' })}>
+        <Icon name="download" size="s" /> Import
+      </button>
+      <button
+        type="button"
+        className="btn sm pri"
+        disabled={!connectors}
+        onClick={(e) => setDialog({ kind: 'setup', origin: originOf(e) })}
+        data-testid="connector-add"
+      >
+        <Icon name="plus" size="s" /> Add
+      </button>
+    </div>
+  );
+  const catalog = more?.map((entry) => (
+    <SettingsRow
+      key={entry.id}
+      label={entry.name}
+      icon={<IntegrationMark name={entry.id} connectors={undefined} />}
+    >
+      <button
+        type="button"
+        className="btn sm"
+        aria-label={`Connect ${entry.name}`}
+        onClick={(e) => setDialog({ kind: 'setup', name: entry.id, origin: originOf(e) })}
+      >
+        Connect
+      </button>
+    </SettingsRow>
+  ));
+
   return (
-    <div className="cn-settings stack gap-4" data-testid="connectors">
-      <div className="settings-toolbar">
-        <span className="sp" />
-        <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'import' })}>
-          <Icon name="download" size="s" /> Import
-        </button>
-        <button
-          type="button"
-          className="btn sm pri"
-          disabled={!connectors}
-          onClick={(e) => setDialog({ kind: 'setup', origin: originOf(e) })}
-          data-testid="connector-add"
-        >
-          <Icon name="plus" size="s" /> Add
-        </button>
-      </div>
-      {error && (
-        <StatusNote title="Couldn’t load integrations" tone="error">
-          <div className="row wrap gap-2">
-            {error.message}
-            <button type="button" className="btn sm" onClick={() => void reload().catch(() => {})}>
-              Try again
-            </button>
-          </div>
-        </StatusNote>
-      )}
-      {!connectors && !error && (
-        <span className="sm t2" role="status">
-          Loading…
-        </span>
-      )}
-      {!!connectors?.length && (
-        <div className="settings-surface">
-          {connectors.map((c) => {
-            const on = switches.on(c);
-            const { label } = toolOf(c.name, connectors);
-            const health = connectorHealth({ ...c, enabled: on }, checks.get(c.name));
-            const open = (e: Parameters<typeof originOf>[0]) =>
-              setDialog({ kind: 'setup', name: c.name, origin: originOf(e) });
-            return (
-              <div key={c.name} className={on ? 'cn-item' : 'cn-item off'} data-testid="connector-row">
-                <button type="button" className="bare cn-open" onClick={open}>
-                  <IntegrationMark name={c.name} connectors={connectors} />
-                  <span className="stack min0">
-                    <b className="ell">{label}</b>
-                    <span className="sm t2 ell">{usedBy(jobs, c.name) ?? connectorDetail(c)}</span>
-                  </span>
+    <div className="stack gap-4" data-testid="connectors">
+      <SettingsGroup title={connectors?.length ? 'Installed' : 'Connect'} action={actions}>
+        {error && (
+          <div className="settings-block">
+            <StatusNote title="Couldn’t load integrations" tone="error">
+              <div className="row wrap gap-2">
+                {error.message}
+                <button type="button" className="btn sm" onClick={() => void reload().catch(() => {})}>
+                  Retry
                 </button>
-                {on && c.keyRejected ? (
-                  <button type="button" className="btn sm" onClick={open}>
-                    New key
-                  </button>
-                ) : (
-                  health && (
-                    <span className="cn-state" data-testid="connector-state">
-                      <Dot tone={health.tone} /> {health.label}
-                    </span>
-                  )
-                )}
-                <Toggle on={on} label={label} onChange={(next) => switches.flip(c, next)} />
               </div>
-            );
-          })}
-        </div>
-      )}
-      {!!more?.length && (
-        <SettingsGroup title={connectors?.length ? 'Connect more' : 'Connect'}>
-          <div className="cn-catalog">
-            {more.map((entry) => (
-              <div key={entry.id} className="cn-service">
-                <IntegrationMark name={entry.id} connectors={undefined} />
-                <span className="stack grow min0">
-                  <b>{entry.name}</b>
-                  <span className="sm t2">{entry.description}</span>
+            </StatusNote>
+          </div>
+        )}
+        {!connectors && !error && <Empty>Loading integrations</Empty>}
+        {connectors?.length === 0 && catalog}
+        {connectors?.map((c) => {
+          const on = switches.on(c);
+          const { label } = toolOf(c.name, connectors);
+          const health = on ? connectorHealth({ ...c, enabled: on }, checks.get(c.name)) : undefined;
+          const open = (e: Parameters<typeof originOf>[0]) =>
+            setDialog({ kind: 'setup', name: c.name, origin: originOf(e) });
+          return (
+            <SettingsRow
+              key={c.name}
+              label={label}
+              hint={usedBy(jobs, c.name) ?? connectorDetail(c)}
+              icon={<IntegrationMark name={c.name} connectors={connectors} />}
+              testId="connector-row"
+            >
+              {health && (
+                <span className="cn-state" data-testid="connector-state">
+                  <Dot tone={health.tone} /> {health.label}
                 </span>
-                <button
-                  type="button"
-                  className="btn sm"
-                  aria-label={`Connect ${entry.name}`}
-                  onClick={(e) => setDialog({ kind: 'setup', name: entry.id, origin: originOf(e) })}
-                >
-                  Connect
-                </button>
-              </div>
-            ))}
-          </div>
-        </SettingsGroup>
+              )}
+              <Toggle on={on} label={label} onChange={(next) => switches.flip(c, next)} />
+              <button
+                type="button"
+                className="btn sm"
+                aria-label={`${on && c.keyRejected ? 'Replace key for' : 'Edit'} ${label}`}
+                onClick={open}
+              >
+                {on && c.keyRejected ? 'New key' : 'Edit'}
+              </button>
+            </SettingsRow>
+          );
+        })}
+      </SettingsGroup>
+      {!!connectors?.length && !!catalog?.length && (
+        <SettingsGroup title="Connect more">{catalog}</SettingsGroup>
       )}
       {dialog?.kind === 'import' && (
         <IntegrationImport

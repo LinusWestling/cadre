@@ -20,7 +20,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
     try {
       setCanUndo(await change());
     } catch {
-      throw new Error('Could not save appearance. Please try again.');
+      throw new Error('Couldn’t save appearance.');
     }
   });
   const edit = (patch: LookPatch) => void run(() => editor.edit(patch));
@@ -59,7 +59,6 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
             type="button"
             className="bare"
             key={skin}
-            title={styles[skin][2]}
             onClick={() => edit({ skin })}
             aria-pressed={appearance.skin === skin}
           >
@@ -78,8 +77,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
           Surprise me
         </button>
         <button type="button" className="btn ghost sm" onClick={onMore}>
-          Open in Settings
-          <Icon name="cr" size="s" />
+          Open settings
         </button>
       </div>
     </div>

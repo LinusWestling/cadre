@@ -54,7 +54,7 @@ it('allows unverified remote OAuth setup while keeping failed and disabled state
 
   const on = { enabled: true, keyRejected: false };
   expect(connectorHealth(on, auth)?.label).toBe('Sign-in needed');
-  expect(connectorHealth(on, refused)?.label).toBe('No answer');
+  expect(connectorHealth(on, refused)?.label).toBe('Check failed');
   expect(connectorHealth({ ...on, enabled: false }, auth)?.label).toBe('Off');
 });
 
@@ -63,9 +63,9 @@ it('says what a row knows about a server, and nothing before it was used or chec
   const ok: ConnectorCheck = { ok: true, kind: 'ok', message: 'Connected', tools: ['search'] };
   const refused: ConnectorCheck = { ok: false, kind: 'refused', message: 'Refused', tools: null };
   expect(connectorHealth(on)).toBeUndefined();
-  expect(connectorHealth(on, 'testing')?.label).toBe('Connecting…');
+  expect(connectorHealth(on, 'testing')?.label).toBe('Connecting');
   expect(connectorHealth(on, ok)?.label).toBe('Connected');
-  expect(connectorHealth(on, refused)?.label).toBe('No answer');
+  expect(connectorHealth(on, refused)?.label).toBe('Check failed');
   // A rejected key is known without a test, and an off server is off before anything else.
   expect(connectorHealth({ ...on, keyRejected: true })?.label).toBe('Key rejected');
   expect(connectorHealth({ ...on, keyRejected: true }, ok)?.label).toBe('Key rejected');
@@ -81,7 +81,7 @@ it.each([
   const draft = catalogDraft(entry);
   expect(draft.url).toBe(url);
   draft.secrets[0]!.value = 'sample';
-  expect(toSaveParams(draft).connector.headers).toEqual({ Authorization: prefix + 'sample' });
+  expect(toSaveParams(draft).connector.headers).toEqual({ Authorization: `${prefix}sample` });
   expect(catalogDraft(entry).secrets[0]!.value).toBe('');
   const saved: Connector = {
     name: 'team',
@@ -94,9 +94,9 @@ it.each([
   const edit = catalogEditDraft(saved);
   expect(toSaveParams(edit).connector.headers).toEqual({ Authorization: null });
   edit.secrets[0]!.value = 'replacement';
-  expect(toSaveParams(edit).connector.headers).toEqual({ Authorization: prefix + 'replacement' });
-  edit.secrets[0]!.value = prefix + 'already';
-  expect(toSaveParams(edit).connector.headers).toEqual({ Authorization: prefix + 'already' });
+  expect(toSaveParams(edit).connector.headers).toEqual({ Authorization: `${prefix}replacement` });
+  edit.secrets[0]!.value = `${prefix}already`;
+  expect(toSaveParams(edit).connector.headers).toEqual({ Authorization: `${prefix}already` });
   expect(
     catalogEditDraft({ ...saved, name: id, url: 'https://example.org/mcp' }).secrets[0]?.prefix,
   ).toBeUndefined();

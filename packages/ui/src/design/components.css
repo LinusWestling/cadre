@@ -338,7 +338,6 @@ html[data-theme=light]{--acct-card:#f5f6fb;--acct-card-bd:#e1e4ef;--acct-btn:#ff
 .kn-ta{display:block;width:100%;box-sizing:border-box;padding:var(--s2) var(--s3);resize:vertical;color:inherit;font:inherit;font-size:var(--t-sm);min-height:80px}
 .kn-body>*:first-child{margin-top:0}.kn-body>*:last-child{margin-bottom:0}
 .kn-body{overflow-wrap:anywhere;color:var(--text);max-height:240px;overflow:auto}
-.kn-diff{margin:0;padding:var(--s2);border-radius:var(--r1);background:var(--sunk);font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
 .kn-seg button{font-size:11px;padding:0 6px;height:20px}
 .ph.kn-hd{height:auto;border-bottom:0}.ph.kn-hd .ttl{font:inherit;overflow:visible}
 .kn-end{justify-content:flex-end}
@@ -532,7 +531,6 @@ fieldset.seg{margin:0;min-inline-size:0}
 .choice>.chk,.choice>.radio{margin-top:2px}.choice-txt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .choice-lbl{font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere}.choice-desc{font-size:var(--t-sm);color:var(--text-2);overflow-wrap:anywhere}
 
-.settings-limit{width:7.5rem;font:inherit}
 /* Theme and accent stay in view at the foot of the account panel when a short window makes the links scroll. */
 .pop.acct>.acct-sec:last-child{background:var(--us-bg)}
 /* The accent reaches the active item's icon, section headings and links, not only its outline. */

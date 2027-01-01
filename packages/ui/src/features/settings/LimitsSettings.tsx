@@ -1,7 +1,7 @@
 import { APP_NAME, HUB_LIMITS, PROVIDER_IDS, PROVIDERS } from '@aieditor/shared';
 import { useState } from 'react';
 import { Toggle } from '../../design/controls.tsx';
-import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
+import { Disclosure, Empty, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { useSettings } from '../../domains/settings/data.ts';
 import { type LimitField, limitOptions } from './limitOptions.ts';
 
@@ -17,11 +17,10 @@ function NumberLimit({
   save: (value: number | null) => Promise<boolean>;
 }) {
   return (
-    <label className="row wrap">
-      <span className="sm grow">{label}</span>
+    <SettingsRow label={label} control>
       <input
         key={value}
-        className="in settings-limit"
+        className="in"
         type="number"
         min={1}
         max={max}
@@ -42,23 +41,23 @@ function NumberLimit({
           if (next !== (value ?? null) && !(await save(next))) field.value = value?.toString() ?? '';
         }}
       />
-    </label>
+    </SettingsRow>
   );
 }
 
 export function LimitsSettings() {
   const { settings, patch } = useSettings();
-  const [recovery, setRecovery] = useState(false);
   const [providers, setProviders] = useState(false);
   const [children, setChildren] = useState(false);
-  if (!settings) return <div className="t3">Loading…</div>;
+  if (!settings)
+    return (
+      <div className="settings-surface">
+        <Empty>Loading…</Empty>
+      </div>
+    );
 
-  const selectLimit = (field: LimitField, label: string, hint: string, testId?: string) => (
-    <label className="settings-row">
-      <span className="stack grow gap-1">
-        <b>{label}</b>
-        <span className="t3 xs">{hint}</span>
-      </span>
+  const selectLimit = (field: LimitField, label: string, hint: string | undefined, testId?: string) => (
+    <SettingsRow label={label} hint={hint} control>
       <select
         className="in"
         aria-label={label}
@@ -72,46 +71,38 @@ export function LimitsSettings() {
           </option>
         ))}
       </select>
-    </label>
+    </SettingsRow>
   );
 
   return (
     <>
       <SettingsGroup title="Usage & recovery">
-        <div className="settings-row" data-testid="auto-resume-parents">
-          <div className="stack grow gap-1">
-            <b>Resume after a limit reset</b>
-            <span className="t3 xs">
-              Parent sessions resume two minutes after reset while {APP_NAME} is open.
-            </span>
-          </div>
+        <SettingsRow
+          label="Resume after a limit reset"
+          hint={`Not sub-agents. ${APP_NAME} has to be open.`}
+          testId="auto-resume-parents"
+        >
           <Toggle
             on={settings.autoResumeParents}
             onChange={(on) => void patch({ autoResumeParents: on })}
             label="Resume after a limit reset"
           />
-        </div>
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Process memory">
-        {selectLimit('idleSleepMin', 'Close idle agents', 'Keep the chat available.', 'idle-sleep')}
-        {selectLimit('memoryLimitMb', 'Memory limit per agent', 'Includes child processes.', 'memory-limit')}
+        {selectLimit('idleSleepMin', 'Close idle agents', undefined, 'idle-sleep')}
+        {selectLimit(
+          'memoryLimitMb',
+          'Memory limit per agent',
+          'Closes an idle agent above it. A working agent can use twice as much before it is asked to free memory.',
+          'memory-limit',
+        )}
         {selectLimit(
           'memoryStopMb',
-          'Stop a working agent',
-          'Restart with the same conversation.',
+          'Restart working agents',
+          'Also on Never if the computer runs out of memory.',
           'memory-stop',
         )}
-        <Disclosure label="How memory recovery works" open={recovery} onToggle={() => setRecovery(!recovery)}>
-          <p className="m0 t3 xs">
-            After three stops within an hour the agent waits for you. System memory pressure can restart the
-            largest working agent even if you choose Never.
-          </p>
-          <p className="m0 t3 xs">
-            When an idle agent closes, your next message resumes the chat. An idle agent over its memory limit
-            restarts. At twice that limit, {APP_NAME} asks a working agent to free memory and stops processes
-            it left behind.
-          </p>
-        </Disclosure>
       </SettingsGroup>
       <SettingsGroup title="Concurrency">
         <Disclosure
@@ -128,9 +119,7 @@ export function LimitsSettings() {
               save={(value) => patch({ providerConcurrency: { [provider]: value } })}
             />
           ))}
-          <p className="m0 t3 xs">
-            Each cap counts sessions and sub-agents across its provider’s backends. Blank means unlimited.
-          </p>
+          <p className="m0 t3 xs">Includes sub-agents and all connection types.</p>
         </Disclosure>
         <Disclosure label="Sub-agent limits" open={children} onToggle={() => setChildren(!children)}>
           {(
@@ -150,7 +139,7 @@ export function LimitsSettings() {
             />
           ))}
           <p className="m0 t3 xs">
-            Active work can finish after you lower a cap. Archive finished sessions to free slots.
+            Lowering a cap lets active work finish. Archive finished sub-agents to free slots.
           </p>
         </Disclosure>
       </SettingsGroup>

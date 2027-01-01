@@ -1,19 +1,18 @@
 import {
   type AgentBackendInfo,
-  APP_NAME,
   BACKEND_PROVIDER,
   type BackendId,
   HARNESSES,
   PROVIDER_IDS,
   PROVIDERS,
+  type WhileWorking,
 } from '@aieditor/shared';
 import { useState } from 'react';
 import { attempt } from '../../api/action.ts';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { Checkbox, SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
-import { RollingNumber } from '../../design/RollingNumber.tsx';
+import { Disclosure, Empty, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { useAgents, useModelDiscovery } from '../../domains/agents/data.ts';
 import { effortName } from '../../domains/agents/effort.ts';
@@ -25,25 +24,25 @@ import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { Connection } from './Connection.tsx';
-import { BACKEND_LABEL } from './modeTable.ts';
 
 function Harness({
   id,
   info,
   connect,
+  variant,
 }: {
   id: BackendId;
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
+  variant?: string;
 }) {
   const { settings, saveBackend } = useSettings();
-  const [modelsOpen, setModelsOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const cfg = settings?.backends[id];
   const enabled = cfg?.enabled ?? true;
   const { models, loading, error, retry } = useModelDiscovery(info);
   const { hidden, setVisible } = useHiddenModels(BACKEND_PROVIDER[id], id);
-  const name = BACKEND_LABEL[id]?.name ?? HARNESSES[id].name;
+  const name = PROVIDERS[BACKEND_PROVIDER[id]].label;
   const model = cfg?.defaultModel ?? '';
   const effort = cfg?.defaultEffort ?? '';
   const { toast } = useApp();
@@ -51,22 +50,21 @@ function Harness({
   const use = useSavedSwitch(`backend:${id}`, enabled, (on) => saveBackend(id, { enabled: on }));
 
   return (
-    <div className="stack gap-2" data-testid={`backend-${id}`}>
+    <div data-testid={`backend-${id}`}>
       {info?.error && (
-        <div role="status" className="warn-t xs">
+        <div role="status" className="settings-block warn-t xs">
           {info.error}
         </div>
       )}
-      <div className="row wrap">
-        <div className="grow">
-          <b>Use this backend</b>
-          <div className="t3 xs">Show {name} in the composer.</div>
-          <SwitchFailed failed={use.failed} />
-        </div>
-        <Toggle on={use.on} disabled={!settings} label={`Use backend ${name}`} onChange={use.flip} />
-      </div>
-      <label className="row wrap">
-        <span className="grow">Default model</span>
+      <SettingsRow label="Enabled" hint={use.failed && <SwitchFailed failed={use.failed} />}>
+        <Toggle
+          on={use.on}
+          disabled={!settings}
+          label={variant ? `Enable ${name} with ${variant.toLowerCase()}` : `Enable ${name}`}
+          onChange={use.flip}
+        />
+      </SettingsRow>
+      <SettingsRow label="Default model" control>
         <select
           className="in"
           aria-label="Default model"
@@ -78,14 +76,13 @@ function Harness({
         >
           {modelChoices(models ? visibleModels(models, hidden) : null, model).map(({ id: value, label }) => (
             <option key={value} value={value}>
-              {label}
+              {value ? label : 'Default'}
             </option>
           ))}
         </select>
-      </label>
+      </SettingsRow>
       {((info?.efforts?.length ?? 0) > 0 || effort) && (
-        <label className="row wrap">
-          <span className="grow">Default effort</span>
+        <SettingsRow label="Default effort" control>
           <select
             className="in"
             aria-label="Default effort"
@@ -93,7 +90,7 @@ function Harness({
             disabled={!settings}
             onChange={(e) => void save({ defaultEffort: e.currentTarget.value || undefined })}
           >
-            <option value="">CLI default</option>
+            <option value="">Default</option>
             {effort && !info?.efforts?.includes(effort) && <option value={effort}>{effort}</option>}
             {info?.efforts?.map((e) => (
               <option key={e} value={e}>
@@ -101,66 +98,50 @@ function Harness({
               </option>
             ))}
           </select>
-        </label>
+        </SettingsRow>
       )}
-      <Disclosure
-        label="Models shown in the composer"
-        open={modelsOpen}
-        onToggle={() => setModelsOpen(!modelsOpen)}
-        meta={
-          error ? (
-            'Discovery failed'
-          ) : models ? (
-            <>
-              <RollingNumber value={visibleModels(models, hidden).length} /> of {models.length}
-            </>
-          ) : undefined
-        }
-      >
+      <SettingsRow label="Models shown in the composer">
         {!info?.installed ? (
-          <div className="t3 xs">Install this harness to discover its models.</div>
+          <Empty>{info ? 'Agent not installed' : 'Agent not checked'}</Empty>
         ) : (
-          <>
-            {loading || (!models && !error) ? <div className="t3 sm">Discovering models…</div> : null}
+          <div className="agent-models row wrap gap-2">
+            {loading || (!models && !error) ? <Empty>Discovering models…</Empty> : null}
             {error && (
-              <div role="status" className="warn-t xs">
+              <span role="alert" className="warn-t xs">
                 {error.message}
-              </div>
+              </span>
             )}
-            {models?.length === 0 && !loading && !error && (
-              <div className="t3 xs">The harness returned no models. Sessions use the CLI default.</div>
-            )}
+            {models?.length === 0 && !loading && !error && <Empty>No models found</Empty>}
             {models?.map(({ id: value, label, description }) => (
               // biome-ignore lint/a11y/noLabelWithoutControl: Checkbox renders a labelable button.
-              <label className="kn-line sm" key={value} title={description ?? value}>
+              <label className="row gap-1" key={value} title={description ?? value}>
                 <Checkbox on={!hidden.has(value)} onChange={(on) => setVisible(value, on)} label={label} />
                 {label}
               </label>
             ))}
             {(error || models?.length === 0) && (
-              <div>
-                <button type="button" className="btn sm" disabled={loading} onClick={() => void retry()}>
-                  Retry model discovery
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn sm"
+                aria-label="Retry model discovery"
+                disabled={loading}
+                onClick={() => void retry()}
+              >
+                Retry
+              </button>
             )}
-          </>
+          </div>
         )}
-      </Disclosure>
+      </SettingsRow>
       <Disclosure
-        label="Launch options &amp; capabilities"
+        label="Advanced"
+        meta={info?.version}
         open={optionsOpen}
         onToggle={() => setOptionsOpen(!optionsOpen)}
       >
-        {info?.version && (
-          <div className="t3 xs">
-            {name} · {info.version}
-          </div>
-        )}
-        <label className="stack gap-1 xs t2">
-          Launch command
+        <SettingsRow label="Launch command" control>
           <input
-            className="in mono"
+            className="agent-command in mono"
             key={cfg?.command ?? ''}
             disabled={!settings}
             defaultValue={cfg?.command ?? ''}
@@ -174,77 +155,53 @@ function Harness({
               }
             }}
           />
-        </label>
-        <div className="t3 xs">
-          Changes save when you leave the field. Clear it to use the command on PATH.
-        </div>
+        </SettingsRow>
         <HarnessCapabilities backend={id} />
       </Disclosure>
     </div>
   );
 }
 
-const followUps = { interrupt: 'Interrupt and send now', queue: 'Wait for the current step' };
+const followUps = {
+  interrupt: 'Interrupt and send',
+  queue: 'Wait for the current step',
+} satisfies Record<WhileWorking, string>;
 
 function SessionPreferences() {
   const { settings, patch } = useSettings();
-  const [open, setOpen] = useState(false);
   const agent = settings?.defaultProvider;
   return (
     <SettingsGroup title="Session preferences">
-      <Disclosure
-        label={
-          <span className="stack gap-1">
-            <b>Defaults for new sessions</b>
-            {settings && (
-              <span className="t3 xs">
-                {agent ? PROVIDERS[agent].label : 'Last used agent'} · {followUps[settings.whileWorking]}
-              </span>
-            )}
-          </span>
-        }
-        open={open}
-        onToggle={() => setOpen(!open)}
-      >
-        <label className="row wrap">
-          <span className="stack grow gap-1">
-            <b>Default agent</b>
-            <span className="t3 xs">Preselected when you start a session.</span>
-          </span>
-          <select
-            aria-label="Default agent"
-            className="in"
-            value={agent ?? ''}
-            disabled={!settings}
-            onChange={(e) => void patch({ defaultProvider: e.currentTarget.value || null })}
-          >
-            <option value="">Last used</option>
-            {PROVIDER_IDS.map((p) => (
-              <option key={p} value={p}>
-                {PROVIDERS[p].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="row wrap">
-          <span className="stack grow gap-1">
-            <b>While an agent is working</b>
-            <span className="t3 xs">When you send a follow-up message.</span>
-          </span>
-          <select
-            className="in"
-            value={settings?.whileWorking ?? 'interrupt'}
-            disabled={!settings}
-            onChange={(e) => void patch({ whileWorking: e.currentTarget.value })}
-          >
-            {Object.entries(followUps).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </Disclosure>
+      <SettingsRow label="Default agent" control>
+        <select
+          aria-label="Default agent"
+          className="in"
+          value={agent ?? ''}
+          disabled={!settings}
+          onChange={(e) => void patch({ defaultProvider: e.currentTarget.value || null })}
+        >
+          <option value="">Last used</option>
+          {PROVIDER_IDS.map((p) => (
+            <option key={p} value={p}>
+              {PROVIDERS[p].label}
+            </option>
+          ))}
+        </select>
+      </SettingsRow>
+      <SettingsRow label="Follow-up messages" control>
+        <select
+          className="in"
+          value={settings?.whileWorking ?? 'interrupt'}
+          disabled={!settings}
+          onChange={(e) => void patch({ whileWorking: e.currentTarget.value })}
+        >
+          {Object.entries(followUps).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </SettingsRow>
     </SettingsGroup>
   );
 }
@@ -261,6 +218,7 @@ export function AgentsSettings() {
             type="button"
             className="btn sm ghost"
             disabled={connect.checking}
+            aria-busy={connect.checking}
             onClick={() => void connect.check()}
             data-testid="connect-recheck"
           >
@@ -279,16 +237,14 @@ export function AgentsSettings() {
             provider={p}
             agents={byBackend}
             connect={connect}
-            options={(id) => <Harness id={id} info={byBackend.get(id)} connect={connect} />}
+            options={(id, variant) => (
+              <Harness id={id} info={byBackend.get(id)} connect={connect} variant={variant} />
+            )}
           />
         ))}
       </SettingsGroup>
       <SessionPreferences />
-      <div className="row wrap sm t2">
-        Looking for {APP_NAME} prompts?
-        <button type="button" className="btn ghost sm" onClick={overlays.openPrompts}>
-          Skills &amp; guidance →
-        </button>
+      <div className="row">
         <span className="grow" />
         <button
           type="button"
@@ -296,7 +252,7 @@ export function AgentsSettings() {
           onClick={overlays.openOnboarding}
           data-testid="rerun-onboarding"
         >
-          Guided setup →
+          Open setup
         </button>
       </div>
     </>

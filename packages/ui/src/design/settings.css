@@ -92,6 +92,10 @@
 }
 .settings-row > * { min-width: 0; max-width: 100%; }
 .settings-row > .grow { flex-basis: 12rem; }
+.settings-row > select.in { min-width: 9rem; }
+.settings-row > input[type=number].in { width: 9rem; }
+/* In a fold, the fold has the inset. */
+.kn-gb > :is(.settings-row, .settings-block), .kn-gb > * > :is(.settings-row, .settings-block) { padding: var(--s1h) 0; }
 .settings-body :where(b, label, .kn-gh .sm) { font-size: var(--t-md); }
 .settings-body .t3.xs { color: var(--text-2); font-size: var(--t-sm); }
 .settings-surface .kn-gh { min-height: 40px; padding: var(--s2) var(--s4); }

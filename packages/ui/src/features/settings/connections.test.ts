@@ -66,7 +66,7 @@ describe('provider connections', () => {
   });
 
   it('does not offer to remove a key that came from the environment', () => {
-    expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['In use, from your environment', undefined]);
+    expect(ways(backend('claude-acp', key)).ways[1]).toEqual(['From your environment', undefined]);
   });
 
   it('keeps a saved key the CLI turns away in sight, to remove it', () => {

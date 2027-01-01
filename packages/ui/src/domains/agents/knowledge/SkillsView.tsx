@@ -1,29 +1,28 @@
-import { PROVIDERS, type ProviderId, type SkillInfo } from '@aieditor/shared';
+import type { SkillInfo } from '@aieditor/shared';
 import { useState } from 'react';
 import { Dot } from '../../../design/Dot.tsx';
 import { Icon } from '../../../design/Icon.tsx';
 import { Disclosure } from '../../../design/layout.tsx';
-import { useApp } from '../../../state/app.tsx';
 import { desktop } from '../../../state/desktop.ts';
-import { callName, skillKey, useSkills } from './data.ts';
-import { canManageSkillLink, groupSkills, othersRead, skillsForScope } from './skillGroups.ts';
+import { skillKey, useSkills } from './data.ts';
+import { canManageSkillLink, filterInstalledSkills, groupSkills } from './skillGroups.ts';
 
-/** One skill opened: link state, problems, how to call it, who uses it, where it lives. */
+/** One skill opened: link state, warnings and file actions. */
 function SkillBody({ s, busy, onLink }: { s: SkillInfo; busy: boolean; onLink: () => void }) {
   return (
     <>
       {canManageSkillLink(s) && (
-        <div className="kn-line warn-t">
-          <span className="xs grow">
+        <div className="kn-line">
+          <span className={s.claude === 'missing' ? 'xs grow warn-t' : 'xs grow'}>
             {s.claude === 'linked' ? 'Linked into Claude Code' : 'Not linked into Claude Code'}
           </span>
           <button type="button" className="btn sm" disabled={busy} onClick={onLink}>
-            {s.claude === 'linked' ? 'Unlink' : 'Link for Claude'}
+            {s.claude === 'linked' ? 'Unlink' : 'Link'}
           </button>
         </div>
       )}
       {s.claude === 'conflict' && (
-        <div className="xs warn-t">Claude Code has its own skill of this name, so it won’t see this one.</div>
+        <div className="xs warn-t">Hidden by a Claude Code skill with the same name.</div>
       )}
       {s.problems?.map((p) => (
         <div key={p} className="xs warn-t">
@@ -34,21 +33,6 @@ function SkillBody({ s, busy, onLink }: { s: SkillInfo; busy: boolean; onLink: (
         <div className="xs warn-t">Pre-approves in Claude: {s.allowedTools.join(', ')}</div>
       ) : null}
       <div className="kn-kv">
-        <span className="t3">Call it</span>
-        <span>
-          <span className="mono">{callName(s)}</span>
-          <span className="t3">
-            {' '}
-            in Claude Code
-            {othersRead(s) ? '; other agents pick it from its description' : ''}
-          </span>
-        </span>
-        <span className="t3">Used by</span>
-        <span>
-          {s.linkedInto.length
-            ? s.linkedInto.map((p) => PROVIDERS[p as ProviderId]?.label ?? p).join(', ')
-            : 'no agent yet'}
-        </span>
         <span className="t3">Path</span>
         <span className="mono ell" title={s.path}>
           {s.path}
@@ -77,18 +61,13 @@ function SkillBody({ s, busy, onLink }: { s: SkillInfo; busy: boolean; onLink: (
 }
 
 /** Every skill the agents can load, grouped by where it lives, filterable, one open at a time. */
-export function SkillsView({ scope }: { scope: SkillInfo['scope'] }) {
-  const { repo } = useApp();
-  const { skills: all, error, link, busy } = useSkills(repo?.id);
+export function SkillsView() {
+  const { skills: all, error, link, busy } = useSkills(undefined);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState('');
   const [pluginOpen, setPluginOpen] = useState('');
-  const shown = skillsForScope(all ?? [], scope, q);
+  const shown = filterInstalledSkills(all ?? [], q);
   const { own, plugins } = groupSkills(shown);
-  const groups: Array<[string, SkillInfo[]]> = [
-    ['Shared skills', own.filter((s) => !s.source)],
-    ['Claude Code only', own.filter((s) => s.source === 'claude')],
-  ];
   const renderSkills = (rows: SkillInfo[]) =>
     rows.map((s) => {
       const k = skillKey(s);
@@ -99,7 +78,9 @@ export function SkillsView({ scope }: { scope: SkillInfo['scope'] }) {
           label={
             <span className="row min0">
               <span className="mono sm">{s.name}</span>
-              <span className="t3 xs ell grow">{s.description}</span>
+              <span className="t3 xs ell grow" title={s.description}>
+                {s.description}
+              </span>
             </span>
           }
           meta={warn ? <Dot tone="warn" /> : undefined}
@@ -112,53 +93,42 @@ export function SkillsView({ scope }: { scope: SkillInfo['scope'] }) {
       );
     });
   return (
-    <div className="stack gap-2" data-testid={scope === 'repo' ? 'kn-skills' : 'kn-installed-skills'}>
-      <label className="in">
-        <Icon name="search" size="s" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.currentTarget.value)}
-          placeholder="Filter by name or description"
-          aria-label={scope === 'repo' ? 'Filter repository skills' : 'Filter installed skills'}
-          className="grow min0"
-        />
-      </label>
-      {error && <div className="warn-t sm">{error.message}</div>}
-      {!all && !error && <div className="t3 sm">Loading skills…</div>}
-      {all &&
-        !shown.length &&
-        (q.trim() ? (
-          <div className="t3 sm">No matching skills.</div>
-        ) : (
-          <div className="t3 sm">
-            No skills here yet. Put a folder with a SKILL.md in{' '}
-            <span className="mono">{scope === 'repo' ? '.agents/skills' : '~/.agents/skills'}</span>.
+    <>
+      <div className="settings-block stack gap-2" data-testid="kn-installed-skills">
+        <label className="in">
+          <Icon name="search" size="s" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.currentTarget.value)}
+            placeholder="Filter"
+            aria-label="Filter installed skills"
+            className="grow min0"
+          />
+        </label>
+        {error && (
+          <div className="warn-t sm" role="alert">
+            {error.message}
           </div>
-        ))}
-      {groups.map(([label, rows]) =>
-        rows.length ? (
-          <div key={label} className="stack gap-1">
-            <span className="cap">{label}</span>
-            {renderSkills(rows)}
+        )}
+        {!all && !error && (
+          <div className="sm t2" role="status">
+            Loading…
           </div>
-        ) : null,
-      )}
-      {plugins.length > 0 && (
-        <div className="stack gap-1">
-          <span className="cap">Claude plugins</span>
-          {plugins.map(({ name, skills }) => (
-            <Disclosure
-              key={name}
-              label={name}
-              meta={String(skills.length)}
-              open={pluginOpen === name}
-              onToggle={() => setPluginOpen(pluginOpen === name ? '' : name)}
-            >
-              {renderSkills(skills)}
-            </Disclosure>
-          ))}
-        </div>
-      )}
-    </div>
+        )}
+        {all && !shown.length && <div className="sm t2">{q.trim() ? 'No matching skills' : 'No skills'}</div>}
+      </div>
+      {renderSkills(own)}
+      {plugins.map(({ name, skills }) => (
+        <Disclosure
+          key={name}
+          label={`${name} plugin`}
+          meta={String(skills.length)}
+          open={pluginOpen === name}
+          onToggle={() => setPluginOpen(pluginOpen === name ? '' : name)}
+        >
+          {renderSkills(skills)}
+        </Disclosure>
+      ))}
+    </>
   );
 }

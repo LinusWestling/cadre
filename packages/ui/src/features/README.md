@@ -19,16 +19,15 @@ Shared behavior belongs in a domain, not in a feature.
 | `onboarding/ProjectStep.tsx` | Project discovery, folder picker and path fallback, preview and explicit open. |
 | `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
-| `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |
-| `settings/Connection.tsx` | One provider in Connections: its status, then account, API key and options. `connections.ts` holds what each line says. |
-| `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptFaq` shows the current prompts in Help. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |
-| `settings/ApprovalsSettings.tsx` | Session default, effective backend modes, native capability table and Kimi delegation approval. |
+| `settings/AgentsSettings.tsx` | Agent connections, defaults, model visibility and follow-up behaviour. |
+| `settings/Connection.tsx` | Provider disclosure with account and API key actions and each agent’s settings. `connections.ts` derives connection state from the agent probe. |
+| `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |
+| `settings/ApprovalsSettings.tsx` | Session defaults, per-agent overrides and fallback warnings, Accept edits exceptions and Kimi delegation approval. |
 | `settings/LimitsSettings.tsx` | Recovery, process memory and hub/provider concurrency. |
-| `settings/NotificationsSettings.tsx` | Desktop notification guidance and each paired phone's push status. |
-| `settings/KnowledgeSettings.tsx` | Repository skills, instructions and memory, installed skills and the app's prompts. |
+| `settings/KnowledgeSettings.tsx` | Installed skills, selected repository memory and Cadre prompts. |
 | `settings/IntegrationsSettings.tsx` | The connected servers with one switch each, the services that can be connected, and the setup dialog (test, then save). A server whose key was turned away asks for a new key. |
 | `settings/IntegrationImport.tsx` | Review discovered user and project MCP configs, resolve duplicates, and test a standalone copy. |
-| `settings/modeTable.ts` | Static approval-mode labels/mappings used by the settings table. |
+| `settings/modeTable.ts` | Builds approval pickers and fallbacks from reported agent modes and saved defaults. |
 | `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
 | `remote/ConnectSettings.tsx` | The managed relay after pairing: state, recovery, subscription, turning off, and what each Connect phone may do. |
 | `remote/PairPhone.tsx` | The one way to pair: pick a method, set up what is missing, then `PairPanel`. |

@@ -14,9 +14,6 @@ import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { IntegrationsSettings } from './IntegrationsSettings.tsx';
 import { KnowledgeSettings } from './KnowledgeSettings.tsx';
 import { LimitsSettings } from './LimitsSettings.tsx';
-import { NotificationsSettings } from './NotificationsSettings.tsx';
-
-import { PromptFaq } from './PromptSettings.tsx';
 
 /** The settings pages (st-*): a side list and the page body. Replaces the tab body while open. */
 export function SettingsPage({ remote }: { remote: ReactNode }) {
@@ -50,11 +47,9 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,
-    notifications: <NotificationsSettings />,
     knowledge: <KnowledgeSettings />,
     integrations: <IntegrationsSettings />,
     remote,
-    faq: <PromptFaq />,
   }[settings];
   const version = (
     <div className="t3 xs sets-ver">

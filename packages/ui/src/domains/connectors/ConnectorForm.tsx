@@ -18,16 +18,6 @@ import {
 import { SetupFailure, SetupFooter } from './SetupParts.tsx';
 import { type SaveDraft, type TestDraft, useTestedSave } from './useTestedSave.ts';
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control is the child passed in
-    <label className="cn-fld">
-      <span className="cn-lbl">{label}</span>
-      {children}
-    </label>
-  );
-}
-
 /** Add, review or change one server. The save button tests it first. */
 export function ConnectorForm({
   title,
@@ -108,7 +98,8 @@ export function ConnectorForm({
       >
         <fieldset className="cn-fields stack gap-3" disabled={saving}>
           {note && <p className="m0 sm t2">{note}</p>}
-          <Field label="Address, command or config">
+          <label className="cn-fld">
+            <span className="sm t2">Address, command or config</span>
             <TextArea
               code
               rows={3}
@@ -123,7 +114,7 @@ export function ConnectorForm({
               className="in kn-ta mono"
               data-testid="connector-setup"
             />
-          </Field>
+          </label>
           {filled && (
             <span className="sm t2" data-testid="connector-kind">
               {connectorKind(d)}
@@ -135,7 +126,8 @@ export function ConnectorForm({
               {warning}
             </span>
           )}
-          <Field label="Name">
+          <label className="cn-fld">
+            <span className="sm t2">Name</span>
             <span className="in">
               <input
                 value={d.name}
@@ -148,7 +140,7 @@ export function ConnectorForm({
                 data-testid="connector-name"
               />
             </span>
-          </Field>
+          </label>
           {d.secrets.map((r, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place
             <div key={i} className="row gap-1h">
@@ -189,7 +181,7 @@ export function ConnectorForm({
               onClick={() => setD({ ...d, secrets: [...d.secrets, { key: '', value: '', kept: false }] })}
             >
               <Icon name="plus" size="s" />
-              Key
+              Add key
             </button>
           </div>
           {problem && (

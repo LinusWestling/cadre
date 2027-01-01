@@ -25,8 +25,6 @@
 .look-swatches button:hover>span{outline:2px solid var(--text-2);outline-offset:2px}
 .look-gallery>div{min-width:0}
 .look-gallery .look-label{margin:10px 0 5px}
-.look-caption{color:var(--text-2);font-size:12px}
-.look-caption b{color:var(--text);margin-right:6px}
 .look.quick .look-controls,.acct .look-controls{padding:0;border:0;background:none}
 .quick .look-options{gap:5px}
 .quick .look-options button.bare{border:1px solid var(--line);border-radius:var(--r1);padding:7px;align-items:center}
@@ -61,9 +59,9 @@
 .look-sidebar{width:30%;font-size:12px;border-right:1px solid var(--line-2);padding-right:var(--s3);display:grid;gap:var(--s4);align-content:start}
 .look-chat{min-width:0;flex:1;display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr);line-height:1.55}
 .look-chat strong{font-size:15px}
-.look-message,.look-chip,.look-send,.look-picked,.look-file,.appearance-composer{border-radius:var(--r2);padding:var(--s2) var(--s3);box-shadow:var(--skin-shadow)}
+.look-message,.look-send,.look-picked,.look-file,.appearance-composer{border-radius:var(--r2);padding:var(--s2) var(--s3);box-shadow:var(--skin-shadow)}
 .look-message{background:var(--me);justify-self:end;max-width:90%}
-.look-picked,.look-chip{display:flex;align-items:center;gap:6px;color:var(--ac-text);background:var(--sel);border:1px solid var(--ac-edge)}
+.look-picked{display:flex;align-items:center;gap:6px;color:var(--ac-text);background:var(--sel);border:1px solid var(--ac-edge)}
 .look-file{background:var(--sunk);border:1px solid var(--line-2);font-size:12px;gap:6px;overflow-wrap:anywhere}
 .look-file span:nth-last-child(2),.look-code div{color:var(--add-mk)}
 .look-file span:last-child,.look-code div:first-child{color:var(--del-mk)}
@@ -86,7 +84,7 @@
 @container looks (max-width:699px){
  .look-grid{gap:14px}
  .look-preview{position:sticky;top:0;z-index:2;background:var(--settings-canvas);padding-block:6px}
- .look-caption,.look-chat>.look-message,.look-chat>.look-message+span,.look-scene:has(.seg) .look-chat>strong{display:none}
+ .look-chat>.look-message,.look-scene:has(.seg) .look-chat>strong{display:none}
  .look-scene{padding:14px 12px}
  .look-scene .appearance-pane,.look-scene .look-chat{gap:var(--s2)}
  .look-preview .appearance-composer{display:none}
@@ -119,3 +117,7 @@
  .look-scene .seg>button{font-size:10px;padding-inline:2px}
  .look-scene .look-file{padding-inline:4px;gap:3px}
 }
+
+.look-controls > .settings-row { padding: 0; min-height: 36px; gap: var(--s2); }
+.look-controls > .settings-row > .grow { flex-basis: auto; }
+.look-controls .look-level { width: auto; min-width: 48px; flex: 1; }

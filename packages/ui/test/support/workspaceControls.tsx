@@ -380,8 +380,8 @@ async function checkTasks() {
   const check = async (what: string, ok: () => unknown) => void ((await until(ok)) || failed.push(what));
   const open = (id: string) => list.find((t) => t.id === id);
 
-  const trigger = $('.sx-tasks');
-  await check('count in the group', () => trigger.textContent?.includes('24'));
+  const trigger = $('[data-testid=tasks-open]');
+  await check('count in the group', () => trigger.ariaLabel?.includes('24 tasks'));
   await click(() => trigger);
   await check('focus on the way back', () => document.activeElement === $('[data-testid=task-back]'));
   await check('says who waits', () => $('.tl-needs')?.textContent === '1 needs you');

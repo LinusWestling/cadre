@@ -3,6 +3,7 @@ import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { HueSlider } from '../../design/HueSlider.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { SettingsRow } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
   type Appearance,
@@ -60,15 +61,24 @@ export function AccentSwatches({ value, edit }: { value: Appearance; edit: Edit 
 }
 
 function Colours({ value, edit, quick }: Controls) {
-  const swatch = Object.entries(hues).find(([, h]) => h === value.hue)?.[0];
   return (
     <>
-      <div className="look-label">
-        <b>Colour scheme</b>
-        {!quick && (
+      <SettingsRow label="Theme">
+        <Segmented
+          ariaLabel="Theme"
+          value={value.theme}
+          onChange={(theme) => edit({ theme })}
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'light', label: 'Light' },
+          ]}
+        />
+      </SettingsRow>
+      {!quick && (
+        <SettingsRow label="Base palette" control>
           <select
             className="in"
-            aria-label="Base palette"
             value={value.base}
             onChange={(e) => edit({ base: e.target.value as Appearance['base'] })}
           >
@@ -76,22 +86,8 @@ function Colours({ value, edit, quick }: Controls) {
               <option key={base}>{base}</option>
             ))}
           </select>
-        )}
-      </div>
-      <Segmented
-        ariaLabel="Theme"
-        value={value.theme}
-        onChange={(theme) => edit({ theme })}
-        options={[
-          { value: 'system', label: 'System' },
-          { value: 'dark', label: 'Dark' },
-          { value: 'light', label: 'Light' },
-        ]}
-      />
-      <div className="look-label">
-        <b>Accent</b>
-        <span className="t2 sm">{value.off ? 'No accent' : (swatch ?? 'Custom')}</span>
-      </div>
+        </SettingsRow>
+      )}
       <AccentSwatches value={value} edit={edit} />
       {!quick && (
         <HueSlider
@@ -130,13 +126,7 @@ function Material({ value, edit, quick }: Controls) {
         ))}
       </div>
       {!quick && (
-        <>
-          <div className="look-label">
-            <label htmlFor={id}>{styles[value.skin][1]}</label>
-            <output htmlFor={id} className="sm t2 mono">
-              {level}%
-            </output>
-          </div>
+        <SettingsRow label={styles[value.skin][1]} control>
           <input
             id={id}
             className="look-level"
@@ -144,9 +134,13 @@ function Material({ value, edit, quick }: Controls) {
             min="0"
             max="100"
             value={level}
+            aria-valuetext={`${level}%`}
             onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
           />
-        </>
+          <output htmlFor={id} className="sm t2 mono" aria-hidden="true">
+            {level}%
+          </output>
+        </SettingsRow>
       )}
     </>
   );
@@ -171,8 +165,7 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
         {skins.map((skin) => (
           <div key={skin}>
             <AppearancePreview value={{ ...value, skin }} components />
-            <div className="look-label">
-              <b>{styles[skin][0]}</b>
+            <SettingsRow label={styles[skin][0]}>
               <button
                 type="button"
                 className="btn sm"
@@ -181,8 +174,7 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
               >
                 Customise
               </button>
-            </div>
-            <div className="sm t2">{styles[skin][2]}</div>
+            </SettingsRow>
           </div>
         ))}
       </div>
@@ -229,7 +221,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
         />
         {view !== 'gallery' && (
           <button type="button" className="btn ghost sm" disabled={busy || !dirty} onClick={revert}>
-            Revert
+            Discard edits
           </button>
         )}
       </div>
@@ -266,10 +258,6 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
                 />
               </div>
               <AppearancePreview value={before ? appearance : value} components={scene === 'parts'} />
-              <div className="look-caption">
-                <b>{styles[(before ? appearance : value).skin][0]}</b>{' '}
-                {styles[(before ? appearance : value).skin][2]}
-              </div>
             </div>
           )}
           <div className="look-controls">
@@ -277,8 +265,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
             <Material {...control} />
             <Colours {...control} />
             {!quick && (
-              <div className="look-label">
-                <b>Spacing</b>
+              <SettingsRow label="Spacing">
                 <Segmented
                   value={value.compact ? 'compact' : 'roomy'}
                   onChange={(v) => edit({ compact: v === 'compact' })}
@@ -288,7 +275,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
                     { value: 'compact', label: 'Compact' },
                   ]}
                 />
-              </div>
+              </SettingsRow>
             )}
             <button
               type="button"
@@ -299,13 +286,7 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
               aria-busy={busy}
               aria-live="polite"
             >
-              {busy
-                ? 'Saving…'
-                : result === 'failed'
-                  ? 'Retry save'
-                  : !dirty && result === 'saved'
-                    ? 'Saved'
-                    : 'Apply appearance'}
+              {busy ? 'Saving' : result === 'failed' ? 'Retry' : 'Apply'}
             </button>
             {!quick && (
               <button type="button" className="btn ghost" onClick={() => edit(defaults)}>

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { overlays } from '../../state/overlays.ts';
@@ -77,7 +76,7 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
               className="btn sm pri"
               onClick={() => overlays.openIntegrations(receipt.name)}
             >
-              View integrations <Icon name="right" size="s" />
+              View integrations
             </button>
             <button type="button" className="btn sm" onClick={() => startSetup()}>
               Connect another

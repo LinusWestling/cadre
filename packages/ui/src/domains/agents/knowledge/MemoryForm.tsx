@@ -38,7 +38,8 @@ export function MemoryForm({
         <select className="in" value={d.type} onChange={set('type')} aria-label="Type">
           {MEMORY_TYPES.map((t) => (
             <option key={t} value={t}>
-              {t}
+              {t[0]?.toUpperCase()}
+              {t.slice(1)}
             </option>
           ))}
         </select>
@@ -47,7 +48,7 @@ export function MemoryForm({
         <input
           value={d.description}
           onChange={set('description')}
-          placeholder="One line: when it matters"
+          placeholder="Description"
           aria-label="Description"
           className="grow"
         />
@@ -56,7 +57,7 @@ export function MemoryForm({
         className="in kn-ta"
         value={d.body}
         onChange={set('body')}
-        placeholder="The fact, and why"
+        placeholder="Memory"
         aria-label="Memory"
         rows={4}
       />

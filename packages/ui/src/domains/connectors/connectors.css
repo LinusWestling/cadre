@@ -23,11 +23,6 @@
   gap: var(--s1);
   min-width: 0;
 }
-.cn-fld > .cn-lbl {
-  font-size: var(--t-sm);
-  font-weight: 500;
-  color: var(--text-2);
-}
 .cn-offer {padding:var(--s3);border:1px solid var(--line-2);border-radius:var(--r2)}
 /* A test result: a quiet box with a coloured mark, never a coloured fill. */
 .cn-check {
@@ -39,12 +34,6 @@
   border: 1px solid var(--line-2);
   font-size: var(--t-sm);
   min-width: 0;
-}
-.cn-check > .dot {
-  margin-top: 6px;
-}
-.cn-check.ok {
-  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
 }
 .cn-check.bad {
   border-color: var(--warn-line);
@@ -62,9 +51,6 @@
   gap: 6px;
   font-size: var(--t-xs);
   color: var(--text-2);
-}
-.cn-state.bad {
-  color: var(--warn);
 }
 
 .cn-fields {

@@ -1,38 +1,48 @@
-import { APPROVAL_MODES, BACKEND_IDS } from '@aieditor/shared';
+import { BACKEND_IDS, type ModeMapping } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { approvalRows } from './modeTable.ts';
 
 const defaults = { defaultMode: 'accept-edits', perProviderMode: {}, backends: {} } as const;
 
+const ask = { mode: 'ask', native: 'read-only' } satisfies ModeMapping;
+const accept = { mode: 'accept-edits', native: 'workspace-write' } satisfies ModeMapping;
+const plan = { mode: 'plan', native: 'previewPlan', unverified: true } satisfies ModeMapping;
+const yolo = { mode: 'yolo', native: 'bypassPermissions' } satisfies ModeMapping;
+
 describe('approvalRows', () => {
-  it('features Codex and Kimi and keeps every backend in the comparison', () => {
-    const rows = approvalRows(defaults);
-    expect(rows.filter((r) => r.featured).map((r) => r.backend)).toEqual(['codex-acp', 'kimi-acp']);
+  it('keeps every agent in the list without assuming support before the probe', () => {
+    const rows = approvalRows(defaults, new Map());
     expect(rows.map((r) => r.backend)).toEqual(BACKEND_IDS);
     for (const row of rows) {
-      expect(row.mapping.map((m) => m.mode)).toEqual(APPROVAL_MODES);
-      if (['grok-acp', 'muse-acp', 'copilot-acp'].includes(row.backend)) {
-        expect(row.options).toEqual(['ask']);
-        expect(row.effective).toBe('ask');
-      } else expect(row.effective).toBe('accept-edits');
+      expect(row).toMatchObject({ reported: false, options: [] });
+      expect(row.effective).toBeUndefined();
     }
   });
 
-  it('resolves a backend override before its provider and the app default', () => {
-    const rows = approvalRows({
-      defaultMode: 'ask',
-      perProviderMode: { claude: 'plan' },
-      backends: { 'claude-native': { enabled: true, defaultMode: 'yolo' } },
+  it('resolves an agent override before its provider and the app default', () => {
+    const rows = approvalRows(
+      {
+        defaultMode: 'ask',
+        perProviderMode: { claude: 'plan' },
+        backends: { 'claude-native': { enabled: true, defaultMode: 'yolo' } },
+      },
+      new Map([
+        ['claude-native', { modes: [plan, yolo] }],
+        ['claude-acp', { modes: [plan, yolo] }],
+        ['codex-acp', { modes: [ask, accept] }],
+      ]),
+    );
+    expect(rows.find((r) => r.backend === 'claude-native')).toMatchObject({
+      own: 'yolo',
+      configured: 'yolo',
+      inherited: 'plan',
+      effective: yolo,
     });
-    expect(rows.find((r) => r.backend === 'claude-native')).toMatchObject({ own: 'yolo', effective: 'yolo' });
     expect(rows.find((r) => r.backend === 'claude-acp')).toMatchObject({
-      inheritLabel: 'Provider default',
-      effective: 'plan',
+      configured: 'plan',
+      effective: plan,
     });
-    expect(rows.find((r) => r.backend === 'codex-acp')).toMatchObject({
-      inheritLabel: 'App default',
-      effective: 'ask',
-    });
+    expect(rows.find((r) => r.backend === 'codex-acp')).toMatchObject({ configured: 'ask', effective: ask });
   });
 
   it('shows the draft fallback while retaining an unavailable override', () => {
@@ -41,25 +51,25 @@ describe('approvalRows', () => {
         ...defaults,
         backends: { 'codex-acp': { enabled: true, defaultMode: 'plan' } },
       },
-      [{ backend: 'codex-acp', modes: [] }],
+      new Map([['codex-acp', { modes: [ask, accept] }]]),
     );
-    const codex = rows.find((r) => r.backend === 'codex-acp');
-    expect(codex).toMatchObject({
+    expect(rows.find((r) => r.backend === 'codex-acp')).toMatchObject({
       own: 'plan',
-      effective: 'accept-edits',
-      options: ['ask', 'accept-edits', 'yolo'],
+      configured: 'plan',
+      effective: accept,
+      options: [ask, accept],
     });
-    expect(codex?.mapping.find((m) => m.mode === 'plan')?.native).toBeNull();
   });
 
-  it('uses reported modes and notes for both controls without filling gaps with static capabilities', () => {
-    const plan = { mode: 'plan', native: 'previewPlan', unverified: true, note: 'experimental' } as const;
-    const agents = [{ backend: 'codex-acp' as const, modes: [plan, { mode: 'ask' as const, native: null }] }];
-    const rows = approvalRows({ ...defaults, defaultMode: 'plan' }, agents);
-    const codex = rows.find((r) => r.backend === 'codex-acp');
-    expect(codex).toMatchObject({ effective: 'plan', options: ['plan'] });
-    expect(codex?.mapping).toContainEqual(plan);
-    expect(codex?.mapping.find((m) => m.mode === 'yolo')?.native).toBeNull();
-    expect(approvalRows(defaults, agents).find((r) => r.backend === 'codex-acp')?.effective).toBeNull();
+  it('uses the probe profile for Antigravity and preserves its uncertainty', () => {
+    const rows = approvalRows(
+      { ...defaults, defaultMode: 'plan' },
+      new Map([['antigravity-acp', { modes: [plan] }]]),
+    );
+    expect(rows.find((r) => r.backend === 'antigravity-acp')).toMatchObject({
+      reported: true,
+      effective: plan,
+      options: [plan],
+    });
   });
 });

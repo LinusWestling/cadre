@@ -1,47 +1,39 @@
 import { APP_NAME, type ConnectPlan, type ConnectStatus } from '@aieditor/shared';
 
-/** A subscription can exist while the desktop still blocks delivery. */
-export function pushStatus(subscribed: boolean, allowed?: boolean) {
-  if (!subscribed) return 'off';
-  return allowed ? 'on' : 'pending';
-}
-
 type Tone = 'ok' | 'run' | 'warn' | 'idle';
 
 /** What the desktop says about Connect while it is on. */
-export function connectSummary(s: ConnectStatus): { title: string; text: string; tone: Tone } {
+export function connectSummary(s: ConnectStatus): { title: string; text?: string; tone: Tone } {
   if (s.needsPlan)
     return {
-      title: 'Connect needs an active subscription',
-      text: 'Your phones stay paired and connect again when it is active.',
+      title: 'Subscription required',
+      text: 'Paired phones reconnect when the subscription is active.',
       tone: 'warn',
     };
   if (s.link === 'idle')
     return {
-      title: 'Connect is on',
-      text: 'Pair a phone to reach this computer from anywhere.',
+      title: 'Ready to pair',
       tone: 'idle',
     };
   if (s.link === 'ready')
     return {
-      title: 'Connect is on',
-      text: `Your ${s.phones === 1 ? 'phone' : 'phones'} can reach this computer while it is awake and online.`,
+      title: 'Reachable',
+      text: 'This computer must stay awake and online.',
       tone: 'ok',
     };
-  if (s.link === 'connecting')
-    return { title: 'Connecting…', text: 'This takes a few seconds.', tone: 'run' };
+  if (s.link === 'connecting') return { title: 'Connecting…', tone: 'run' };
   return {
     title: 'Not connected',
-    text: 'Check the internet connection. It is tried again by itself.',
+    text: 'Check your internet connection.',
     tone: 'warn',
   };
 }
 
 /** Why an open QR ended, in words for the person holding the phone. */
 export const connectPairingEnd = {
-  expired: 'This code is no longer valid. Show a new one.',
-  tampered: 'Something other than your phone answered. Nothing was paired. Show a new code and try again.',
-  failed: `The phone could not be paired. Show a new code and try again, or restart ${APP_NAME}.`,
+  expired: 'Code expired.',
+  tampered: 'An unexpected device answered. Pairing was blocked.',
+  failed: `Pairing failed. If it persists, restart ${APP_NAME}.`,
 };
 
 const CANCEL = {
@@ -82,8 +74,7 @@ export function subscriptionText(plan: ConnectPlan): string {
 }
 
 /** `pending` is a failed renewal, a pause or a payment on its way. The relay does not say which. */
-export const problemText = (plan: ConnectPlan): string =>
-  `The payment hasn’t gone through, or the subscription is paused. Check it ${cancelAt(plan.store)}.`;
+export const problemText = (plan: ConnectPlan): string => `Check your subscription ${cancelAt(plan.store)}.`;
 
 /** The three prices exist in these currencies. Euro where it is used, US dollars everywhere else. */
 export function checkoutCurrency(locale: string): 'SEK' | 'EUR' | 'USD' {

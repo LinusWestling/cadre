@@ -8,8 +8,7 @@ import {
 } from '@aieditor/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { latest } from '../../api/latest.ts';
-import { Icon } from '../../design/Icon.tsx';
-import { SettingsGroup } from '../../design/layout.tsx';
+import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import { ConnectorForm } from '../../domains/connectors/ConnectorForm.tsx';
@@ -61,7 +60,7 @@ export function IntegrationImport({
     const { incoming, draft, reviewed } = step;
     const omitted =
       draft.transport === 'stdio' && !draft.command
-        ? 'Enter a trusted start command and its arguments.'
+        ? 'Enter a command you trust.'
         : draft.transport !== 'stdio' && !draft.url
           ? 'Enter the server address without credentials.'
           : '';
@@ -73,7 +72,7 @@ export function IntegrationImport({
         taken={[HUB_MCP_NAME, ...(installed ?? []).map((c) => c.name)]}
         validate={(next) =>
           !installed || unreviewedEndpoint(next, installed, reviewed)
-            ? 'Go back to Import: your integrations changed.'
+            ? 'Integrations changed. Go back and review again.'
             : null
         }
         onClose={back}
@@ -109,29 +108,28 @@ export function IntegrationImport({
               disabled={!installed}
               onClick={() => review(incoming, conflicts)}
             >
-              {conflicts.length ? 'Rename copy' : 'Review setup'}
+              {conflicts.length ? 'Rename copy' : 'Review'}
             </button>
           </>
         }
       >
         <div className="stack gap-3">
-          <p className="m0 sm">
-            {conflicts.length
-              ? `${incoming.name} matches an installed name or server. Open the existing setup or give the copy a new name.`
-              : 'The matching connection was removed. You can review this setup now.'}
-          </p>
+          {!!conflicts.length && (
+            <p className="m0 sm">{incoming.name} matches an installed name or server.</p>
+          )}
           {!!conflicts.length && (
             <SettingsGroup title={`In ${APP_NAME}`}>
               {conflicts.map((c) => (
-                <button
-                  key={c.name}
-                  type="button"
-                  className="settings-row cn-entry"
-                  onClick={() => onExisting(c)}
-                >
-                  <span className="grow">{c.name}</span>
-                  <span>Open</span>
-                </button>
+                <SettingsRow key={c.name} label={c.name}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    aria-label={`Open ${c.name}`}
+                    onClick={() => onExisting(c)}
+                  >
+                    Open
+                  </button>
+                </SettingsRow>
               ))}
             </SettingsGroup>
           )}
@@ -142,21 +140,21 @@ export function IntegrationImport({
 
   return (
     <Modal
-      title="Import from an agent"
+      title="Import integrations"
       glyph="download"
       glyphTone="accent"
       closeButton
       onClose={onClose}
       footer={
         <button type="button" className="btn" onClick={onClose}>
-          Done
+          Close
         </button>
       }
     >
       <div className="stack gap-3">
         {(loading || (!installed && !error)) && (
           <span className="sm t2" role="status">
-            {loading ? 'Reading agent configurations…' : 'Waiting for installed integrations…'}
+            {loading ? 'Reading configurations' : 'Loading integrations'}
           </span>
         )}
         {error && (
@@ -166,10 +164,8 @@ export function IntegrationImport({
             </button>
           </StatusNote>
         )}
-        {!loading && data?.length === 0 && (
-          <p className="m0 sm t2">No MCP servers found in Codex, Claude or Gemini configuration.</p>
-        )}
-        {(['codex', 'claude', 'gemini'] as const).map((provider) => {
+        {!loading && data?.length === 0 && <p className="m0 sm t2">No MCP servers found</p>}
+        {[...new Set(data?.map((incoming) => incoming.provider))].map((provider) => {
           const entries = data?.filter((incoming) => incoming.provider === provider);
           if (!entries?.length) return null;
           return (
@@ -177,27 +173,28 @@ export function IntegrationImport({
               {entries.map((incoming, i) => {
                 const conflicts = importConflicts(incoming, installed ?? []);
                 return (
-                  <button
+                  <SettingsRow
                     // biome-ignore lint/suspicious/noArrayIndexKey: one immutable discovery snapshot; distinct source names can normalize to the same draft name
                     key={`${incoming.scope}:${incoming.source}:${incoming.name}:${i}`}
-                    type="button"
-                    className="settings-row cn-entry cn-import-entry"
-                    disabled={!installed || loading}
-                    onClick={() =>
-                      conflicts.length ? setStep({ kind: 'conflict', incoming }) : review(incoming, [])
-                    }
+                    label={incoming.name}
+                    hint={`${incoming.source}${incoming.enabled ? '' : ' · Off'}`}
                   >
-                    <span className="stack grow min0">
-                      <b>{incoming.name}</b>
-                      <span className="sm t2">
-                        {incoming.transport.toUpperCase()} · {incoming.scope === 'repo' ? 'Project' : 'User'}{' '}
-                        · {incoming.source}
-                        {!incoming.enabled ? ' · Off' : ''}
-                      </span>
-                    </span>
-                    <span className="sm">{conflicts.length ? 'Already installed' : 'Review'}</span>
-                    <Icon name="cr" size="s" />
-                  </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      aria-label={
+                        conflicts.length
+                          ? `Resolve duplicate for ${incoming.name}`
+                          : `Review ${incoming.name}`
+                      }
+                      disabled={!installed || loading}
+                      onClick={() =>
+                        conflicts.length ? setStep({ kind: 'conflict', incoming }) : review(incoming, [])
+                      }
+                    >
+                      {conflicts.length ? 'Resolve duplicate' : 'Review'}
+                    </button>
+                  </SettingsRow>
                 );
               })}
             </SettingsGroup>

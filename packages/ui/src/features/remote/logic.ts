@@ -18,9 +18,9 @@ export const providerNames: Record<RemoteProviderId, string> = {
 
 /** Why Connect cannot take another phone right now. */
 export function connectBlocked(connect: ConnectStatus | null): string | undefined {
-  if (connect?.state === 'no-storage') return 'Needs this computer’s password store. See Settings.';
+  if (connect?.state === 'no-storage') return 'Unlock this computer’s password store.';
   if (connect?.state === 'on' && connect.phones >= connect.maxPhones)
-    return `Up to ${connect.maxPhones} phones. Remove one first.`;
+    return `Limit of ${connect.maxPhones} phones reached. Remove one to pair another.`;
 }
 
 /** Only one provider runs at a time. The one that stops, when phones were paired over it. */

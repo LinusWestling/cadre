@@ -1,5 +1,5 @@
 import type { PendingPairing } from '@aieditor/shared';
-import { Icon } from '../../design/Icon.tsx';
+import { Dot } from '../../design/Dot.tsx';
 import { PairBridge } from '../../design/PairBridge.tsx';
 
 /** The word check, the same for a self-managed phone and one over Connect. */
@@ -25,11 +25,23 @@ export function PairWords({
         ))}
       </div>
       <div className="acts">
-        <button type="button" className="btn pri" disabled={busy} onClick={() => answer(true)}>
-          Yes, pair
+        <button
+          type="button"
+          className="btn pri"
+          disabled={busy}
+          aria-label="Words match, pair phone"
+          onClick={() => answer(true)}
+        >
+          Pair
         </button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={() => answer(false)}>
-          No
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy}
+          aria-label="Words do not match, reject phone"
+          onClick={() => answer(false)}
+        >
+          Reject
         </button>
       </div>
     </>
@@ -41,10 +53,10 @@ export function PairDone({ name }: { name: string }) {
     <div className="stack rpair" role="status" data-testid="pair-done">
       <PairBridge paired />
       <div className="ck">
-        <span className="ic ok">
-          <Icon name="check" size="s" />
+        <Dot tone="ok" />
+        <span>
+          Paired with <b>{name}</b>
         </span>
-        <b>{name}</b>&nbsp;is paired
       </div>
     </div>
   );

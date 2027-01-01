@@ -1,20 +1,12 @@
 import { type AgentBackendInfo, PROVIDERS } from '@aieditor/shared';
 import { useState } from 'react';
+import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useApp } from '../../state/app.tsx';
 import { connectHint, connectState, installerFor, loginCommandFor } from './connectLogic.ts';
 import type { useConnect } from './useConnect.ts';
 
-export {
-  BACKEND_NAME,
-  checkSummary,
-  connectHint,
-  connectState,
-  loginCommandFor,
-  STALL_MS,
-  statusText,
-} from './connectLogic.ts';
 export { useConnect } from './useConnect.ts';
 
 /** The hint line under a backend's row while its install or sign-in runs; nothing otherwise. */
@@ -27,15 +19,19 @@ export function ConnectHint({
 }) {
   const wait = connect.wait;
   if (!info || wait?.backend !== info.backend) return null;
+  if (wait.kind === 'install' && !wait.stalled && !wait.error) return null;
   return (
     <div
       className={`t2 xs row gap-1${wait.stalled || wait.error ? ' warn-t' : ''}`}
       role="status"
       data-testid="connect-hint"
     >
-      {!wait.stalled && !wait.error && <span className="dot run" />}
+      {!wait.stalled && !wait.error && <Dot tone="run" />}
       {(wait.stalled || wait.error) && <Icon name="warn" size="s" />}
-      {wait.error ?? connectHint(wait, PROVIDERS[info.provider].label)}
+      {wait.error ??
+        (wait.stalled
+          ? connectHint(wait, PROVIDERS[info.provider].label)
+          : 'Finish signing in in your browser.')}
     </div>
   );
 }
@@ -44,15 +40,9 @@ export function ConnectHint({
 export function ConnectButtons({
   info,
   connect,
-  compact,
-  quiet,
 }: {
   info: AgentBackendInfo | undefined;
   connect: ReturnType<typeof useConnect>;
-  /** Hide the shared Re-check action when the surrounding view already provides it. */
-  compact?: boolean;
-  /** One of several in a list: no accent on the button. */
-  quiet?: boolean;
 }) {
   const { api, repo } = useApp();
   const [confirmInstall, setConfirmInstall] = useState(false);
@@ -61,10 +51,9 @@ export function ConnectButtons({
   const wait = info && connect.wait?.backend === info.backend ? connect.wait : null;
   const blocked = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
   const label = info ? PROVIDERS[info.provider].label : '';
-  const main = `btn sm${quiet ? '' : ' pri'}`;
   const waitingButton = (text: string) => (
     <button type="button" className="btn sm" disabled aria-busy="true">
-      <span className="dot run" />
+      <Dot tone="run" />
       {text}
     </button>
   );
@@ -78,24 +67,25 @@ export function ConnectButtons({
         ) : installer.argv && api.role === 'desktop' ? (
           <button
             type="button"
-            className={main}
+            className="btn sm"
             title={`Runs ${installer.line} in the terminal`}
             disabled={blocked}
             onClick={() => setConfirmInstall(true)}
             data-testid="connect-install"
           >
             <Icon name={wait ? 'refresh' : 'download'} size="s" />
-            {wait ? 'Try again' : 'Install'}
+            {wait ? 'Retry' : 'Install'}
           </button>
         ) : (
           <button
             type="button"
             className="btn sm"
             title={installer.line}
+            aria-label={installer.argv ? 'Copy install command' : undefined}
             onClick={() => connect.install(info)}
           >
             <Icon name="copy" size="s" />
-            {installer.argv ? 'Copy install command' : 'Download'}
+            {installer.argv ? 'Copy command' : 'Download'}
           </button>
         ))}
       {(state === 'signed-out' || state === 'expired' || state === 'unknown') &&
@@ -103,37 +93,22 @@ export function ConnectButtons({
         loginCommandFor(info) &&
         api.role === 'desktop' &&
         (wait && !wait.stalled && !wait.error ? (
-          waitingButton('Waiting for sign-in…')
+          waitingButton('Signing in…')
         ) : (
           <button
             type="button"
-            className={main}
+            className="btn sm"
             title={`Runs ${loginCommandFor(info)?.join(' ')} in the terminal and opens your browser`}
             disabled={blocked}
             onClick={() => connect.signIn(info)}
             data-testid="connect-sign-in"
           >
-            {wait ? 'Try again' : 'Sign in'}
+            {wait ? 'Retry' : 'Sign in'}
           </button>
         ))}
       {wait && !wait.error && (
         <button type="button" className="btn sm ghost" onClick={() => void connect.stopWaiting()}>
           {wait.kind === 'install' ? 'Stop command' : 'Cancel sign-in'}
-        </button>
-      )}
-      {!compact && (
-        <button
-          type="button"
-          className="btn sm ghost"
-          disabled={connect.checking}
-          title="Check all agents again"
-          aria-label="Re-check all agents"
-          aria-busy={connect.checking}
-          onClick={() => void connect.check()}
-          data-testid="connect-recheck"
-        >
-          {connect.checking ? <span className="dot run" /> : <Icon name="refresh" size="s" />}
-          {connect.checking ? 'Checking…' : 'Re-check all'}
         </button>
       )}
       {wait?.error && info && installer && (
@@ -160,12 +135,6 @@ export function ConnectButtons({
               <code className="mono sm">{installer.line}</code>
               <span className="t2 sm">
                 Working directory <code>{repo?.path ?? 'Open a project first'}</code>
-              </span>
-              <span className="t2 sm">
-                It usually takes under a minute.
-                {loginCommandFor(info)
-                  ? ` Then you sign in to ${label} with your browser; nothing opens until you click Sign in.`
-                  : ''}
               </span>
             </div>
           }

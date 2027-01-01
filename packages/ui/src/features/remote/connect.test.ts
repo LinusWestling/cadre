@@ -45,7 +45,7 @@ const render = (data: ConnectStatus | null, error?: Error) =>
 
 it('leaves turning on and pairing to Pair phone, and has no word of payment while no subscription is needed', () => {
   const off = render(status({ state: 'off', link: 'idle', phones: 0 }));
-  expect(off).toContain('Move Connect from another computer');
+  expect(off).toContain('aria-expanded="false"');
   for (const html of [off, render(status()), render(status({ link: 'offline' }))])
     expect(html).not.toMatch(/subscription|Annual|Monthly|>Turn on|>Pair /i);
   expect(app.api.call).not.toHaveBeenCalled();
@@ -53,7 +53,7 @@ it('leaves turning on and pairing to Pair phone, and has no word of payment whil
 
 it('offers Monthly and Annual only when the relay asks for a subscription, and no pairing', () => {
   const html = render(status({ needsPlan: true, link: 'offline' }));
-  expect(html).toMatch(/Connect needs an active subscription/);
+  expect(html).toMatch(/Subscription required/);
   expect(html).toMatch(/Annual/);
   expect(html).toMatch(/Monthly/);
   expect(html).not.toContain('connect-pair');
@@ -100,7 +100,7 @@ it('sells nothing beside a subscription that gives no access, and links to the s
   expect(problemText({ access: 'pending' })).toContain('where you bought it');
   app.plan = { access: 'inactive' };
   const offer = render(status({ needsPlan: true, link: 'offline' }));
-  expect(offer).toMatch(/New subscribers get 14 days free/);
+  expect(offer).toMatch(/14 days free for new subscribers/);
   expect(offer).toMatch(/Annual/);
   app.plan = undefined;
 });
@@ -127,10 +127,10 @@ it('says until when Connect is active, without calling a trial paid', () => {
 it('explains a missing password store and an account that moved away, with a way forward', () => {
   const locked = render(status({ state: 'no-storage', phones: 0 }));
   expect(locked).toContain('password store');
-  expect(locked).toContain('Try again');
+  expect(locked).toContain('Retry');
   const gone = render(status({ state: 'gone' }));
-  expect(gone).toContain('moved to another computer');
-  expect(gone).toContain('Pair them again');
+  expect(gone).toContain('Connect was moved or removed');
+  expect(gone).toContain('Pair your phones again');
 });
 
 it('shows nothing without the desktop app, and the reason when the status could not be read', () => {
@@ -143,7 +143,7 @@ it('shows the access of a Connect phone, and nothing for another device', () => 
   const row = (connect?: PairedDevice['connect']) =>
     renderToStaticMarkup(createElement(ConnectAccessRow, { device: { ...device, connect } }));
   expect(row()).toBe('');
-  expect(row({ access: 'full', locked: false })).toContain('same as a phone on your own network');
+  expect(row({ access: 'full', locked: false })).toContain('Same access as a phone on your own network');
   expect(row({ access: 'limited', locked: true })).toContain('Read, reply and stop');
 });
 
@@ -157,8 +157,8 @@ it('draws the pairing QR without repeating its secret in the page', () => {
 });
 
 it('says the state in plain words', () => {
-  expect(connectSummary(status({ link: 'idle', phones: 0 })).text).toContain('Pair a phone');
-  expect(connectSummary(status({ link: 'ready', phones: 2 })).text).toContain('Your phones can reach');
+  expect(connectSummary(status({ link: 'idle', phones: 0 })).tone).toBe('idle');
+  expect(connectSummary(status({ link: 'ready', phones: 2 })).tone).toBe('ok');
   expect(connectSummary(status({ link: 'connecting' })).title).toBe('Connecting…');
   expect(connectSummary(status({ link: 'offline' })).title).toBe('Not connected');
 });

@@ -79,9 +79,6 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="acct-sec acct-ft">
-        <button type="button" className="btn ghost sm" onClick={go(() => overlays.openSettings('faq'))}>
-          Help
-        </button>
         <a
           className="btn ghost sm"
           href={ISSUE_REPORT_URL}

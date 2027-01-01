@@ -46,14 +46,14 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
         <div ref={switcher.ref} className="rel">
           <button
             type="button"
-            className={`pill${onAgent && !chatPath ? ' t2' : ''}`}
+            className="pill"
             onClick={switcher.toggle}
             disabled={pill.locked}
             data-testid="repo-pill"
             title={pill.title}
           >
             {onAgent && chatPath && home?.kind === 'folder' && <Icon name="folder" size="s" />}
-            <b className="ell" style={{ maxWidth: 160 }}>
+            <b className={onAgent && !chatPath ? 'ell t2' : 'ell'} style={{ maxWidth: 160 }}>
               {pill.text}
             </b>
             {!pill.locked && <Icon name="cd" size="s" />}

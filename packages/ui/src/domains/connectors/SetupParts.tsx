@@ -6,7 +6,7 @@ export function SetupFailure({ check, saveFailed }: { check: ConnectorCheck | nu
   if (saveFailed)
     return (
       <div className="cn-check bad" role="alert">
-        Not saved. Your setup is still here.
+        Couldn’t save integration.
       </div>
     );
   if (!check || check.ok) return null;
@@ -61,7 +61,7 @@ export function SetupFooter({
             : signIn
               ? 'Save anyway'
               : saveFailed || (check && !check.ok)
-                ? 'Try again'
+                ? 'Retry'
                 : label}
       </button>
     </>
@@ -72,7 +72,7 @@ export function SetupInChat({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="btn ghost" onClick={onClick}>
       <Icon name="agent" size="s" />
-      Set up in chat
+      Use chat
     </button>
   );
 }

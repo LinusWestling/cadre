@@ -5,7 +5,6 @@ import { type ConnectorDraft, draftOf, EMPTY_DRAFT } from './logic.ts';
 export interface CatalogEntry {
   id: string;
   name: string;
-  description: string;
   /** What the service calls the key it asks for. */
   keyLabel?: string;
   setup?: Partial<ConnectorDraft>;
@@ -19,55 +18,46 @@ export const connectorCatalog: readonly CatalogEntry[] = [
   {
     id: 'linear',
     name: 'Linear',
-    description: 'Issues, projects and sprints',
   },
   {
     id: 'figma',
     name: 'Figma',
-    description: 'Frames, components and variables',
   },
   {
     id: 'sentry',
     name: 'Sentry',
-    description: 'Errors, traces and releases',
     keyLabel: 'API token',
     setup: tokenServer('https://mcp.sentry.dev/mcp', 'Sentry-Bearer '),
   },
   {
     id: 'posthog',
     name: 'PostHog',
-    description: 'Funnels, trends and experiments',
     keyLabel: 'Personal API key',
     setup: tokenServer('https://mcp.posthog.com/mcp'),
   },
   {
     id: 'context7',
     name: 'Context7',
-    description: 'Library docs and examples',
     setup: { transport: 'http', url: 'https://mcp.context7.com/mcp' },
   },
   {
     id: 'github',
     name: 'GitHub',
-    description: 'Pull requests, issues and code',
     keyLabel: 'Access token',
     setup: tokenServer('https://api.githubcopilot.com/mcp/'),
   },
   {
     id: 'supabase',
     name: 'Supabase',
-    description: 'Tables, migrations and logs',
   },
   {
     id: 'playwright',
     name: 'Playwright',
-    description: 'Browser pages and tests',
     setup: { transport: 'stdio', command: 'npx -y @playwright/mcp@latest' },
   },
   {
     id: '21st',
     name: '21st.dev',
-    description: 'UI components and examples',
     keyLabel: 'API key',
     setup: {
       transport: 'http',

@@ -1,7 +1,6 @@
 import {
   CONNECTOR_NAME_RE,
   type Connector,
-  type ConnectorCheck,
   type ConnectorProposal,
   type ConnectorTransport,
   type MethodParams,
@@ -116,12 +115,12 @@ export function draftWarning(d: ConnectorDraft): string | null {
     const words = splitCommand(d.command);
     const odd = words.slice(1).find((w) => NOT_A_SERVER.includes(w.toLowerCase()));
     if (odd && !words.includes('mcp'))
-      return `“${odd}” looks like a one-time setup step, not the command that runs the server. The service’s docs show the server command next to “mcpServers” or “command”.`;
+      return `“${odd}” looks like a setup step. Use the server command from the service’s configuration.`;
     return null;
   }
   const url = d.url.trim();
   if (/^http:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(url))
-    return 'This address is not encrypted (http). Keys sent to it can be read on the way.';
+    return 'Unencrypted HTTP exposes any keys you send.';
   return null;
 }
 
@@ -135,15 +134,6 @@ export function proposedDraft(server: ConnectorProposal): ConnectorDraft {
     command: server.command ? joinCommand(server.command, server.args) : '',
     secrets: (server.keys ?? []).map((key) => ({ key, value: '', kept: false })),
   };
-}
-
-/** One line for a test result. */
-export function checkSummary(c: ConnectorCheck): string {
-  if (!c.ok) return c.message;
-  const who = c.server ? `Connected to ${c.server}` : 'Connected';
-  if (c.tools === null) return `${who}.`;
-  if (!c.tools.length) return `${who}, but it offers no tools yet.`;
-  return `${who}: ${c.tools.length} ${c.tools.length === 1 ? 'tool' : 'tools'}.`;
 }
 
 /** How the server is reached, worked out from what was entered. */
@@ -330,7 +320,7 @@ export function pastedSetup(text: string): string | null {
   const words = splitCommand(t);
   const cut = words.indexOf('--');
   return setupCommandProblem(words) || setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
-    ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). Agents can use a command-line tool right away, without an integration.'
+    ? 'Run this once in the terminal, then enter the server command.'
     : null;
 }
 
