@@ -1,7 +1,7 @@
 // npm run build && npx electron scripts/test-panes.mjs
 //
 // Opens the built app with mock agents and reads every frame Chromium paints. The wallpaper is painted magenta and
-// the panes black glass (no blur: over one flat colour it only costs frames). Bright magenta where a pane stands both
+// the panes black glass. Agent also runs with blur over striped wallpaper. Bright magenta where a pane stands both
 // before and after an action is the wallpaper showing through. Pass the URL of a running `npm run qa:serve` to use
 // that instead of a server of its own.
 import assert from 'node:assert/strict';
@@ -17,6 +17,10 @@ const LIMIT = 0.02;
 const PAINT = `html[data-skin][data-theme]{--page:#f0f!important;--bg:#f0f!important;--skin-wallpaper:#f0f!important;
   --glass:#000000d9!important;--pop-solid:#000!important;--pop:#000!important;--skin-filter:none!important;
   --skin-pattern:none!important;--paper:#000!important}`;
+// On glass, a missing blur shows the sharp wallpaper even when the pane colour stays put.
+// Alternating complementary stripes blur to grey. The unfiltered magenta still clears the pixel threshold.
+const GLASS = `html[data-skin][data-theme] .win.app{--bg:repeating-linear-gradient(90deg,#f0f 0 8px,#0f0 8px 16px)!important;
+  --skin-filter:blur(13px) saturate(140%)!important}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Surfaces a screen drew itself, and boxes around a pane that are not pinned: either could fade or move. */
@@ -144,32 +148,89 @@ async function openWindow(url, results) {
     click,
     exposed,
     watch,
+    glass: async () => {
+      const key = await wc.insertCSS(GLASS);
+      return () => wc.removeInsertedCSS(key);
+    },
     type: (value) => wc.insertText(value),
   };
 }
 
 /* ---------------- the flows, one window each ---------------- */
 
-async function documents({ freeze, js, until, click, watch, type }) {
+async function documents({ freeze, js, until, click, watch, type, glass, exposed }) {
+  // Pixel sampling can miss a glass layer being destroyed and recreated between paints.
+  const draft = id('agent-tab');
   const link = text('[data-testid=chat] :is(a,button)', 'Open the note');
+  await until(shown(draft));
+  const restore = await glass();
+  await js(`window.agentSurface=${draft}.closest('.pane');0`);
+  const agent = async (name, action, target) => {
+    await watch(name, action, shown(target));
+    assert(
+      await js(`window.agentSurface && ${target}.closest('.pane')===window.agentSurface`),
+      `${name}: Agent replaced its pane`,
+    );
+  };
+  // Check that even a momentary loss of just the blur is visible to the test.
+  const sharp = await exposed(() =>
+    js(`window.agentSurface.style.setProperty('--skin-filter','none');
+    setTimeout(()=>window.agentSurface.style.removeProperty('--skin-filter'),300);0`),
+  );
+  assert(sharp > LIMIT, `the check misses unfiltered wallpaper: it saw ${sharp}`);
+
   await click(css('[data-testid=composer] textarea'));
   await sleep(200);
   await type('Write a tide note #scenario:preview-link');
-  await click(id('send'));
-  for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
-    for (const answer of ['Trust this folder', 'Allow']) await js(`${text('button', answer)}?.click()`);
-    await sleep(100);
-  }
-  await until(link, 'the chat link');
-
+  await agent(
+    'First send → chat',
+    async () => {
+      await click(id('send'));
+      for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
+        for (const answer of ['Trust this folder', 'Allow']) await js(`${text('button', answer)}?.click()`);
+        await sleep(100);
+      }
+    },
+    link,
+  );
+  await agent(
+    'A view tries to clear the glass',
+    () =>
+      js(`window.agentSurface.animate(
+    [{backgroundColor:'transparent',backdropFilter:'none'},{}],300);0`),
+    link,
+  );
   const toggle = id('native-view-toggle');
-  await watch('Chat → Claude’s terminal', toggle, shown(id('native-session')));
-  await watch('Claude’s terminal → chat', toggle, shown(link));
-  await watch('Chat → new draft', id('new-session-btn'));
-  await watch('Draft → chat', id('session-row'), shown(link));
-
+  await agent('Chat → Claude’s terminal', toggle, id('native-session'));
+  await until(shown(id('native-rail')));
+  await click(id('usage-toggle'));
+  await until(shown(id('usage-overlay')));
+  await click(label('Close usage'));
+  await agent('Claude’s terminal → chat', toggle, link);
+  await agent('Chat → new draft', id('repo-group-new'), draft);
+  await click(css('[data-testid=agent-tab] textarea'));
+  await type('Keep this draft');
+  await agent('Draft → chat', id('session-row'), link);
+  await agent('Chat → Automations', label('Automations'), css('.automations'));
+  await agent('Automations → unsent draft', id('draft-row'), draft);
+  assert.equal(await js(`${draft}.querySelector('textarea').value`), 'Keep this draft');
+  await click(css('[data-testid=agent-tab] textarea'));
+  await type(' #scenario:chat');
+  await agent('Second send → chat', id('send'), text('[data-testid=chat] p', 'Got it.'));
+  const otherChat = css('[data-testid=session-row][aria-selected=false]');
+  await agent('Chat → another chat', otherChat, link);
+  await agent(
+    'Switch chats and immediately return',
+    async () => {
+      await click(otherChat);
+      await until(`!${shown(link)}`);
+      await click(otherChat);
+    },
+    link,
+  );
   await watch('Chat link → document, first visit', link, shown(viewer('markdown')));
-  await click(tab(0));
+  await agent('Preview → open chat', tab(0), link);
+  await restore();
   await watch('Chat link → document, again', link, shown(viewer('markdown')));
   await watch('Preview: show files', label('Show files'));
   await click(id('nav-files'));

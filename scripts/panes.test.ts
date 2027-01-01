@@ -37,6 +37,18 @@ it('leaves drawing a pane to the kit, so a screen cannot have one that moves', (
   expect(screens.filter((file) => read(file).includes('SetupPanel'))).toEqual([]);
 });
 
+it('keeps the Agent surface outside session keys, loading states and hidden drafts', () => {
+  const agent = read('tabs/agent/AgentTab.tsx');
+  const workspace = agent.match(/<WorkspacePane>([\s\S]*?)<\/WorkspacePane>/g);
+  expect(workspace, 'use one unkeyed WorkspacePane in AgentTab').toHaveLength(1);
+  for (const view of ['Chat', 'DraftChat', 'SwitchingChat', 'NativeSessionView', 'Automations']) {
+    expect(workspace?.[0]).toContain(`<${view}`);
+  }
+  const styles = read('design/panes.css');
+  expect(styles).toMatch(/\.workspace-pane\s*\{[^}]*background-color:\s*var\(--glass\)\s*!important/);
+  expect(styles).toMatch(/\.workspace-pane\s*\{[^}]*backdrop-filter:\s*var\(--skin-filter\)\s*!important/);
+});
+
 it('reveals what is in a pane, never the pane: screens go through PaneContent or Modal', () => {
   expect(screens.filter((file) => read(file).includes('useReveal'))).toEqual([]);
 });

@@ -5,3 +5,6 @@
 /* The next content, loading behind what is still shown (useHandover). Not `visibility`: Chromium does not draw a
    hidden frame, so an HTML page would first be painted after it took over. `inert` keeps it out of reach. */
 .pane-content[data-incoming]{position:absolute;inset:0;opacity:0}
+/* A view animation must not clear the skin colour or briefly unblur the wallpaper. */
+.workspace-pane{background-color:var(--glass)!important;backdrop-filter:var(--skin-filter)!important}
+.pane-siblings{display:contents}

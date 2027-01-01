@@ -18,7 +18,7 @@ import {
 import { readPref, writePref } from '../../design/hooks/usePref.ts';
 import { Empty } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
-import { Pane, Panes } from '../../design/Pane.tsx';
+import { PaneContent, WorkspacePane } from '../../design/Pane.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
   integrationDraftRequests,
@@ -451,107 +451,109 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       <SessionSidebar repo={repo?.id} sessions={all} leaving={leaving} draft={draftUnsent}>
         {tree}
       </SessionSidebar>
-      {automation ? (
-        <Pane className="grow ag-main">
-          <Automations
-            agents={agents}
-            sessions={all}
-            onOpenSession={(id) =>
-              all.some((s) => s.id === id) ? select(id) : toast('This session was deleted.', 'info')
-            }
-          />
-        </Pane>
-      ) : pending ? (
-        <SwitchingChat key={pending.id} session={pending} />
-      ) : showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
-        // Claude native mode (W3): a chat from Claude's transcript + hooks by default; its TUI on a toggle.
-        <NativeSwitch
-          key={cur.id}
-          s={cur}
-          chat={(x) => (
-            <Chat
-              initialItem={jump?.id === cur.id ? jump.item : undefined}
-              onMapOpen={openActivity}
-              s={cur}
-              parent={parent}
-              sessions={repoSessions}
-              info={byBackend.get(cur.backend)}
-              perms={perms}
-              repoPath={repo?.path}
-              onSelect={select}
-              reveal={reveal}
-              headerExtra={x.headerExtra}
-              aboveComposer={x.aboveComposer}
-              initialOpening={initialOpening}
-              onStartNew={openDraftWith}
+      <WorkspacePane>
+        {automation ? (
+          <PaneContent className="ag-main">
+            <Automations
+              agents={agents}
+              sessions={all}
+              onOpenSession={(id) =>
+                all.some((s) => s.id === id) ? select(id) : toast('This session was deleted.', 'info')
+              }
             />
-          )}
-          terminal={(x) => (
-            <NativeSessionView
-              s={cur}
-              sessions={repoSessions}
-              info={byBackend.get(cur.backend)}
-              headerExtra={x.headerExtra}
-              onSelect={select}
-              onStartNew={openDraftWith}
-            />
-          )}
-        />
-      ) : cur ? (
-        <Chat
-          initialItem={jump?.id === cur.id ? jump.item : undefined}
-          onMapOpen={openActivity}
-          key={cur.id}
-          s={cur}
-          parent={parent}
-          sessions={repoSessions}
-          info={byBackend.get(cur.backend)}
-          perms={perms}
-          repoPath={repo?.path}
-          onSelect={select}
-          back={back}
-          reveal={reveal}
-          initialOpening={initialOpening}
-          onStartNew={openDraftWith}
-        />
-      ) : (
-        <Pane className="grow rel" aria-busy="true">
-          <Empty>
-            <span role="status">Loading sessions…</span>
-          </Empty>
-        </Pane>
-      )}
-      {mountDraft && (
-        <Panes style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}>
-          <DraftChat
-            key={draftKey}
-            agents={agents}
-            busyRepos={busyRepos}
-            onRepo={setDraftRepo}
-            wantRepo={wantRepo}
-            preset={draftPreset}
-            integration={integrationDraft}
-            onRegularDraft={openDraft}
-            autoFocus={!automation && showDraft && !pending}
-            onProvider={setDraftProv}
-            onUnsent={(unsent) => {
-              setDraftUnsent(unsent);
-              // Also the draft that shows by itself when there is no session: it is kept like any other.
-              if (unsent) setDraftOpen(true);
-            }}
-            onDiscard={draftActive ? dropDraft : undefined}
-            // In an empty workspace the draft was implicit. Pin it before session.created can
-            // auto-select the new chat while the first prompt is still being delivered.
-            onStarting={selectDraft}
-            onCreated={async (n, lift) => {
-              if (activeDraft.current !== draftKey) return;
-              // Keep the preview while a different repo opens. A later click takes precedence.
-              if (from.current === null && !switching.pending()) await select(n.id, lift);
-              if (activeDraft.current === draftKey) dropDraft();
-            }}
+          </PaneContent>
+        ) : pending ? (
+          <SwitchingChat key={pending.id} session={pending} />
+        ) : showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
+          // Claude native mode (W3): a chat from Claude's transcript + hooks by default; its TUI on a toggle.
+          <NativeSwitch
+            key={cur.id}
+            s={cur}
+            chat={(x) => (
+              <Chat
+                initialItem={jump?.id === cur.id ? jump.item : undefined}
+                onMapOpen={openActivity}
+                s={cur}
+                parent={parent}
+                sessions={repoSessions}
+                info={byBackend.get(cur.backend)}
+                perms={perms}
+                repoPath={repo?.path}
+                onSelect={select}
+                reveal={reveal}
+                headerExtra={x.headerExtra}
+                aboveComposer={x.aboveComposer}
+                initialOpening={initialOpening}
+                onStartNew={openDraftWith}
+              />
+            )}
+            terminal={(x) => (
+              <NativeSessionView
+                s={cur}
+                sessions={repoSessions}
+                info={byBackend.get(cur.backend)}
+                headerExtra={x.headerExtra}
+                onSelect={select}
+                onStartNew={openDraftWith}
+              />
+            )}
           />
-        </Panes>
-      )}
+        ) : cur ? (
+          <Chat
+            initialItem={jump?.id === cur.id ? jump.item : undefined}
+            onMapOpen={openActivity}
+            key={cur.id}
+            s={cur}
+            parent={parent}
+            sessions={repoSessions}
+            info={byBackend.get(cur.backend)}
+            perms={perms}
+            repoPath={repo?.path}
+            onSelect={select}
+            back={back}
+            reveal={reveal}
+            initialOpening={initialOpening}
+            onStartNew={openDraftWith}
+          />
+        ) : (
+          <PaneContent aria-busy="true">
+            <Empty>
+              <span role="status">Loading sessions…</span>
+            </Empty>
+          </PaneContent>
+        )}
+        {mountDraft && (
+          <div style={{ display: !automation && showDraft && !pending ? 'contents' : 'none' }}>
+            <DraftChat
+              key={draftKey}
+              agents={agents}
+              busyRepos={busyRepos}
+              onRepo={setDraftRepo}
+              wantRepo={wantRepo}
+              preset={draftPreset}
+              integration={integrationDraft}
+              onRegularDraft={openDraft}
+              autoFocus={!automation && showDraft && !pending}
+              onProvider={setDraftProv}
+              onUnsent={(unsent) => {
+                setDraftUnsent(unsent);
+                // Also the draft that shows by itself when there is no session: it is kept like any other.
+                if (unsent) setDraftOpen(true);
+              }}
+              onDiscard={draftActive ? dropDraft : undefined}
+              // In an empty workspace the draft was implicit. Pin it before session.created can
+              // auto-select the new chat while the first prompt is still being delivered.
+              onStarting={selectDraft}
+              onCreated={async (n, lift) => {
+                if (activeDraft.current !== draftKey) return;
+                // Keep the preview while a different repo opens. A later click takes precedence.
+                if (from.current === null && !switching.pending()) await select(n.id, lift);
+                if (activeDraft.current === draftKey) dropDraft();
+              }}
+            />
+          </div>
+        )}
+      </WorkspacePane>
       <HandoffHost sessions={repoSessions} onStarted={(n) => select(n.id)} />
       {archiving && (
         <ConfirmModal

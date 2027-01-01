@@ -113,7 +113,9 @@ the other files listed in `modules/README.md` as contracts (`agents/backend.ts`,
 
 ## Before writing UI
 - Workspace surfaces are `Pane` (`packages/ui/src/design/Pane.tsx`), never `className="panel"`. Animate what is in a pane, not
-  the pane: a surface that fades or moves shows the wallpaper. `scripts/panes.test.ts` and `scripts/test-panes.mjs` hold this.
+  the pane. A surface that fades, moves or remounts can expose the wallpaper. Keep one unkeyed `WorkspacePane` above
+  the Agent view switch. Use `PaneContent` for each view and `PaneSibling` for its rail or overlay. Key only the content.
+  Cover new switches in `scripts/test-panes.mjs` alongside the checks in `scripts/panes.test.ts`.
 - Check `design/README.md` and `domains/*` first. Modal/ConfirmModal, Popover/PortalPopover/Menu, Toggle,
   Checkbox, Segmented, IconButton, PanelHeader, Disclosure, Empty, Glyph, Meter, Dot, Icon/Avatar and the hooks in
   `design/hooks/` (useEscape, usePopover, useMedia, useNow, usePref, useDragResize …) already exist.
