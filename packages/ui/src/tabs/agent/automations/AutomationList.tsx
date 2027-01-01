@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Icon, Toggle } from '../../../design/index.ts';
 import { type Origin, reducedMotion, settle } from '../../../design/motion.ts';
 import { IntegrationMark } from '../../../domains/connectors/IntegrationMark.tsx';
-import { runStatus, untilTime } from './model.ts';
+import { displayTime, runStatus, untilTime } from './model.ts';
 import { StatusMark } from './parts.tsx';
 
 /** A new automation on its way to its row: the box it was written in, or its name from the opening. */
@@ -66,6 +66,7 @@ export function AutomationList({
   on,
   onFlip,
   onOpen,
+  onOpenSession,
   onNew,
 }: {
   jobs: readonly Automation[];
@@ -78,6 +79,7 @@ export function AutomationList({
   on: (job: Automation) => boolean;
   onFlip: (job: Automation, enabled: boolean) => void;
   onOpen: (id: string) => void;
+  onOpenSession: (id: string) => void;
   onNew: () => void;
 }) {
   const arrived = useRef<HTMLDivElement>(null);
@@ -94,12 +96,23 @@ export function AutomationList({
   const last = new Map<string, AutomationRun>();
   for (const run of runs) if (run.at > (last.get(run.automationId)?.at ?? 0)) last.set(run.automationId, run);
 
-  /** What needs the user or is happening comes before when it runs next. */
-  const status = (job: Automation) => {
-    const run = last.get(job.id);
-    const state = run && runStatus(run, sessions);
-    if (state?.tone) return <StatusMark status={state} />;
-    return <span className="auto-status">{on(job) ? untilTime(job.nextAt, now) : 'Paused'}</span>;
+  const latest = (job: Automation, run: AutomationRun) => {
+    const status = runStatus(run, sessions);
+    const { sessionId } = status;
+    const details = (
+      <span className="auto-result">
+        <StatusMark status={status} />
+        <small>{displayTime(run.at, now)}</small>
+      </span>
+    );
+    if (!sessionId) return details;
+    return (
+      <button type="button" className="bare auto-session" onClick={() => onOpenSession(sessionId)}>
+        <span className="vh">Open session for {job.name}, </span>
+        {details}
+        <Icon name="cr" size="s" />
+      </button>
+    );
   };
 
   return (
@@ -118,26 +131,33 @@ export function AutomationList({
           <section key={repo.id} aria-label={repo.label}>
             <h2>{repo.label}</h2>
             <div className="auto-rows">
-              {repo.jobs.map((job) => (
-                <div
-                  key={job.id}
-                  ref={arrival?.id === job.id ? arrived : undefined}
-                  className="auto-row"
-                  data-off={!on(job) || undefined}
-                  data-new={arrival?.id === job.id || undefined}
-                  data-testid={`automation-${job.id}`}
-                >
-                  <button type="button" className="bare auto-open" onClick={() => onOpen(job.id)}>
-                    <IntegrationMark name={job.integration} connectors={connectors} />
-                    <span className="min0">
-                      <b>{job.name}</b>
-                      <small>{cadence(job.schedule)}</small>
-                    </span>
-                  </button>
-                  {status(job)}
-                  <Toggle label={job.name} on={on(job)} onChange={(enabled) => onFlip(job, enabled)} />
-                </div>
-              ))}
+              {repo.jobs.map((job) => {
+                const run = last.get(job.id);
+                const enabled = on(job);
+                const next = enabled ? `Next ${untilTime(job.nextAt, now)}` : 'Paused';
+                return (
+                  <div
+                    key={job.id}
+                    ref={arrival?.id === job.id ? arrived : undefined}
+                    className="auto-row"
+                    data-off={!enabled || undefined}
+                    data-new={arrival?.id === job.id || undefined}
+                    data-testid={`automation-${job.id}`}
+                  >
+                    <button type="button" className="bare auto-open" onClick={() => onOpen(job.id)}>
+                      <IntegrationMark name={job.integration} connectors={connectors} />
+                      <span className="min0">
+                        <b>{job.name}</b>
+                        <small>
+                          {cadence(job.schedule)} · {next}
+                        </small>
+                      </span>
+                    </button>
+                    {run && latest(job, run)}
+                    <Toggle label={job.name} on={enabled} onChange={(enabled) => onFlip(job, enabled)} />
+                  </div>
+                );
+              })}
             </div>
           </section>
         ))}

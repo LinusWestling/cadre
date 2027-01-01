@@ -127,7 +127,7 @@ export function AutomationPage({
           <div className="auto-rows">
             {existing.runs.map((run) => {
               const status = runStatus(run, existing.sessions);
-              const { sessionId } = run;
+              const { sessionId } = status;
               const details = (
                 <>
                   <StatusMark status={status} />
