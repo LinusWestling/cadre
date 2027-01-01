@@ -14,6 +14,7 @@ import { ApiContext } from '../api/context.ts';
 import { watchForeground } from '../api/foreground.ts';
 import { type Appearance, type AppearancePatch, appearanceWriter, applyAppearance } from './appearance.ts';
 import { type Checkout, followPath, samePath, showIn, viewOf } from './checkout.ts';
+import { cancelPreview } from './previewLink.ts';
 import { type Labelled, repoLabel } from './repoLabel.ts';
 import { watchRepositories } from './repositories.ts';
 import { afterExpiry, type Toast, type ToastAction, toastMs } from './toast.ts';
@@ -40,6 +41,9 @@ interface AppState {
   followChat: (path: string | null) => void;
   /** Point Code review at a checkout by hand; one of another repository opens that repository. */
   showCheckout: (r: RepoInfo, base?: string) => void;
+  /** A linked file may belong to another workspace. Only Preview follows it. */
+  previewRepo: RepoInfo | null;
+  setPreviewRepo: (repo: RepoInfo) => void;
   /** Every workspace the daemon knows (most recent first), kept current. To pick from, use `listedRepos`. */
   repos: RecentRepo[];
   /** The one display name of a workspace (see repoLabel), disambiguated against the known workspaces. */
@@ -68,6 +72,7 @@ export function AppProvider({
   const [conn, setConn] = useState<ConnState>(api.state);
   const [repo, setRepoState] = useState<RepoInfo | null>(null);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
+  const [previewRepo, setPreviewRepo] = useState<RepoInfo | null>(null);
   const [chatPath, setChatPath] = useState<string | null>();
   const [restoring, setRestoring] = useState(true);
   const [tab, setTabState] = useState<TabId>(() => {
@@ -119,6 +124,8 @@ export function AppProvider({
   const setRepo = useCallback((r: RepoInfo | null) => {
     selected.current = true;
     setRestoring(false);
+    cancelPreview();
+    setPreviewRepo(null);
     setRepoState(r);
     setCheckout(null);
     if (r) localStorage.setItem(LAST_REPO, r.id);
@@ -158,6 +165,10 @@ export function AppProvider({
     };
   }, [api, conn, homeId, wantPath]);
   const setTab = useCallback((t: TabId) => {
+    if (t !== 'preview') {
+      cancelPreview();
+      setPreviewRepo(null);
+    }
     setTabState(t);
     localStorage.setItem(LAST_TAB, t);
   }, []);
@@ -185,6 +196,8 @@ export function AppProvider({
     chatPath,
     followChat,
     showCheckout,
+    previewRepo,
+    setPreviewRepo,
     repos,
     labelOf,
     tab,
@@ -204,8 +217,8 @@ export function AppProvider({
 
 /** What Code review and Preview show (see `checkout.ts`). */
 export function useView(): { repo: RepoInfo | null; pending: boolean } {
-  const { repo, checkout } = useApp();
-  return viewOf(repo, checkout);
+  const { repo, checkout, previewRepo } = useApp();
+  return viewOf(repo, checkout, previewRepo);
 }
 
 /**

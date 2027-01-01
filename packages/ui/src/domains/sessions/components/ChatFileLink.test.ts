@@ -5,10 +5,12 @@ import { requestPreview, takePreview } from '../../../state/previewLink.ts';
 import { Markdown } from './Markdown.tsx';
 
 const repo = { id: 'r', path: '/work' };
+const nested = { id: 'app', path: '/work/app' };
 const app = {
   api: { role: 'desktop', call: vi.fn() },
   repo,
-  repos: [repo],
+  repos: [repo, nested],
+  setPreviewRepo: vi.fn(),
   showCheckout: vi.fn(),
   setTab: vi.fn(),
 };
@@ -111,7 +113,23 @@ it('keeps the active worktree and its comparison base intact', async () => {
   }
 });
 
-it('switches back from a linked checkout for a file in the main repository', async () => {
+it('opens a nested repository’s map in Preview without switching the chat workspace', async () => {
+  const item = { repoId: nested.id, path: 'map.html', kind: 'html' };
+  app.api.call
+    .mockResolvedValueOnce({ desktopPath: '/work/app/map.html' })
+    .mockResolvedValueOnce([item])
+    .mockResolvedValueOnce(nested);
+  renderToStaticMarkup(
+    createElement(Markdown, { sessionId: 's', text: '[Map](preview:/work/app/map.html)' }),
+  );
+  await action.mock.calls[0]?.[0]();
+  expect(app.showCheckout).not.toHaveBeenCalled();
+  expect(app.setPreviewRepo).toHaveBeenCalledWith(nested);
+  expect(takePreview()).toEqual(item);
+  expect(app.setTab).toHaveBeenCalledWith('preview');
+});
+
+it('shows a main repository file without switching away from the chat worktree', async () => {
   const item = { repoId: repo.id, path: 'a.png', kind: 'image' };
   Object.assign(app, { checkout: { info: { id: 'linked', path: '/other' } } });
   try {
@@ -121,7 +139,8 @@ it('switches back from a linked checkout for a file in the main repository', asy
       .mockResolvedValueOnce(repo);
     renderToStaticMarkup(createElement(Markdown, { sessionId: 's', text: '[A](/work/a.png)' }));
     await action.mock.calls[0]?.[0]();
-    expect(app.showCheckout).toHaveBeenCalledWith(repo);
+    expect(app.showCheckout).not.toHaveBeenCalled();
+    expect(app.setPreviewRepo).toHaveBeenCalledWith(repo);
     expect(takePreview()).toEqual(item);
   } finally {
     Object.assign(app, { checkout: undefined });

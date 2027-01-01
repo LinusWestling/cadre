@@ -47,7 +47,9 @@ export function showIn(
 export function viewOf(
   home: RepoInfo | null,
   c: Checkout | null,
+  previewRepo: RepoInfo | null = null,
 ): { repo: RepoInfo | null; pending: boolean } {
+  if (previewRepo) return { repo: previewRepo, pending: false };
   if (!c || c.gone) return { repo: home, pending: false };
   return c.info ? { repo: c.info, pending: false } : { repo: home, pending: true };
 }

@@ -33,7 +33,17 @@ import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
 
 /** App frame: top bar + the active tab's body (or settings), plus the shell's overlays. */
 export function Shell() {
-  const { api, conn, repo, restoring, tab, setTab, toastMsg, toast: notifyAutomation } = useApp();
+  const {
+    api,
+    conn,
+    repo,
+    previewRepo,
+    restoring,
+    tab,
+    setTab,
+    toastMsg,
+    toast: notifyAutomation,
+  } = useApp();
   // A session that starts, waits or finishes notifies as any other. Only a run without one is told here.
   useEvent('automations.notice', ({ name, problem }) =>
     notifyAutomation(`${name} did not start. ${problem}`, 'error'),
@@ -175,7 +185,7 @@ export function Shell() {
       )}
       {!firstRun && (
         <RepoOverride repo={view}>
-          <TopBar status={status} home={repo} />
+          <TopBar status={status} home={previewRepo ?? repo} />
         </RepoOverride>
       )}
       {!firstRun && <LoginNotices />}
