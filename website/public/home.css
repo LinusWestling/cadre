@@ -1485,6 +1485,10 @@ dialog p {
   font-weight: 450;
   letter-spacing: -0.03em;
 }
+.plans .trial {
+  margin: -12px 0 22px;
+  font-size: 16px;
+}
 .plans ul,
 .plans ol {
   display: grid;

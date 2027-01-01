@@ -12,7 +12,7 @@ type Tone = 'ok' | 'run' | 'warn' | 'idle';
 export function connectSummary(s: ConnectStatus): { title: string; text: string; tone: Tone } {
   if (s.needsPlan)
     return {
-      title: 'A subscription is needed',
+      title: 'Connect needs an active subscription',
       text: 'Your phones stay paired and connect again when it is active.',
       tone: 'warn',
     };
@@ -65,12 +65,25 @@ export function turnOffWarning(plan: ConnectPlan | undefined): string | null {
   }
 }
 
+/** The store's own page for a subscription. None for the checkout in the browser: its receipt has the link. */
+export const manageUrl = (store: ConnectPlan['store']): string | null =>
+  store === 'app_store'
+    ? 'https://apps.apple.com/account/subscriptions'
+    : store === 'play_store'
+      ? 'https://play.google.com/store/account/subscriptions'
+      : null;
+
+/** The relay does not tell a trial from a paid period, so neither does this. */
 export function subscriptionText(plan: ConnectPlan): string {
   const until = plan.until
-    ? `Paid until ${new Date(plan.until).toLocaleDateString(undefined, { dateStyle: 'medium' })}. `
+    ? `Active until ${new Date(plan.until).toLocaleDateString(undefined, { dateStyle: 'medium' })}. `
     : '';
   return `${until}Change or cancel it ${cancelAt(plan.store)}.`;
 }
+
+/** `pending` is a failed renewal, a pause or a payment on its way. The relay does not say which. */
+export const problemText = (plan: ConnectPlan): string =>
+  `The payment hasn’t gone through, or the subscription is paused. Check it ${cancelAt(plan.store)}.`;
 
 /** The three prices exist in these currencies. Euro where it is used, US dollars everywhere else. */
 export function checkoutCurrency(locale: string): 'SEK' | 'EUR' | 'USD' {

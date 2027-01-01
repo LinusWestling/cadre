@@ -9,12 +9,20 @@ import {
 } from '@aieditor/shared';
 import WebSocket from 'ws';
 
+export interface ConnectLease {
+  grant: string;
+  /** How long a socket opened with this grant lives, in ms. */
+  lifetime: number;
+  /** When it was made, by the relay's clock. Only to be compared with what `renew` answers. */
+  madeAt?: number;
+}
+
 /** One phone's link. The keys and the pinned peer come from the sealed record, never from the relay. */
 export interface ConnectHost extends ConnectIdentity {
   /** A fresh grant for one socket. Null waits for `redial`. A throw backs off. */
-  grant(signal: AbortSignal): Promise<{ grant: string; lifetime: number } | null>;
-  /** Extend the open socket by another `lifetime`. A throw is tried again while the socket lives. */
-  renew(signal: AbortSignal): Promise<void>;
+  grant(signal: AbortSignal): Promise<ConnectLease | null>;
+  /** Extend the open socket: until when, by the relay's clock. A throw is tried again while the socket lives. */
+  renew(signal: AbortSignal): Promise<number | null>;
   /** `ready`: the relay holds this computer's socket, so the phone can reach it. */
   state?(state: ConnectLinkState): void;
 }
@@ -51,6 +59,8 @@ const PONG_EXTRA = 3;
 const RENEW_BEFORE_MS = 5 * 60_000;
 const RENEW_RETRY_MS = 5000;
 const MAX_RENEW_RETRY_MS = 60_000;
+/** The relay is not trusted with a timer of any length. */
+const MAX_LEFT_MS = 24 * 60 * 60_000;
 
 export const CONNECT_ORIGIN = `https://connect.${APP_SLUG}.norrbits.com`;
 
@@ -142,6 +152,7 @@ export function startConnect(
     // A redial supersedes a pending grant even if the host ignores cancellation.
     const { signal } = controller;
     try {
+      const leasedAt = performance.now();
       const [lease, protocol] = await Promise.all([host.grant(signal), connectProtocol()]);
       if (signal.aborted || !lease) return;
       const { peer, privateKey } = host;
@@ -240,22 +251,26 @@ export function startConnect(
           }
         }, PING_MS).unref();
       };
-      // The duration is the relay's, the clock is ours. Nothing here compares two computers' clocks.
-      const renewAt = (from: number) => {
-        const before = Math.min(RENEW_BEFORE_MS, lease.lifetime / 2);
+      // The times are the relay's, measured with our own clock from the moment of the grant: the two may disagree by
+      // minutes. Near the end of a paid period a renewal gives less than the lifetime before it.
+      const clock = lease.madeAt === undefined ? undefined : lease.madeAt - leasedAt;
+      const renewAt = (from: number, lifetime: number) => {
+        const before = Math.min(RENEW_BEFORE_MS, lifetime / 2);
         let wait = RENEW_RETRY_MS;
         const extend = async () => {
           const asked = performance.now();
           try {
-            await host.renew(signal);
-            if (!done) renewAt(asked);
+            const ends = await host.renew(signal);
+            if (done) return;
+            const left = ends && clock !== undefined ? Math.max(0, ends - clock - asked) : lifetime;
+            renewAt(asked, Math.min(MAX_LEFT_MS, left));
           } catch {
             if (done) return;
             renew = setTimeout(() => void extend(), wait).unref();
             wait = Math.min(MAX_RENEW_RETRY_MS, wait * 2);
           }
         };
-        const ms = Math.max(1000, from + lease.lifetime - before - performance.now());
+        const ms = Math.max(1000, from + lifetime - before - performance.now());
         renew = setTimeout(() => void extend(), ms).unref();
       };
       disconnect = finish;
@@ -274,7 +289,7 @@ export function startConnect(
         openedAt = performance.now();
         host.state?.('ready');
         keepAlive();
-        renewAt(dialedAt);
+        renewAt(dialedAt, lease.lifetime);
         secure = protocol.channel({
           side: 'desktop',
           peer,

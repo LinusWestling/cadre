@@ -18,14 +18,22 @@ const joined = z.union([
   }),
   z.strictObject({ peer: z.undefined().optional() }),
 ]);
-const lease = z.object({
-  grant: credential,
-  lifetime: z
-    .int()
-    .min(60_000)
-    .max(7 * 24 * 60 * 60_000),
-});
-const renewed = z.object({ expiresAt: z.int().positive() });
+/** A grant can open a socket for this long, by the relay's clock. */
+const DIAL_MS = 2 * 60_000;
+const lease = z
+  .object({
+    grant: credential,
+    lifetime: z
+      .int()
+      .min(60_000)
+      .max(7 * 24 * 60 * 60_000),
+    expiresAt: z.int().min(DIAL_MS).optional().catch(undefined),
+  })
+  .transform(({ expiresAt, ...rest }) => ({
+    ...rest,
+    ...(expiresAt ? { madeAt: expiresAt - DIAL_MS } : {}),
+  }));
+const renewed = z.object({ expiresAt: z.int().positive() }).transform(({ expiresAt }) => expiresAt);
 const plan = z.object({
   access: z.enum(['free', 'active', 'inactive', 'pending', 'unavailable']),
   until: z.int().positive().optional(),

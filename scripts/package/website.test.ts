@@ -140,6 +140,9 @@ it('keeps every price in one file, hidden until it is set, in the currency of th
   expect(section).not.toMatch(/[$€]|\bkr\b|\d+[.,]\d\d/);
   // Nothing on the website can pay: it does not know which Connect account a purchase is for.
   expect(page).not.toMatch(/rev\.cat|stripe/i);
+  expect(section).toContain('New subscribers get 14 days free on either plan.');
+  expect(section).toContain('Pair with one QR');
+  expect(page).not.toMatch(/nothing to set up/i);
   for (const price of Object.values(prices) as { monthly: number | null; annual: number | null }[])
     expect(price.monthly === null).toBe(price.annual === null);
   const table = { USD: { monthly: 1, annual: 10.5 }, EUR: { monthly: 2, annual: null }, SEK: prices.SEK };
@@ -147,6 +150,22 @@ it('keeps every price in one file, hidden until it is set, in the currency of th
   expect(priceTexts('de-DE', table)).toBeNull();
   for (const locale of ['sv-SE', 'sv', 'de-DE', 'fi', 'en-IE', 'en-US', 'en-GB', 'ja', '!'])
     expect(currencyOf(locale)).toBe(checkoutCurrency(locale));
+});
+
+it('does not steer people to paying on the web on the pages that the phone apps open', () => {
+  for (const path of ['terms', 'privacy']) {
+    const page = readFileSync(publicFile(`${path}/index.html`), 'utf8');
+    expect(page).not.toMatch(/in (the|your) browser|on the web|subscribe on|cheaper|#pricing|rev\.cat|[$€]/i);
+  }
+  expect(readFileSync(publicFile('index.html'), 'utf8')).not.toMatch(/subscribe on the computer/i);
+});
+
+it('says how long the relay keeps an account, also after a payment link', () => {
+  // apps/connect/PROTOCOL.md, Retention, in the backend repository.
+  const page = readFileSync(publicFile('privacy/index.html'), 'utf8');
+  expect(page).toContain('never paired a phone is deleted after 24 hours');
+  expect(page).toContain('until 180 days after the paid period');
+  expect(page).toContain('kept until you turn Connect off there');
 });
 
 it('redirects HTTP with its query intact, serves HTTPS and counts only recognized download clicks', async () => {

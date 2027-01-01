@@ -10,6 +10,8 @@ import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
 import {
   checkoutCurrency,
   connectSummary,
+  manageUrl,
+  problemText,
   subscriptionText,
   turnOffWarning,
 } from '../../domains/remote/logic.ts';
@@ -271,15 +273,37 @@ export function Subscription({ needed }: { needed: boolean }) {
     });
     window.open(url, '_blank', 'noopener');
   });
+  const manage = manageUrl(plan.data?.store);
+  const manageLink = manage && (
+    <a className="btn sm" href={manage} target="_blank" rel="noopener noreferrer">
+      Manage
+    </a>
+  );
+  const again = (
+    <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
+      {plan.loading ? 'Checking…' : 'Check again'}
+    </button>
+  );
   if (plan.data?.access === 'active' && !needed)
-    return <Line title="Subscription" text={subscriptionText(plan.data)} />;
-  if (!needed && plan.data?.access !== 'inactive' && plan.data?.access !== 'pending') return null;
+    return (
+      <Line title="Subscription" text={subscriptionText(plan.data)}>
+        {manageLink}
+      </Line>
+    );
+  // Nothing to buy: a second subscription would not repair the first.
+  if (plan.data?.access === 'pending')
+    return (
+      <Line title="Subscription needs attention" text={problemText(plan.data)} warn>
+        {manageLink}
+        {again}
+      </Line>
+    );
+  if (!needed && plan.data?.access !== 'inactive') return null;
   return (
     <div className="settings-block stack gap-2">
       <span className="sm">
-        {plan.data?.access === 'pending'
-          ? 'Your payment is being processed. This can take a few minutes.'
-          : 'Connect needs a subscription, which pays for the relay. You choose and pay in your browser. Tailscale and Cloudflare work without one.'}
+        New subscribers get 14 days free. Then it renews until you cancel. Your browser shows the price before
+        you pay. Tailscale and Cloudflare stay free.
       </span>
       <div className="row">
         <button type="button" className="btn sm pri" disabled={busy} onClick={() => void open('annual')}>
@@ -288,9 +312,7 @@ export function Subscription({ needed }: { needed: boolean }) {
         <button type="button" className="btn sm" disabled={busy} onClick={() => void open('monthly')}>
           Monthly
         </button>
-        <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
-          {plan.loading ? 'Checking…' : 'I have paid'}
-        </button>
+        {again}
       </div>
     </div>
   );

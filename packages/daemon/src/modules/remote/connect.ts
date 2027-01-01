@@ -33,6 +33,8 @@ export interface ConnectDeps {
   watch?: typeof watchNetwork;
   /** How often an open QR asks whether a phone scanned it. */
   pollMs?: number;
+  /** How often a computer without a subscription asks again while a phone waits in the middle of pairing. */
+  joinedRecheckMs?: number;
 }
 
 const MAX_PHONES = 5;
@@ -42,6 +44,8 @@ const RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
 /** A subscription can start on another device. */
 const PLAN_RECHECK_MS = 5 * 60_000;
+/** It may be bought on the phone that is being paired, and its code ends in minutes. The relay's own limit is the same. */
+const JOINED_RECHECK_MS = 10_000;
 
 const phone = z.object({
   route: z.uuidv4(),
@@ -85,6 +89,8 @@ export class ConnectService {
   readonly #log: Logger;
   readonly #accept: (socket: ConnectSocket) => void;
 
+  readonly #joinedRecheckMs: number;
+
   #saved = blank();
   #storage = true;
   #gone = false;
@@ -110,6 +116,7 @@ export class ConnectService {
     this.#relay = new ConnectRelay(deps.fetch ?? fetch, deps.origin);
     this.#dial = deps.dial ?? connectDial(deps.origin);
     this.#watch = deps.watch ?? watchNetwork;
+    this.#joinedRecheckMs = deps.joinedRecheckMs ?? JOINED_RECHECK_MS;
     this.#devices = own.devices;
     this.#bus = own.bus;
     this.#log = own.log;
@@ -386,7 +393,8 @@ export class ConnectService {
 
   #askForPlan(): void {
     clearTimeout(this.#planTimer);
-    this.#planTimer = setTimeout(() => this.#redial(), PLAN_RECHECK_MS).unref();
+    const wait = this.pairing.state === 'joined' ? this.#joinedRecheckMs : PLAN_RECHECK_MS;
+    this.#planTimer = setTimeout(() => this.#redial(), wait).unref();
     if (this.#needsPlan) return;
     this.#needsPlan = true;
     this.#changed();
@@ -495,7 +503,7 @@ export class ConnectService {
             return lease;
           },
           renew: async (signal) => {
-            await checked(this.#relay.renew(session, p.route, signal));
+            return checked(this.#relay.renew(session, p.route, signal));
           },
           state: (state) => {
             if (link.state === state) return;

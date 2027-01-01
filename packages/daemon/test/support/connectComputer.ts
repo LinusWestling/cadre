@@ -28,6 +28,7 @@ export async function computer(relay: FakeRelay, vault = memoryVault(), dataDir?
       vault,
       origin: relay.origin,
       pollMs: 25,
+      joinedRecheckMs: 100,
       watch: (changed) => {
         network = changed;
         return () => {};

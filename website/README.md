@@ -22,7 +22,8 @@ requests to HTTPS. Images, fonts and other static assets bypass the Worker.
 `public/pricing.js` holds the only price on the site, per currency. While a currency has no price, its visitors see no
 pricing section and no link to it. Set the prices of RevenueCat's web offering when Connect starts to cost money. A
 purchase starts in the app, never here: only the app knows which Connect account it is for.
-The phone apps link to `/terms/` and `/privacy/`, so those paths stay.
+The phone apps link to `/terms/` and `/privacy/`, so those paths stay, and neither page may point to paying outside the
+app stores. The 14-day trial is on both plans, for new subscribers only.
 
 ## Assets and downloads
 

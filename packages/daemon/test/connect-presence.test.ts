@@ -44,7 +44,7 @@ async function clocked(over: Partial<ConnectHost> = {}) {
     privateKey: desktop.privateKey,
     peer: phone.id,
     grant: vi.fn(async () => ({ grant: `grant-${raws.length + 1}`, lifetime: 3_600_000 })),
-    renew: vi.fn(async () => {}),
+    renew: vi.fn(async (): Promise<number | null> => null),
     state: (state: string) => states.push(state),
     ...over,
   };
@@ -90,8 +90,24 @@ it('renews in place five minutes before the socket would end and keeps it open',
   expect(raws[0]!.terminate).not.toHaveBeenCalled();
 });
 
+it('renews again before the end of a paid period that is nearer than the last hour, whatever the clocks say', async () => {
+  // The relay's clock has nothing to do with this computer's: only the time since the grant counts.
+  const madeAt = 1_000_000_000_000;
+  const renew = vi.fn(async () => madeAt + 65 * 60_000);
+  const grant = async () => ({ grant: 'g', lifetime: 3_600_000, madeAt });
+  const { raws, pass } = await clocked({ renew, grant });
+  await pass(55 * 60_000 + 1000);
+  expect(renew).toHaveBeenCalledTimes(1);
+  // Ten minutes are left, not another hour.
+  await pass(4 * 60_000);
+  expect(renew).toHaveBeenCalledTimes(1);
+  await pass(90_000);
+  expect(renew).toHaveBeenCalledTimes(2);
+  expect(raws).toHaveLength(1);
+});
+
 it('tries a failed renewal again until it works, without touching the socket', async () => {
-  const renew = vi.fn(async () => {});
+  const renew = vi.fn(async (): Promise<number | null> => null);
   renew.mockRejectedValueOnce(new Error('503')).mockRejectedValueOnce(new Error('offline'));
   const { raws, pass } = await clocked({ renew });
   await pass(56 * 60_000);

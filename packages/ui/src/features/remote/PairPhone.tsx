@@ -1,4 +1,4 @@
-import { APP_NAME, type RemoteProviderId, type RemoteStatus } from '@aieditor/shared';
+import { APP_NAME, type ConnectStatus, type RemoteProviderId, type RemoteStatus } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Icon } from '../../design/Icon.tsx';
@@ -8,7 +8,7 @@ import { useApp } from '../../state/app.tsx';
 import { Subscription } from './ConnectSettings.tsx';
 import { connectBlocked, type PairMethod, providerNames, startProvider } from './logic.ts';
 import { PairPanel } from './PairPanel.tsx';
-import { BackButton, RemoteSetup } from './RemoteSetup.tsx';
+import { RemoteSetup } from './RemoteSetup.tsx';
 import './remote.css';
 
 /**
@@ -39,15 +39,7 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
   const back = () => setMethod(null);
   const busy = starting || turningOn;
 
-  if (method === 'connect' && connect.data?.needsPlan)
-    return (
-      <div className="stack rsetup">
-        <Subscription needed />
-        <BackButton onClick={back} />
-      </div>
-    );
-  if (method === 'connect')
-    return <PairPanel route="connect" state={connect.data?.pairing} onBack={back} onDone={onDone} />;
+  if (method === 'connect') return <PairConnect status={connect.data} onBack={back} onDone={onDone} />;
   if (method && status.provider === method && status.state === 'on')
     return <PairPanel route="direct" onBack={back} onDone={onDone} />;
   if (method) return <RemoteSetup provider={method} onBack={back} />;
@@ -58,7 +50,7 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
       {connect.data && (
         <Method
           name={`${APP_NAME} Connect`}
-          note={turningOn ? 'Turning on…' : (blocked ?? 'Easiest. Works from anywhere.')}
+          note={turningOn ? 'Turning on…' : (blocked ?? 'Pair with one QR. Works from anywhere.')}
           disabled={busy || !!blocked}
           onClick={() => void startRelay()}
           testId="pair-connect"
@@ -89,6 +81,27 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
           testId="pair-switch"
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The code stays when Connect asks for a subscription: pairing needs none, and the phone that scans it can buy one.
+ * Closing the panel would end the pairing that the purchase is for.
+ */
+export function PairConnect({
+  status,
+  onBack,
+  onDone,
+}: {
+  status: ConnectStatus | null;
+  onBack: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="stack rsetup">
+      {status?.needsPlan && <Subscription needed />}
+      <PairPanel route="connect" state={status?.pairing} onBack={onBack} onDone={onDone} />
     </div>
   );
 }
