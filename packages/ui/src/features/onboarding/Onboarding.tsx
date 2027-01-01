@@ -9,7 +9,6 @@ import { ACCOUNT_NOTE, STARTER_TASK } from '../../domains/onboarding/logic.ts';
 import {
   CRASH_REPORT_DETAIL,
   CRASH_REPORT_TITLE,
-  useCrashReportChoice,
   useCrashReportQuestion,
 } from '../../domains/settings/CrashReports.tsx';
 import { useApp } from '../../state/app.tsx';
@@ -104,16 +103,17 @@ function Welcome({ onStart }: { onStart: () => void }) {
 export function Onboarding({
   onDone,
   hidden,
+  askCrashReports,
   finishing,
   error,
 }: {
   onDone: (agent?: AgentBackendInfo) => void;
   hidden: boolean;
+  askCrashReports: boolean;
   finishing: boolean;
   error: string;
 }) {
   const { api, conn, repo, restoring } = useApp();
-  const crashChoice = useCrashReportChoice();
   const crashQuestion = useCrashReportQuestion();
   const [step, setStep] = useState<'welcome' | 'project' | 'agent'>(() => (repo ? 'agent' : 'welcome'));
   const [path, setPath] = useState<string | null>(repo?.path ?? null);
@@ -131,7 +131,7 @@ export function Onboarding({
     setPath(opened.path);
     setStep('agent');
   };
-  if (crashChoice === null) {
+  if (askCrashReports) {
     return (
       <main className="setup-scroll" hidden={hidden} data-testid="onboarding-crash-reports">
         <SetupPanel
