@@ -1557,24 +1557,6 @@ dialog p {
   margin-top: 2px;
   color: var(--mint);
 }
-/* Keep Launch readiness and both delegated checks in the pricing crop. */
-.desk {
-  flex: 1;
-  min-height: 150px;
-  margin: 32px -36px -36px 0;
-  position: relative;
-  overflow: hidden;
-  border-radius: 14px 0 23px;
-  border: solid #bcffe130;
-  border-width: 1px 0 0 1px;
-}
-.desk img {
-  position: absolute;
-  top: -130px;
-  left: -5px;
-  width: 752px;
-  max-width: none;
-}
 .connect {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(300px, 23.5vw, 312px);
@@ -1747,15 +1729,9 @@ dialog p {
     margin-top: 32px;
   }
   .plan:not(.connect) ul {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2 / span 4;
     align-content: start;
     margin: 4px 0 0;
-  }
-  .desk {
-    grid-area: 3 / 2 / span 2;
-    align-self: end;
-    height: 194px;
-    margin-top: 28px;
   }
   .plan.connect {
     grid-template-columns: minmax(0, 1fr) 290px;
@@ -1790,9 +1766,6 @@ dialog p {
   }
   .plan .cost b {
     font-size: 60px;
-  }
-  .desk {
-    display: none;
   }
   .plan.connect {
     margin-top: 0;

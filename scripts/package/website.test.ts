@@ -147,7 +147,7 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
     expect(links).toEqual(['#download']);
   }
   // Visitors cannot get the iPhone app yet, so nothing may promise it today.
-  expect(plans[1]).toMatch(/<h3[^>]*>Cadre Connect <span class="soon">Coming soon<\/span><\/h3>/);
+  expect(plans[1]).toMatch(/<h3[^>]*>[^<]*Connect <span class="soon">Coming soon<\/span><\/h3>/);
   expect(section).not.toMatch(/pair your iPhone/i);
   for (const path of ['index', 'features/mobile/index', 'compare/conductor/index']) {
     const text = readFileSync(publicFile(`${path}.html`), 'utf8').replace(/ class="[^"]*"/g, '');

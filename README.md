@@ -92,7 +92,7 @@ It installs for your user only, so there is no administrator prompt. Your sessio
 
 ## Install on macOS
 
-Download **`Cadre-x.y.z-mac-arm64.dmg`** from [Releases](../../releases/latest) (Apple silicon) and drag Cadre to Applications. The app is not signed with an Apple certificate yet: the first time, right-click it → **Open** → **Open**.
+Download **`Cadre-x.y.z-mac-arm64.dmg`** from [Releases](../../releases/latest) (Apple silicon) and drag Cadre to Applications. It is signed and notarized by Apple.
 
 ## Install on Linux
 
