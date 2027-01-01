@@ -208,7 +208,7 @@ export function Shell() {
       ) : (
         <TerminalDrawer />
       )}
-      {api.role === 'desktop' && <RemoteOverlay />}
+      {api.role === 'desktop' && settingsPage !== 'remote' && <RemoteOverlay />}
       <UpdatePrompt />
       <QuitModal />
       {toast}

@@ -15,6 +15,7 @@ export function PairWords({
   return (
     <>
       <b>Same words on {pairing.deviceName}?</b>
+      <span className="sm">Pairing gives this phone full access.</span>
       <PairBridge />
       <div className="words" data-testid="pair-words">
         {pairing.words.map((w, i) => (

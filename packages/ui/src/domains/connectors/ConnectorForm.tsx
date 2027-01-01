@@ -40,7 +40,7 @@ export function ConnectorForm({
   saveLabel?: string;
   taken: readonly string[];
   /** Another way out, at the start of the footer. */
-  lead?: ReactNode;
+  lead?: (disabled: boolean) => ReactNode;
   onTest: TestDraft;
   onSave: SaveDraft;
   onClose: () => void;
@@ -80,7 +80,7 @@ export function ConnectorForm({
       footer={
         <SetupFooter
           form={formId}
-          label={saveLabel}
+          label={d.enabled ? saveLabel : 'Save'}
           setup={setup}
           signIn={signIn}
           disabled={!filled || !!problem}
@@ -118,6 +118,7 @@ export function ConnectorForm({
           {filled && (
             <span className="sm t2" data-testid="connector-kind">
               {connectorKind(d)}
+              {!d.enabled && ' · Off'}
               {!web && '. Only use commands you trust.'}
             </span>
           )}

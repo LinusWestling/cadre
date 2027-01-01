@@ -1,11 +1,11 @@
-import { APP_NAME, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
-import { Fragment, useState } from 'react';
+import { APP_NAME, DEFAULT_PUSH_RELAY_URL, type PairedDevice, type RemoteProviderId } from '@aieditor/shared';
+import { Fragment, useId, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { useSavedSwitch } from '../../api/savedSwitch.ts';
 import { SwitchFailed, Toggle } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
-import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { ago, useConnect, useDevices, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useSettings } from '../../domains/settings/data.ts';
@@ -26,17 +26,15 @@ export function RemoteSettings({
   const s = useRemoteStatus();
   const devices = useDevices();
   const connect = useConnect();
-  const { settings, patch } = useSettings();
+  const { settings, patch, save } = useSettings();
   const configured = s.provider ?? settings?.remote.lastProvider;
   const [revoke, setRevoke] = useState<PairedDevice | null>(null);
-  const on = s.state === 'on' || s.state === 'starting';
+  const on = s.provider !== null;
   const keepsAwake = api.app?.platform === 'darwin' || api.app?.platform === 'win32';
 
   const [toggle, toggling] = useAction(async () => {
     if (on) await api.call('remote.disable', {});
-    else if (!configured) return;
-    else if (s.state === 'error') onSetup(configured);
-    else await api.call('remote.enable', { provider: configured });
+    else if (configured) await api.call('remote.enable', { provider: configured });
   });
   const [runRevoke, revoking] = useAction(async (d: PairedDevice) => {
     await api.call('devices.revoke', { deviceId: d.id });
@@ -47,6 +45,20 @@ export function RemoteSettings({
     if (!revoke) return;
     await runRevoke(revoke);
   };
+  const [advanced, setAdvanced] = useState(false);
+  const relay = settings?.remote.pushRelayUrl;
+  const [relayError, setRelayError] = useState('');
+  const relayHint = useId();
+  const [saveRelay, savingRelay] = useAction(async (pushRelayUrl: string, field?: HTMLInputElement) => {
+    if (!relay || pushRelayUrl === relay) return;
+    setRelayError('');
+    try {
+      await save({ remote: { pushRelayUrl } });
+    } catch (error) {
+      if (field) field.value = relay;
+      setRelayError(error instanceof Error ? error.message : 'Couldn’t save push relay.');
+    }
+  });
   const empty = !devices.loading && !devices.error && !devices.list.length;
 
   return (
@@ -107,7 +119,10 @@ export function RemoteSettings({
       {(configured || !!connect.data?.phones) && (
         <SettingsGroup title="Your own connection">
           {configured && (
-            <SettingsRow label={providerNames[configured]} hint={s.appUrl}>
+            <SettingsRow
+              label={providerNames[configured]}
+              hint={s.state === 'error' ? <span className="warn-t">{s.error}</span> : s.appUrl}
+            >
               {s.state === 'on' && (
                 <span className="row gap-1 sm">
                   <Dot tone="ok" />
@@ -150,10 +165,65 @@ export function RemoteSettings({
               />
             </SettingsRow>
           )}
-          {s.error && s.state === 'error' && <div className="settings-block warn-t sm">{s.error}</div>}
           {s.warning && <div className="settings-block sm t2">{s.warning}</div>}
         </SettingsGroup>
       )}
+
+      <div className="settings-surface">
+        <Disclosure
+          label="Advanced"
+          open={advanced}
+          onToggle={() => setAdvanced(!advanced)}
+          warn={!!relayError}
+          meta={!advanced && relayError ? 'Push relay not saved' : undefined}
+        >
+          <SettingsRow
+            label="Push relay"
+            hint={
+              <span id={relayHint}>
+                Use a trusted HTTPS relay. If alerts stop, reopen {APP_NAME} on each iPhone.
+                {relayError && (
+                  <span className="stack warn-t" role="alert">
+                    {relayError}
+                  </span>
+                )}
+              </span>
+            }
+          >
+            <input
+              className="in mono grow"
+              aria-label="Push relay"
+              aria-describedby={relayHint}
+              aria-busy={savingRelay}
+              key={relay}
+              defaultValue={relay}
+              disabled={!relay || savingRelay}
+              spellCheck={false}
+              onChange={() => setRelayError('')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+              onBlur={(e) => {
+                const field = e.currentTarget;
+                field.value = field.value.trim();
+                if (!savingRelay) void saveRelay(field.value, field);
+              }}
+            />
+            {relay && relay !== DEFAULT_PUSH_RELAY_URL && (
+              <button
+                type="button"
+                className="btn sm"
+                aria-label="Reset push relay"
+                disabled={savingRelay}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void saveRelay(DEFAULT_PUSH_RELAY_URL)}
+              >
+                Reset
+              </button>
+            )}
+          </SettingsRow>
+        </Disclosure>
+      </div>
 
       {revoke && (
         <ConfirmModal

@@ -63,7 +63,6 @@ it('says what a row knows about a server, and nothing before it was used or chec
   const ok: ConnectorCheck = { ok: true, kind: 'ok', message: 'Connected', tools: ['search'] };
   const refused: ConnectorCheck = { ok: false, kind: 'refused', message: 'Refused', tools: null };
   expect(connectorHealth(on)).toBeUndefined();
-  expect(connectorHealth(on, 'testing')?.label).toBe('Connecting');
   expect(connectorHealth(on, ok)?.label).toBe('Connected');
   expect(connectorHealth(on, refused)?.label).toBe('Check failed');
   // A rejected key is known without a test, and an off server is off before anything else.

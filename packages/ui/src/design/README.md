@@ -40,7 +40,7 @@ Keep action state independent of animation completion.
 | `SwitchFailed` | controls.tsx | Under a switch whose save failed | `failed` |
 | `Checkbox` | controls.tsx | Wireframe checkbox (`.chk`) | `on`, `onChange`, `label`, `disabled?` |
 | `ChoiceRow` | controls.tsx | Selectable option row (`.choice`): radio or checkbox mark, label, description; the row is the button | `on`, `onClick`, `multi?`, `label`, `description?`, `trailing?`, `disabled?`, `testId?` |
-| `Segmented` | controls.tsx | One-of-n switch (`.seg`). Use `size="navigation"` for equal-width view tabs. Settings gives all switches equal columns automatically. | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?` |
+| `Segmented` | controls.tsx | One-of-n switch (`.seg`). Use `size="navigation"` for equal-width view tabs. Settings gives all switches equal columns automatically. | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?`, `disabled?` |
 | `HueSlider` | HueSlider.tsx | Rainbow accent-hue slider with drag, arrow-key and reset controls | `value`, `defaultValue`, `onChange`, `label?` |
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
 | `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `SettingsRow` for label/control pairs and `.settings-block` for vertical content. | `title`, `action?` (one control beside the title), `children` |

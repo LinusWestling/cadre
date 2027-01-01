@@ -47,6 +47,19 @@ async function rig(dataDir?: string) {
 }
 
 describe('connectors', () => {
+  it('reports an unreadable config to desktop while device lists and session launch remain tolerant', async () => {
+    const r = await rig();
+    await writeFile(r.file, '{ invalid json');
+    await expect(r.call('connectors.list')).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'internal', message: expect.stringContaining('Cannot read connectors.json') },
+    });
+    await expect(r.call('connectors.list', {}, device)).resolves.toMatchObject({ ok: true, result: [] });
+    await expect(r.launch()).resolves.toEqual([]);
+    await writeJson(r.file, { version: 1, connectors: [remote] });
+    await expect(r.ok('connectors.list')).resolves.toMatchObject([{ name: remote.name }]);
+  });
+
   it('updates open settings after external atomic writes without exposing credentials', async () => {
     const r = await rig();
     for (const start of r.ctx.onStart) await start({ port: 0, url: '' });

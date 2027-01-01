@@ -6,7 +6,7 @@ import {
   type McpImportDraft,
   PROVIDERS,
 } from '@aieditor/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { latest } from '../../api/latest.ts';
 import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
@@ -35,14 +35,14 @@ export function IntegrationImport({
   installed: Connector[] | undefined;
   onExisting: (connector: Connector) => void;
   onTest: (draft: ConnectorDraft, reviewed: string[]) => Promise<ConnectorCheck>;
-  onSave: (draft: ConnectorDraft, reviewed: string[], check: ConnectorCheck) => Promise<boolean>;
-  onSaved: (name: string) => void;
+  onSave: (draft: ConnectorDraft, reviewed: string[], check: ConnectorCheck | undefined) => Promise<boolean>;
+  onSaved: (name: string, enabled: boolean) => void;
   onClose: () => void;
 }) {
   const { data, error, loading, reload } = useMcpImports(repoId);
   const [step, setStep] = useState<Step | null>(null);
   const completion = useMemo(latest, []);
-  useEffect(() => completion.cancel, [completion]);
+  useLayoutEffect(() => completion.cancel, [completion]);
   const back = () => {
     setStep(null);
     reload();
@@ -80,7 +80,7 @@ export function IntegrationImport({
         onSave={async (d, check) => {
           const current = completion.begin();
           const saved = await onSave(d, reviewed, check);
-          if (saved && current()) onSaved(d.name.trim());
+          if (saved && current()) onSaved(d.name.trim(), d.enabled);
           return saved;
         }}
       />

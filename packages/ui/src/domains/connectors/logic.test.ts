@@ -374,3 +374,19 @@ bearer_token_env_var = "LOCAL_TOKEN"
   });
   expect(parseSnippet("[mcp_servers.docs]\ncommand = 'npx'\nargs = [1]")).toBeNull();
 });
+
+it.each([
+  '[mcp_servers.docs]\ncommand = "node"\nenabled = false',
+  '{"mcpServers":{"docs":{"command":"node","enabled":false}}}',
+  '{"docs":{"url":"https://example.test/mcp","enabled":false}}',
+])('keeps pasted disabled configurations off when reviewed or edited', (snippet) => {
+  const { draft, text } = readSetup(snippet, EMPTY_DRAFT, EMPTY_DRAFT, false);
+  expect(draft.enabled).toBe(false);
+  expect(readSetup(text, draft, EMPTY_DRAFT, false).draft.enabled).toBe(false);
+  expect(toSaveParams(draft).connector.enabled).toBe(false);
+});
+
+it('honours an explicit enabled flag when replacing the pasted config', () => {
+  const off = { ...EMPTY_DRAFT, enabled: false };
+  expect(readSetup('{"command":"node","enabled":true}', off, off, false).draft.enabled).toBe(true);
+});

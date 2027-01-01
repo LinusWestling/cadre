@@ -4,12 +4,6 @@ type Tone = 'ok' | 'run' | 'warn' | 'idle';
 
 /** What the desktop says about Connect while it is on. */
 export function connectSummary(s: ConnectStatus): { title: string; text?: string; tone: Tone } {
-  if (s.needsPlan)
-    return {
-      title: 'Subscription required',
-      text: 'Paired phones reconnect when the subscription is active.',
-      tone: 'warn',
-    };
   if (s.link === 'idle')
     return {
       title: 'Ready to pair',
@@ -24,7 +18,7 @@ export function connectSummary(s: ConnectStatus): { title: string; text?: string
   if (s.link === 'connecting') return { title: 'Connecting…', tone: 'run' };
   return {
     title: 'Not connected',
-    text: 'Check your internet connection.',
+    text: s.needsPlan ? undefined : 'Check your internet connection.',
     tone: 'warn',
   };
 }

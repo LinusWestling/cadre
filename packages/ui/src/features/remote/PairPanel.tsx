@@ -65,13 +65,20 @@ export function PairPanel({
     };
   }, [api, fresh, relay]);
 
+  // A direct code was consumed when the words appeared. Never show it again if we miss the resolution.
+  useEffect(() => {
+    if (pairing && !relay) setOpen('ended');
+  }, [pairing, relay]);
+
   useEvent('pairing.resolved', (r) => {
     if (r.pairingId === pairing?.pairingId && pairingLost(relay, r.outcome)) setOpen('ended');
   });
 
   const [answer, busy] = useAction(async (accept: boolean) => {
     if (!pairing) return;
+    const mine = latest.current;
     await api.call('pairing.confirm', { pairingId: pairing.pairingId, accept });
+    if (mine !== latest.current) return;
     if (accept) setPaired(pairing.deviceName);
     else fresh();
   });
@@ -89,6 +96,14 @@ export function PairPanel({
     return (
       <div className="stack rpair" data-testid="pair-panel">
         <PairWords pairing={pairing} busy={busy} answer={(accept) => void answer(accept)} />
+      </div>
+    );
+
+  // The resolution event can precede the confirmation reply.
+  if (busy)
+    return (
+      <div className="stack rpair" role="status">
+        Confirming…
       </div>
     );
 

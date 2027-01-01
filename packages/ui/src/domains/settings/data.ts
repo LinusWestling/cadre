@@ -1,5 +1,7 @@
 import {
   type ApprovalMode,
+  BACKEND_IDS,
+  BACKEND_PROVIDER,
   type BackendId,
   DEFAULT_APPROVAL_MODE,
   type MethodParams,
@@ -8,8 +10,9 @@ import {
 } from '@aieditor/shared';
 import { useCallback } from 'react';
 import { attempt, useAction } from '../../api/action.ts';
-import { createLiveValue, useLiveValue } from '../../api/live.ts';
+import { createLiveValue, type LiveApi, useLiveValue } from '../../api/live.ts';
 import { useApp } from '../../state/app.tsx';
+import { clearRememberedModes } from '../agents/picks.ts';
 
 type BackendSettings = NonNullable<Settings['backends'][BackendId]>;
 
@@ -60,9 +63,41 @@ export function createBackendEdits() {
 }
 const editBackend = createBackendEdits();
 
+/** Only an acknowledged local default edit clears remembered modes. */
+export async function writeSettings(
+  api: LiveApi,
+  params: MethodParams<'settings.set'>,
+  modeBackend?: BackendId,
+) {
+  const before = settingsStore(api).getSnapshot().data;
+  const after = await api.call('settings.set', params);
+  if (
+    before &&
+    modeBackend &&
+    before.backends[modeBackend]?.defaultMode !== after.backends[modeBackend]?.defaultMode
+  ) {
+    clearRememberedModes([BACKEND_PROVIDER[modeBackend]]);
+  }
+  if (before && Object.hasOwn(params.patch, 'defaultMode') && before.defaultMode !== after.defaultMode) {
+    const affected = BACKEND_IDS.filter(
+      (id) => resolveDefaultMode(before, id) !== resolveDefaultMode(after, id),
+    );
+    clearRememberedModes(affected.map((id) => BACKEND_PROVIDER[id]));
+  }
+  if (before && Object.hasOwn(params.patch, 'perProviderMode')) {
+    const inherited = BACKEND_IDS.filter((id) => !after.backends[id]?.defaultMode).map(
+      (id) => BACKEND_PROVIDER[id],
+    );
+    clearRememberedModes(inherited.filter((id) => before.perProviderMode[id] !== after.perProviderMode[id]));
+  }
+  return after;
+}
+
 /** App settings with a `patch` that shows the daemon's validation errors as a toast and resolves to success. */
 export function useSettings(): {
   settings: Settings | undefined;
+  error: Error | undefined;
+  reload: () => Promise<Settings>;
   patch: (
     p: Record<string, unknown>,
     expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts'],
@@ -73,17 +108,17 @@ export function useSettings(): {
   saveBackend: (id: BackendId, change: Partial<BackendSettings>) => Promise<void>;
 } {
   const { api, toast } = useApp();
-  const { value, set } = useLiveValue(settingsStore);
+  const { value, error, reload, set } = useLiveValue(settingsStore);
   const patch = useCallback(
     async (p: Record<string, unknown>, expectedPrompts?: MethodParams<'settings.set'>['expectedPrompts']) => {
-      const r = await attempt(() => api.call('settings.set', { patch: p, expectedPrompts }), toast);
+      const r = await attempt(() => writeSettings(api, { patch: p, expectedPrompts }), toast);
       if (r.ok) set(r.value);
       return r.ok;
     },
     [api, toast, set],
   );
   const save = useCallback(
-    async (p: Record<string, unknown>) => set(await api.call('settings.set', { patch: p })),
+    async (p: Record<string, unknown>) => set(await writeSettings(api, { patch: p })),
     [api, set],
   );
   const saveBackend = useCallback(
@@ -92,11 +127,18 @@ export function useSettings(): {
         id,
         change,
         () => settingsStore(api).getSnapshot().data?.backends[id],
-        async (backends) => set(await api.call('settings.set', { patch: { backends } })),
+        async (backends) =>
+          set(
+            await writeSettings(
+              api,
+              { patch: { backends } },
+              Object.hasOwn(change, 'defaultMode') ? id : undefined,
+            ),
+          ),
       ),
     [api, set],
   );
-  return { settings: value, patch, save, saveBackend };
+  return { settings: value, error, reload, patch, save, saveBackend };
 }
 
 const FALLBACK: Parameters<typeof resolveDefaultMode>[0] = {

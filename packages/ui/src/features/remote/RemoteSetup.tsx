@@ -62,7 +62,7 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
     api.call('remote.enable', {
       provider: 'cloudflare',
       hostname: host.trim(),
-      ...(email.trim() ? { accessEmail: email.trim() } : {}),
+      accessEmail: email.trim() || null,
     }),
   );
   const stepIdx = (s?: RemoteSetupStep) => CF_STEPS.findIndex(([k]) => k === s);
@@ -70,10 +70,11 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
   const failed = mine && status.state === 'error';
   const starting = mine && status.state === 'starting';
   const on = mine && status.state === 'on';
+  const disabled = enabling || starting || on;
   const st = (i: number, key: RemoteSetupStep): 'ok' | 'run' | 'todo' | 'bad' => {
     if (on) return 'ok';
     if (key === 'login' && cf?.ready && cur < 0) return 'ok';
-    if (cur < 0) return failed && i === 0 ? 'bad' : 'todo';
+    if (cur < 0) return 'todo';
     if (i < cur) return 'ok';
     if (i === cur) return failed ? 'bad' : 'run';
     return 'todo';
@@ -84,6 +85,7 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
         <SettingsRow label="Hostname" hint="Use a domain with Cloudflare DNS." control>
           <span className="in mono">
             <input
+              disabled={disabled}
               value={host}
               onChange={(e) => setHost(e.target.value)}
               placeholder="code.example.com"
@@ -92,9 +94,14 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
             />
           </span>
         </SettingsRow>
-        <SettingsRow label="Allowed email" control>
+        <SettingsRow
+          label="Email"
+          hint="Set access in Cloudflare. This email only appears in instructions."
+          control
+        >
           <span className="in">
             <input
+              disabled={disabled}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -103,7 +110,17 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
           </span>
         </SettingsRow>
         <div className="settings-block stack">
-          <SetupCheck state={providers.loading ? 'run' : cf?.installed ? 'ok' : 'bad'}>
+          <SetupCheck
+            state={
+              failed && status.step === 'detect'
+                ? 'bad'
+                : providers.loading
+                  ? 'run'
+                  : cf?.installed
+                    ? 'ok'
+                    : 'bad'
+            }
+          >
             <span className="mono">cloudflared</span>{' '}
             {providers.loading ? 'checking' : cf?.installed ? 'installed' : 'unavailable'}
           </SetupCheck>
@@ -114,8 +131,7 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
           ))}
           <div className="t2 sm">
             In Cloudflare Zero Trust, add an Access application for {host.trim() || 'the hostname'} and allow
-            only {email.trim() || status.accessEmail || 'your email'}. The app stays closed until the Access
-            test passes.
+            only {email.trim() || 'your email'}. The app stays closed until the Access test passes.
           </div>
         </div>
       </SettingsGroup>
@@ -156,7 +172,7 @@ function Cloudflare({ onBack }: { onBack: () => void }) {
           <button
             type="button"
             className="btn pri"
-            disabled={!cf?.installed || !host.trim() || starting || enabling}
+            disabled={!cf?.installed || !host.trim() || disabled}
             onClick={() => void enable()}
           >
             {starting ? 'Setting up…' : failed ? 'Retry' : 'Next'}

@@ -175,6 +175,7 @@ export function registerRemote(
     await loaded;
     return devices.start(typed);
   });
+  router.register('pairing.list', () => devices.pendingList());
   router.register('pairing.confirm', async ({ pairingId, accept }) => {
     if (!(await devices.confirm(pairingId, accept))) fail('not_found', 'That pairing is no longer waiting');
     return null;

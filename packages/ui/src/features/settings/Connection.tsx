@@ -2,9 +2,10 @@ import { type AgentBackendInfo, type BackendId, PROVIDERS, type ProviderId } fro
 import { type ReactNode, useState } from 'react';
 import { Avatar } from '../../design/Icon.tsx';
 import { Disclosure, SettingsRow } from '../../design/layout.tsx';
+import { ConfirmModal } from '../../design/Modal.tsx';
 import { ConnectButtons, ConnectHint, type useConnect } from '../../domains/agents/AgentConnect.tsx';
 import { ApiKeyForm } from '../../domains/agents/ApiKeyForm.tsx';
-import { useSetApiKey } from '../../domains/agents/data.ts';
+import { apiKeyRemoval, useSetApiKey } from '../../domains/agents/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { connectionLabel, connectionWays, type Way } from './connections.ts';
 import './connection.css';
@@ -80,8 +81,10 @@ function WayRow({
 }) {
   const { api } = useApp();
   const [adding, setAdding] = useState(false);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [setKey, busy] = useSetApiKey();
   const { backend, info, action, removable } = way;
+  const removal = backend && apiKeyRemoval(backend);
   const desktop = api.role === 'desktop';
   // A command keeps its Stop and its hint until it ends, also when a check already found what it installed.
   const running = ownsConnection && !!backend && connect.wait?.backend === backend;
@@ -104,20 +107,35 @@ function WayRow({
             Add key
           </button>
         )}
-        {removable && desktop && backend && (
+        {removable && desktop && backend && removal && (
           <button
             type="button"
             className="btn sm"
             disabled={busy}
             aria-busy={busy}
-            onClick={() => void setKey(backend, null)}
-            aria-label="Remove API key"
+            onClick={() => {
+              if (removal.confirmation) setConfirmRemoval(true);
+              else void setKey(backend, null);
+            }}
             data-testid="remove-key"
           >
-            {busy ? 'Removing…' : 'Remove'}
+            {removal.label}
           </button>
         )}
       </SettingsRow>
+      {confirmRemoval && backend && removal?.confirmation && (
+        <ConfirmModal
+          title="Remove API key?"
+          body={removal.confirmation}
+          confirmLabel={removal.label}
+          danger
+          busy={busy}
+          onCancel={() => setConfirmRemoval(false)}
+          onConfirm={async () => {
+            if (await setKey(backend, null)) setConfirmRemoval(false);
+          }}
+        />
+      )}
       {adding && action === 'add-key' && backend && (
         <ApiKeyForm
           backend={backend}

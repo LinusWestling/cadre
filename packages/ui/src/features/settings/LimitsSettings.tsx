@@ -1,9 +1,12 @@
 import { APP_NAME, HUB_LIMITS, PROVIDER_IDS, PROVIDERS } from '@aieditor/shared';
 import { useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { Toggle } from '../../design/controls.tsx';
-import { Disclosure, Empty, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { useSettings } from '../../domains/settings/data.ts';
+import { desktop } from '../../state/desktop.ts';
 import { type LimitField, limitOptions } from './limitOptions.ts';
+import { SettingsReadStatus } from './SettingsReadStatus.tsx';
 
 function NumberLimit({
   label,
@@ -46,15 +49,15 @@ function NumberLimit({
 }
 
 export function LimitsSettings() {
-  const { settings, patch } = useSettings();
+  const { settings, error: settingsError, reload: reloadSettings, patch } = useSettings();
   const [providers, setProviders] = useState(false);
   const [children, setChildren] = useState(false);
-  if (!settings)
-    return (
-      <div className="settings-surface">
-        <Empty>Loading…</Empty>
-      </div>
-    );
+  const [saveArchive, savingArchive] = useAction((autoArchive: boolean) => patch({ hub: { autoArchive } }));
+  const [saveFolder, savingFolder] = useAction(async (choose: boolean) => {
+    const worktreeRoot = choose ? await desktop?.pickFolder('worktrees') : 'sibling';
+    if (worktreeRoot && worktreeRoot !== settings?.worktreeRoot) await patch({ worktreeRoot });
+  });
+  if (!settings) return <SettingsReadStatus error={settingsError} reload={reloadSettings} />;
 
   const selectLimit = (field: LimitField, label: string, hint: string | undefined, testId?: string) => (
     <SettingsRow label={label} hint={hint} control>
@@ -94,15 +97,54 @@ export function LimitsSettings() {
         {selectLimit(
           'memoryLimitMb',
           'Memory limit per agent',
-          'Closes an idle agent above it. A working agent can use twice as much before it is asked to free memory.',
+          'Closes idle agents above this limit. May warn working agents at twice the limit.',
           'memory-limit',
         )}
         {selectLimit(
           'memoryStopMb',
           'Restart working agents',
-          'Also on Never if the computer runs out of memory.',
+          'Critical memory pressure can restart agents unless all three limits are off.',
           'memory-stop',
         )}
+      </SettingsGroup>
+      <SettingsGroup title="Worktrees">
+        <SettingsRow
+          label="Location"
+          hint={
+            settings.worktreeRoot === 'sibling' ? (
+              'Beside each repository'
+            ) : (
+              <span className="stack">
+                <span className="ell" title={settings.worktreeRoot}>
+                  {settings.worktreeRoot}
+                </span>
+              </span>
+            )
+          }
+        >
+          {desktop?.pickFolder && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={savingFolder}
+              aria-label="Choose worktree folder"
+              onClick={() => void saveFolder(true)}
+            >
+              Choose
+            </button>
+          )}
+          {settings.worktreeRoot !== 'sibling' && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={savingFolder}
+              aria-label="Reset worktree folder"
+              onClick={() => void saveFolder(false)}
+            >
+              Reset
+            </button>
+          )}
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Concurrency">
         <Disclosure
@@ -122,6 +164,14 @@ export function LimitsSettings() {
           <p className="m0 t3 xs">Includes sub-agents and all connection types.</p>
         </Disclosure>
         <Disclosure label="Sub-agent limits" open={children} onToggle={() => setChildren(!children)}>
+          <SettingsRow label="Archive finished sub-agents" hint="Also asks the parent about idle ones.">
+            <Toggle
+              label="Archive finished sub-agents"
+              on={settings.hub.autoArchive}
+              disabled={savingArchive}
+              onChange={(on) => void saveArchive(on)}
+            />
+          </SettingsRow>
           {(
             [
               ['maxActive', 'Across all sessions'],
@@ -139,7 +189,7 @@ export function LimitsSettings() {
             />
           ))}
           <p className="m0 t3 xs">
-            Lowering a cap lets active work finish. Archive finished sub-agents to free slots.
+            Lowering a cap lets active work finish. Archiving finished sub-agents can free slots.
           </p>
         </Disclosure>
       </SettingsGroup>

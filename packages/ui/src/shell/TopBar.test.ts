@@ -8,11 +8,21 @@ let chatPath: string | null | undefined;
 vi.mock('../state/app.tsx', () => ({
   useApp: () => ({ tab: 'agent', chatPath, labelOf: (r: { name: string }) => r.name }),
 }));
-vi.mock('../state/overlays.ts', () => ({ useOverlays: () => ({}) }));
+let settings: string | undefined;
+vi.mock('../state/overlays.ts', () => ({ useOverlays: () => ({ settings }) }));
+vi.mock('./StatusIsland.tsx', () => ({ StatusIsland: () => null }));
 vi.mock('../features/terminal/Terminal.tsx', () => ({ TerminalButton: () => null }));
-vi.mock('../features/remote/RemotePill.tsx', () => ({ RemotePill: () => null }));
+vi.mock('../features/remote/RemotePill.tsx', () => ({ RemotePill: () => 'Remote pill' }));
 vi.mock('../tabs/review/gitToast.tsx', () => ({ GitToasts: () => null }));
 vi.mock('./Prompts.tsx', () => ({ UpdateChip: () => null }));
+
+it('cannot open a second pairing panel over Remote & devices', () => {
+  const view = () => renderToStaticMarkup(createElement(TopBar, { status: undefined, home: null }));
+  expect(view()).toContain('Remote pill');
+  settings = 'remote';
+  expect(view()).not.toContain('Remote pill');
+  settings = undefined;
+});
 
 it.each([0, 999, 1000])('keeps the Review tab compact with %i changes', (count) => {
   const status = { entries: Array(count) } as GitStatus;

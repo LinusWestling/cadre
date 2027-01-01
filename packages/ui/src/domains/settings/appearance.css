@@ -25,13 +25,6 @@
 .look-swatches button:hover>span{outline:2px solid var(--text-2);outline-offset:2px}
 .look-gallery>div{min-width:0}
 .look-gallery .look-label{margin:10px 0 5px}
-.look.quick .look-controls,.acct .look-controls{padding:0;border:0;background:none}
-.quick .look-options{gap:5px}
-.quick .look-options button.bare{border:1px solid var(--line);border-radius:var(--r1);padding:7px;align-items:center}
-.quick .look-options button[aria-pressed=true]{background:var(--ac-soft);border-color:var(--ac-line)}
-.quick .look-thumb{height:42px}
-.quick .look-thumb .appearance-pane{left:10%;width:80%}
-.quick .look-thumb i{background:var(--ac)}
 /* The profile menu: every skin at a glance, four to a row at any menu width. */
 .look.look-now{gap:var(--s3)}
 .look-now>.look-label{min-height:24px}
@@ -91,10 +84,8 @@
  .look-gallery .look-scene{padding:22px 14px}
  .look .seg>button{padding-inline:6px}
  .look-options{grid-template-columns:repeat(4,minmax(0,1fr))}
- .quick .look-options{grid-template-columns:repeat(2,minmax(0,1fr))}
  .look-options button>span:last-child{font-size:11px}
  .look-options button>span:last-child svg{display:none}
- .quick .look-options button>span:last-child svg{display:block}
 }
 @container looks (max-width:360px){
  .look-options{grid-template-columns:repeat(2,minmax(0,1fr))}

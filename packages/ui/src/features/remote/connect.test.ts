@@ -4,10 +4,11 @@ import {
   type ConnectStatus,
   newConnectSecret,
   type PairedDevice,
+  type PendingPairing,
 } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   checkoutCurrency,
   connectSummary,
@@ -18,17 +19,29 @@ import {
 } from '../../domains/remote/logic.ts';
 import { ConnectAccessRow, ConnectSettings, TurnOffModal } from './ConnectSettings.tsx';
 import { PairConnect } from './PairPhone.tsx';
+import { PairWords } from './PairWords.tsx';
 import { QrCode } from './QrCode.tsx';
 
 const app = vi.hoisted(() => ({
   api: { call: vi.fn(() => new Promise(() => {})), on: () => () => {} },
   toast: vi.fn(),
+  loading: false,
+  error: undefined as Error | undefined,
+  busy: false,
   plan: undefined as ConnectPlan | undefined,
 }));
 vi.mock('../../domains/remote/data.ts', async (original) => ({
   ...(await original<typeof import('../../domains/remote/data.ts')>()),
-  useConnectPlan: () => ({ data: app.plan, loading: false, reload: () => {} }),
+  usePendingPairings: () => [],
+  useConnectPlan: () => ({ data: app.plan, loading: app.loading, error: app.error, reload: () => {} }),
 }));
+vi.mock('../../api/action.ts', () => ({ useAction: () => [vi.fn(), app.busy] }));
+afterEach(() => {
+  app.plan = undefined;
+  app.loading = false;
+  app.error = undefined;
+  app.busy = false;
+});
 vi.mock('../../state/app.tsx', () => ({ useApp: () => app }));
 vi.mock('../../api/context.ts', () => ({ useApiContext: () => ({ ...app, conn: 'open' }) }));
 
@@ -52,6 +65,7 @@ it('leaves turning on and pairing to Pair phone, and has no word of payment whil
 });
 
 it('offers Monthly and Annual only when the relay asks for a subscription, and no pairing', () => {
+  app.plan = { access: 'inactive' };
   const html = render(status({ needsPlan: true, link: 'offline' }));
   expect(html).toMatch(/Subscription required/);
   expect(html).toMatch(/Annual/);
@@ -105,7 +119,34 @@ it('sells nothing beside a subscription that gives no access, and links to the s
   app.plan = undefined;
 });
 
+it.each([true, false])(
+  'offers no purchase on a missing or stale read and retries failures (needed %s)',
+  (needsPlan) => {
+    const view = () => render(status({ needsPlan }));
+    expect(view()).not.toMatch(/Annual|Monthly/);
+    app.loading = true;
+    app.plan = { access: 'inactive' };
+    expect(view()).not.toMatch(/Annual|Monthly/);
+    app.loading = false;
+    app.plan = { access: 'unavailable' };
+    expect(view()).toContain('Retry');
+    expect(view()).not.toMatch(/Annual|Monthly/);
+    app.plan = undefined;
+    app.error = Error('Read failed');
+    expect(view()).toContain('Retry');
+    expect(view()).not.toMatch(/Annual|Monthly/);
+  },
+);
+
+it.each(['active', 'pending', 'free'] as const)('trusts a %s plan over a stale requirement', (access) => {
+  app.plan = { access, store: 'app_store' };
+  const html = render(status({ needsPlan: true, link: 'offline' }));
+  expect(html).not.toMatch(/Annual|Monthly|Subscription required/);
+  if (access !== 'free') expect(html).toContain(manageUrl('app_store'));
+});
+
 it('keeps the pairing code open while Connect asks for a subscription: the phone can buy it', () => {
+  app.plan = { access: 'inactive' };
   const html = renderToStaticMarkup(
     createElement(PairConnect, {
       status: status({ needsPlan: true, pairing: 'joined' }),
@@ -145,6 +186,26 @@ it('shows the access of a Connect phone, and nothing for another device', () => 
   expect(row()).toBe('');
   expect(row({ access: 'full', locked: false })).toContain('Same access as a phone on your own network');
   expect(row({ access: 'limited', locked: true })).toContain('Read, reply and stop');
+  expect(row({ access: 'limited', locked: true })).not.toContain('switch to Full');
+  const limited = { access: 'limited', locked: false } as const;
+  expect(row(limited)).toContain('switch to Full');
+  app.busy = true;
+  expect(row(limited)).toMatch(/<fieldset[^>]*disabled/);
+  expect(row(limited)).toMatch(/<button[^>]*disabled/);
+  device.revokePending = true;
+  expect(row(limited)).toBe('');
+});
+
+it('explains the grant before comparing words', () => {
+  const pairing: PendingPairing = {
+    pairingId: 'id',
+    kind: 'installed-app',
+    deviceName: 'Phone',
+    words: ['one', 'two', 'three'],
+    expiresAt: '',
+  };
+  const html = renderToStaticMarkup(createElement(PairWords, { pairing, busy: false, answer: vi.fn() }));
+  expect(html).toContain('full access');
 });
 
 it('draws the pairing QR without repeating its secret in the page', () => {

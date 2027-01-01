@@ -6,7 +6,7 @@ import {
   type ProviderId,
   type SessionSummary,
 } from '@aieditor/shared';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import type { Origin } from '../../design/motion.ts';
@@ -25,6 +25,7 @@ import {
   rememberBackend,
   rememberMode,
   rememberPick,
+  useLastPickFor,
 } from '../../domains/agents/picks.ts';
 import { backendReady, providerStatus } from '../../domains/agents/providerStatus.ts';
 import { recordFirstTask, useFirstTask } from '../../domains/onboarding/data.ts';
@@ -120,8 +121,12 @@ export function DraftChat({
       : draftBackend(p, available, chosen[p]);
   const info = infoFor(provider);
   const usable = desktop ? !!info : backendReady(info).ok;
-  const last = useMemo(() => lastPickFor(provider), [provider]);
-  const { hidden } = useHiddenModels(provider, info?.backend);
+  const last = useLastPickFor(provider);
+  const { hidden } = useHiddenModels(
+    provider,
+    info?.backend,
+    info && settings?.backends[info.backend]?.defaultModel,
+  );
   const defaults = draftDefaults(last, info, settings, hidden);
   const model = pick?.provider === provider && !hidden.has(pick.model ?? '') ? pick.model : defaults.model;
   const wanted = pick?.provider === provider ? pick.effort : defaults.effort;

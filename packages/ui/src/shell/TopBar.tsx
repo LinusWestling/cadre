@@ -95,7 +95,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
           <UpdateChip />
         </div>
         <TerminalButton />
-        <RemotePill />
+        {settings !== 'remote' && <RemotePill />}
         <div ref={profile.ref} className="rel">
           <button
             type="button"

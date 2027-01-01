@@ -1,6 +1,6 @@
 import { BACKEND_IDS, type ModeMapping } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { approvalRows } from './modeTable.ts';
+import { approvalRows, clearProviderNeedsConfirmation, needsYoloConfirmation } from './modeTable.ts';
 
 const defaults = { defaultMode: 'accept-edits', perProviderMode: {}, backends: {} } as const;
 
@@ -72,4 +72,27 @@ describe('approvalRows', () => {
       options: [plan],
     });
   });
+});
+
+it('confirms an agent that inherits Yolo when its override is cleared', () => {
+  expect(needsYoloConfirmation(undefined, 'yolo')).toBe(true);
+  expect(needsYoloConfirmation('ask', 'yolo')).toBe(false);
+  expect(needsYoloConfirmation(undefined, 'ask')).toBe(false);
+});
+
+it('confirms clearing a provider default when at least one of its backends will inherit Yolo', () => {
+  const settings = {
+    ...defaults,
+    defaultMode: 'yolo' as const,
+    perProviderMode: { claude: 'plan' as const },
+  };
+  const backends = { 'claude-native': { enabled: true, defaultMode: 'ask' as const } };
+  expect(clearProviderNeedsConfirmation('claude', { ...settings, backends })).toBe(true);
+  expect(
+    clearProviderNeedsConfirmation('claude', {
+      ...settings,
+      backends: { ...backends, 'claude-acp': backends['claude-native'] },
+    }),
+  ).toBe(false);
+  expect(clearProviderNeedsConfirmation('claude', { ...settings, defaultMode: 'ask' })).toBe(false);
 });

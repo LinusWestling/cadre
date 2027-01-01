@@ -94,7 +94,7 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
               </button>
             )}
           </SettingsRow>
-          <Subscription needed={data.needsPlan === true} />
+          <Subscription key={String(data.needsPlan)} needed={data.needsPlan === true} />
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
@@ -259,11 +259,16 @@ export function Subscription({ needed }: { needed: boolean }) {
     </a>
   );
   const again = (
-    <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
-      {plan.loading ? 'Checking…' : 'Retry'}
+    <button type="button" className="btn sm ghost" onClick={plan.reload}>
+      Retry
     </button>
   );
-  if (plan.data?.access === 'active' && !needed)
+  if (plan.loading) return needed ? <SettingsRow label="Checking subscription…" /> : null;
+  if (plan.error || plan.data?.access === 'unavailable')
+    return (
+      <SettingsRow label={<span className="warn-t">Couldn’t check subscription</span>}>{again}</SettingsRow>
+    );
+  if (plan.data?.access === 'active')
     return (
       <SettingsRow label="Subscription" hint={subscriptionText(plan.data)}>
         {manageLink}
@@ -280,9 +285,10 @@ export function Subscription({ needed }: { needed: boolean }) {
         {again}
       </SettingsRow>
     );
-  if (!needed && plan.data?.access !== 'inactive') return null;
+  if (plan.data?.access !== 'inactive') return null;
   return (
     <div className="settings-block stack gap-2">
+      {needed && <b>Subscription required</b>}
       <span className="sm">
         14 days free for new subscribers. Paid renewal starts after the trial and continues until cancelled.
       </span>
@@ -306,22 +312,27 @@ export function ConnectAccessRow({ device }: { device: PairedDevice }) {
     api.call('devices.setAccess', { deviceId: device.id, ...change }),
   );
   const { connect } = device;
-  if (!connect) return null;
+  if (!connect || device.revokePending) return null;
   return (
     <SettingsRow
       testId="connect-access"
       label={`Access for ${device.name}`}
       hint={
-        connect.access === 'limited' ? 'Read, reply and stop.' : 'Same access as a phone on your own network.'
+        connect.access === 'full'
+          ? 'Same access as a phone on your own network.'
+          : connect.locked
+            ? 'Read, reply and stop.'
+            : 'Read, reply and stop. This phone can switch to Full.'
       }
     >
       <Segmented
         value={connect.access}
+        disabled={busy}
         options={[
           { value: 'full', label: 'Full' },
           { value: 'limited', label: 'Limited' },
         ]}
-        onChange={(access) => !busy && void save({ access })}
+        onChange={(access) => void save({ access })}
         ariaLabel={`Access for ${device.name}`}
       />
       <span className="row sm">

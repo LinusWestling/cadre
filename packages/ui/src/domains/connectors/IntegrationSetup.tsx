@@ -1,5 +1,6 @@
 import type { Connector } from '@aieditor/shared';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
+import { latest } from '../../api/latest.ts';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
 import './connectors.css';
@@ -53,7 +54,7 @@ export function IntegrationSetup({
 }: {
   name?: string | undefined;
   origin?: Origin | null;
-  onDone: (name: string) => void;
+  onDone: (name: string, enabled: boolean) => void;
   onRemove?: (connector: Connector) => void;
   onClose: () => void;
 }) {
@@ -62,11 +63,14 @@ export function IntegrationSetup({
   const startInChat = useStartConnectorSetup();
   const [target] = useState(() => setupFor(name, connectors));
   const { connector } = target;
+  const [completion] = useState(latest);
+  useLayoutEffect(() => completion.cancel, [completion]);
   const onTest = (d: ConnectorDraft) => testDraft(d, connector);
-  const onSave = async (d: ConnectorDraft, check: Parameters<typeof record>[1]) => {
+  const onSave: Parameters<typeof useTestedSave>[1] = async (d, check) => {
+    const current = completion.begin();
     if (!(await save(d, connector))) return false;
-    record(d.name.trim(), check);
-    onDone(d.name.trim());
+    if (check) record(d.name.trim(), check);
+    if (current()) onDone(d.name.trim(), d.enabled);
     return true;
   };
   if (target.kind === 'service')
@@ -93,15 +97,21 @@ export function IntegrationSetup({
       saveLabel={connector ? 'Save' : 'Connect'}
       origin={origin}
       taken={connectors.filter((c) => c.name !== connector?.name).map((c) => c.name)}
-      lead={
+      lead={(disabled) =>
         connector ? (
           onRemove && (
-            <button type="button" className="btn ghost danger" onClick={() => onRemove(connector)}>
+            <button
+              type="button"
+              className="btn ghost danger"
+              disabled={disabled}
+              onClick={() => onRemove(connector)}
+            >
               Remove
             </button>
           )
         ) : (
           <SetupInChat
+            disabled={disabled}
             onClick={() => {
               onClose();
               startInChat(name);
@@ -184,24 +194,19 @@ function ServiceSetup({
       footer={
         <SetupFooter
           form={formId}
-          label={renew ? 'Save' : 'Connect'}
+          label={renew || !draft.enabled ? 'Save' : 'Connect'}
           setup={setup}
           signIn={signIn}
           disabled={!!secret && !value.trim()}
-          lead={
+          lead={(disabled) =>
             renew ? (
               onRemove && (
-                <button
-                  type="button"
-                  className="btn ghost danger"
-                  onClick={onRemove}
-                  disabled={setup.phase === 'saving'}
-                >
+                <button type="button" className="btn ghost danger" onClick={onRemove} disabled={disabled}>
                   Remove
                 </button>
               )
             ) : (
-              <SetupInChat onClick={onChat} />
+              <SetupInChat onClick={onChat} disabled={disabled} />
             )
           }
           onClose={close}

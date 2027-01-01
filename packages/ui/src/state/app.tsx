@@ -1,4 +1,4 @@
-import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
+import { APP_NAME, type RecentRepo, type RepoInfo } from '@aieditor/shared';
 import {
   createContext,
   type ReactNode,
@@ -46,8 +46,6 @@ interface AppState {
   labelOf: (r: Labelled) => string;
   tab: TabId;
   setTab: (t: TabId) => void;
-  theme: ThemePref;
-  setTheme: (t: ThemePref) => void;
   appearance: Appearance;
   commitAppearance: (next: AppearancePatch) => Promise<void>;
   /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
@@ -177,12 +175,6 @@ export function AppProvider({
   }, []);
 
   const labelOf = useCallback((r: Labelled) => repoLabel(r, repos), [repos]);
-  const setTheme = useCallback(
-    (theme: ThemePref) => {
-      void commitAppearance({ theme }).catch(() => toast('Could not save the colour scheme.', 'error'));
-    },
-    [commitAppearance, toast],
-  );
   const value: AppState = {
     api,
     conn,
@@ -197,8 +189,6 @@ export function AppProvider({
     labelOf,
     tab,
     setTab,
-    theme: appearance.theme,
-    setTheme,
     appearance,
     commitAppearance,
     toast,

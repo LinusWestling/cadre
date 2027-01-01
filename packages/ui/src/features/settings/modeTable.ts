@@ -1,6 +1,7 @@
 import {
   type AgentBackendInfo,
   APPROVAL_MODES,
+  type ApprovalMode,
   BACKEND_IDS,
   BACKEND_PROVIDER,
   type BackendId,
@@ -10,6 +11,20 @@ import {
   type Settings,
 } from '@aieditor/shared';
 import { resolveDraftMode } from '../../domains/sessions/logic.ts';
+
+export function needsYoloConfirmation(mode: ApprovalMode | undefined, inherited?: ApprovalMode) {
+  return (mode ?? inherited) === 'yolo';
+}
+
+export function clearProviderNeedsConfirmation(
+  provider: keyof Settings['perProviderMode'],
+  settings: Pick<Settings, 'defaultMode' | 'backends'>,
+) {
+  return (
+    settings.defaultMode === 'yolo' &&
+    BACKEND_IDS.some((id) => BACKEND_PROVIDER[id] === provider && !settings.backends[id]?.defaultMode)
+  );
+}
 
 // Display names for providers with two ways to connect.
 const agentVariants: Partial<Record<BackendId, string>> = {

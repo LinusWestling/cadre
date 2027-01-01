@@ -10,7 +10,7 @@ import {
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Toggle } from '../../design/controls.tsx';
-import { Empty, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
+import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { usePromptProposals, useSettings } from '../../domains/settings/data.ts';
@@ -18,6 +18,7 @@ import { promptEdit } from '../../domains/settings/prompts.ts';
 import { TextArea } from '../../domains/TextArea.tsx';
 import { useApp } from '../../state/app.tsx';
 import './prompts.css';
+import { SettingsReadStatus } from './SettingsReadStatus.tsx';
 
 const titles: Record<PromptKey, string> = {
   taskOffer: 'Task suggestions',
@@ -95,12 +96,12 @@ function PromptEditor({
 }
 
 export function PromptSettings() {
-  const { settings, patch } = useSettings();
+  const { settings, error: settingsError, reload: reloadSettings, patch } = useSettings();
   const [editing, edit] = useState<PromptKey | null>(null);
   const [toggle, toggling] = useAction((key: PromptKey, saved: AssistantPrompt, enabled: boolean) =>
     patch({ prompts: { [key]: { ...saved, enabled } } }, { [key]: saved }),
   );
-  if (!settings) return <Empty>Loading prompts</Empty>;
+  if (!settings) return <SettingsReadStatus error={settingsError} reload={reloadSettings} />;
   return (
     <div className="prompt-rows" data-testid="assistant-prompts">
       {PROMPT_KEYS.map((key) => {

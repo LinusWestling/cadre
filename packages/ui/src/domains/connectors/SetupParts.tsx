@@ -36,12 +36,12 @@ export function SetupFooter({
   /** The server only wants a sign-in, which the agent does. */
   signIn: boolean;
   disabled?: boolean;
-  lead?: React.ReactNode;
+  lead?: ((disabled: boolean) => React.ReactNode) | undefined;
   onClose: () => void;
 }) {
   return (
     <>
-      {lead}
+      {lead?.(phase === 'saving')}
       <span className="sp" />
       <button type="button" className="btn" disabled={phase === 'saving'} onClick={onClose}>
         Cancel
@@ -68,9 +68,9 @@ export function SetupFooter({
   );
 }
 
-export function SetupInChat({ onClick }: { onClick: () => void }) {
+export function SetupInChat({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   return (
-    <button type="button" className="btn ghost" onClick={onClick}>
+    <button type="button" className="btn ghost" onClick={onClick} disabled={disabled}>
       <Icon name="agent" size="s" />
       Use chat
     </button>

@@ -24,6 +24,10 @@ type Dialog =
   | { kind: 'setup'; name?: string; origin: Origin | null }
   | { kind: 'remove'; connector: Connector };
 
+export function integrationSaved(label: string, enabled: boolean) {
+  return enabled ? `${label} is available in new sessions.` : `${label} saved.`;
+}
+
 export function usedBy(jobs: readonly { name: string; integration?: string | undefined }[], name: string) {
   const [first, ...rest] = jobs.filter((job) => job.integration === name);
   if (!first) return;
@@ -47,16 +51,21 @@ export function IntegrationsSettings() {
     // Opening this page must never start an MCP command or contact a saved endpoint.
     if (connectors && conn === 'open' && !loading) observe(connectors);
   }, [conn, loading, connectors, observe]);
-  const close = () => setDialog(null);
-  const saved = (name: string) => {
+  const close = () => setDialog((current) => (current === dialog ? null : current));
+  const saved = (name: string, enabled: boolean) => {
     close();
-    toast(`${toolOf(name, connectors).label} is available in new sessions.`);
+    toast(integrationSaved(toolOf(name, connectors).label, enabled));
   };
   const more = connectors && connectorCatalog.filter((entry) => !installedEntry(entry, connectors));
 
   const actions = (
     <div className="row gap-2">
-      <button type="button" className="btn sm" onClick={() => setDialog({ kind: 'import' })}>
+      <button
+        type="button"
+        className="btn sm"
+        disabled={!connectors || loading || !!error || conn !== 'open'}
+        onClick={() => setDialog({ kind: 'import' })}
+      >
         <Icon name="download" size="s" /> Import
       </button>
       <button
@@ -148,7 +157,7 @@ export function IntegrationsSettings() {
           onTest={(d, reviewed) => testDraft(d, undefined, reviewed)}
           onSave={async (d, reviewed, check) => {
             if (!(await save(d, undefined, reviewed))) return false;
-            record(d.name.trim(), check);
+            if (check) record(d.name.trim(), check);
             return true;
           }}
           onSaved={saved}

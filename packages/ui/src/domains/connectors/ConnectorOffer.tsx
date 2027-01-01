@@ -56,7 +56,7 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
               onClose={() => setReview(null)}
               onSave={async (draft, check) => {
                 const saved = await respond(proposal.id, { draft, check });
-                if (saved) setReview(null);
+                if (saved) setReview((current) => (current === review ? null : current));
                 return saved;
               }}
             />
@@ -66,9 +66,10 @@ export function ConnectorOffer({ sessionId }: { sessionId: string }) {
       {receipt && (
         <div className="cn-offer stack gap-2">
           <StatusNote title={`${receipt.name} ${receipt.connected ? 'connected' : 'saved'}`} tone="ok">
-            {receipt.connected
-              ? 'New sessions can use it.'
-              : 'Sign in from a new session, with your agent’s MCP sign-in.'}
+            {receipt.enabled &&
+              (receipt.connected
+                ? 'New sessions can use it.'
+                : 'Sign in from a new session, with your agent’s MCP sign-in.')}
           </StatusNote>
           <div className="row wrap gap-2">
             <button

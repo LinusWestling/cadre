@@ -11,7 +11,7 @@ import { MemoryForm } from './MemoryForm.tsx';
 
 const EMPTY_DRAFT: MemoryDraft = { type: 'feedback', name: '', description: '', body: '' };
 
-/** One memory opened: its text, Edit, Share to AGENTS.md, and Forget (asks once more inline). */
+/** One memory opened: its text, Edit, Add summary to AGENTS.md, and Forget (asks once more inline). */
 function MemoryBody({
   m,
   onEdit,
@@ -34,13 +34,8 @@ function MemoryBody({
         <button type="button" className="btn sm" onClick={onEdit}>
           Edit
         </button>
-        <button
-          type="button"
-          className="btn sm ghost"
-          title="Copies this memory into the repository’s AGENTS.md"
-          onClick={onShare}
-        >
-          Share memory
+        <button type="button" className="btn sm ghost" onClick={onShare}>
+          Add summary to AGENTS.md
         </button>
         <span className="sp" />
         {confirm ? (
@@ -119,7 +114,7 @@ export function MemoryView({ repo }: { repo: Pick<RepoInfo, 'id' | 'name'> }) {
               <button
                 type="button"
                 className="btn sm"
-                onClick={() => setEditing(EMPTY_DRAFT)}
+                onClick={() => setEditing((current) => current ?? { ...EMPTY_DRAFT })}
                 data-testid="kn-memory-add"
               >
                 Add memory
@@ -136,7 +131,7 @@ export function MemoryView({ repo }: { repo: Pick<RepoInfo, 'id' | 'name'> }) {
               key={editing.id ?? 'new'}
               draft={editing}
               onSave={async (draft) => {
-                if (await mem.save(draft)) setEditing(null);
+                if (await mem.save(draft)) setEditing((current) => (current === editing ? null : current));
               }}
               onCancel={() => setEditing(null)}
             />
@@ -165,6 +160,7 @@ export function MemoryView({ repo }: { repo: Pick<RepoInfo, 'id' | 'name'> }) {
                 type="button"
                 className="btn sm"
                 aria-label={`View ${m.name}`}
+                disabled={!!editing}
                 onClick={() => select(m.id)}
                 data-testid="kn-memory-row"
               >
@@ -180,7 +176,7 @@ export function MemoryView({ repo }: { repo: Pick<RepoInfo, 'id' | 'name'> }) {
             m={current}
             onEdit={() => {
               const { id, type, name, description, body } = current;
-              setEditing({ id, type, name, description, body });
+              setEditing((editing) => editing ?? { id, type, name, description, body });
               select(undefined);
             }}
             onShare={() => void mem.share(current)}

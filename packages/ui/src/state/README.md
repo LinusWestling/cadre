@@ -5,7 +5,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 
 | File | Public entry points / owns |
 |---|---|
-| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/theme, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
+| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/appearance, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
 | `repositories.ts` | `watchRepositories` shares one list between startup and the switcher. Connection cleanup cancels stale replies. An explicit selection takes precedence over startup. |
 | `integrationDraft.ts` | One-shot requests from Integrations to the desktop Agent tab. A pending or active setup survives the onboarding return to chat. |
 | `settingsSections.ts` | Settings navigation groups, section IDs and URL round trips used by overlays and Settings. |

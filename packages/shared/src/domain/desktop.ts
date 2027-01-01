@@ -51,7 +51,7 @@ export interface DesktopBridge {
   readAppearance(): string | null;
   /** Accepts a JSON object of at most 4 KiB (UTF-8). Rejects invalid input and failed writes. */
   saveAppearance(json: string): Promise<void>;
-  pickFolder(): Promise<string | null>;
+  pickFolder(purpose?: 'worktrees'): Promise<string | null>;
   /** The real quit. Call it only after the UI's own confirm; main asks the UI first via `onMenu`. */
   quit(): void;
   /** Open a file with the OS default app. */

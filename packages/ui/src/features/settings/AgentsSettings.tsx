@@ -24,6 +24,7 @@ import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { Connection } from './Connection.tsx';
+import { SettingsReadStatus } from './SettingsReadStatus.tsx';
 
 function Harness({
   id,
@@ -41,7 +42,7 @@ function Harness({
   const cfg = settings?.backends[id];
   const enabled = cfg?.enabled ?? true;
   const { models, loading, error, retry } = useModelDiscovery(info);
-  const { hidden, setVisible } = useHiddenModels(BACKEND_PROVIDER[id], id);
+  const { hidden, setVisible } = useHiddenModels(BACKEND_PROVIDER[id], id, cfg?.defaultModel);
   const name = PROVIDERS[BACKEND_PROVIDER[id]].label;
   const model = cfg?.defaultModel ?? '';
   const effort = cfg?.defaultEffort ?? '';
@@ -115,7 +116,12 @@ function Harness({
             {models?.map(({ id: value, label, description }) => (
               // biome-ignore lint/a11y/noLabelWithoutControl: Checkbox renders a labelable button.
               <label className="row gap-1" key={value} title={description ?? value}>
-                <Checkbox on={!hidden.has(value)} onChange={(on) => setVisible(value, on)} label={label} />
+                <Checkbox
+                  on={!hidden.has(value)}
+                  disabled={value === model}
+                  onChange={(on) => setVisible(value, on)}
+                  label={label}
+                />
                 {label}
               </label>
             ))}
@@ -150,8 +156,9 @@ function Harness({
               const field = e.currentTarget;
               const value = field.value.trim();
               if (value !== (cfg?.command ?? '')) {
-                if (await save({ command: value || undefined })) await connect.check();
-                else field.value = cfg?.command ?? '';
+                const result = await save({ command: value || undefined });
+                if (result.ok) await connect.check();
+                else if (field.value.trim() === value) field.value = cfg?.command ?? '';
               }
             }}
           />
@@ -207,8 +214,10 @@ function SessionPreferences() {
 }
 
 export function AgentsSettings() {
+  const { settings, error: settingsError, reload: reloadSettings } = useSettings();
   const { byBackend, error, recheck } = useAgents();
   const connect = useConnect(recheck);
+  if (!settings) return <SettingsReadStatus error={settingsError} reload={reloadSettings} />;
   return (
     <>
       <SettingsGroup

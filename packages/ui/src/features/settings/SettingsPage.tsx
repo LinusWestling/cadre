@@ -43,7 +43,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   if (!settings) return null;
   const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
   const body = {
-    appearance: <ThemeControl grouped />,
+    appearance: <ThemeControl />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
     limits: <LimitsSettings />,

@@ -6,6 +6,7 @@ import {
   PROVIDER_IDS,
 } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
+import { apiKeyRemoval } from '../../domains/agents/data.ts';
 import { backendsOf, connectionLabel, connectionWays } from './connections.ts';
 
 function backend(
@@ -123,4 +124,12 @@ describe('provider connections', () => {
       ['Not offered', undefined],
     ]);
   });
+});
+
+it('describes the CLI-specific outcome before removing a key', () => {
+  expect(apiKeyRemoval('minimax-acp').label).toBe('Stop using key');
+  expect(apiKeyRemoval('codex-acp').confirmation).toBe(
+    'This signs the Codex CLI out everywhere on this computer.',
+  );
+  expect(apiKeyRemoval('claude-acp')).toMatchObject({ label: 'Remove API key', confirmation: undefined });
 });

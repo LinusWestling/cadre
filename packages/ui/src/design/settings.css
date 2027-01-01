@@ -101,8 +101,6 @@
 .settings-surface .kn-gh { min-height: 40px; padding: var(--s2) var(--s4); }
 .settings-surface .kn-gb { padding: 0 var(--s4) var(--s3); }
 .settings-body .card { background: transparent; box-shadow: none; border: 0; }
-.settings-surface .tbl.fit { min-width: 40rem; }
-.settings-body .tbl th, .settings-body .tbl td { padding-inline: var(--s2); }
 .settings-body :is(select.in, input.in, select.pill, label.in, .seg),
 .settings-body button.btn:not(.ghost):not(.pri):not(.danger),
 .settings-compact-nav select.in { border: 1px solid var(--settings-control-edge); }

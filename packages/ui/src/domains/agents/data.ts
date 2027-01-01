@@ -1,4 +1,4 @@
-import type { AgentBackendInfo, BackendId, ModelOption } from '@aieditor/shared';
+import { type AgentBackendInfo, type BackendId, HARNESSES, type ModelOption } from '@aieditor/shared';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useAction } from '../../api/action.ts';
 import {
@@ -59,6 +59,17 @@ export function useAgents(): Agents {
   return { agents: value, byBackend, loaded, loading, error, reload, recheck };
 }
 
+export function apiKeyRemoval(backend: BackendId) {
+  const harness = HARNESSES[backend];
+  const effect = harness.apiKey?.keyRemoval;
+  return {
+    label: effect === 'stop-using' ? 'Stop using key' : 'Remove API key',
+    confirmation:
+      effect === 'sign-out' ? `This signs the ${harness.name} out everywhere on this computer.` : undefined,
+    saved: effect === 'stop-using' ? 'no longer in use' : 'removed',
+  };
+}
+
 /** Save or remove (`null`) the API key a CLI runs on, then look at the CLI again. False when it was not kept. */
 export function useSetApiKey(): [
   set: (backend: BackendId, key: string | null) => Promise<boolean>,
@@ -70,7 +81,10 @@ export function useSetApiKey(): [
     await api.call('agents.setApiKey', { backend, key });
     // The change is made by now, only what the list shows is old.
     await recheck(true).catch(() =>
-      toast(`The key was ${key ? 'saved' : 'removed'}, but the check failed. Choose Check again.`, 'error'),
+      toast(
+        `The key was ${key ? 'saved' : apiKeyRemoval(backend).saved}, but the check failed. Choose Check again.`,
+        'error',
+      ),
     );
     return true;
   });
@@ -101,26 +115,6 @@ export function useAgentList(): {
   // Signed in from a browser or another terminal: show it when the window comes back.
   useEffect(() => (conn === 'open' ? recheckOnFocus(recheck) : undefined), [conn, recheck]);
   return { agents: available ?? (error ? [] : null), byBackend, reload: load };
-}
-
-/**
- * `agents.list` (W2) in the shape Settings and onboarding use. Before it lands the daemon answers
- * not_implemented: `agents` stays undefined and callers fall back to static facts.
- * `recheck()` re-probes the CLIs (`refresh: true`) and returns what they now report.
- */
-export function useAgentStatus(): {
-  agents: AgentBackendInfo[] | undefined;
-  pending: boolean;
-  reload: () => void;
-  recheck: (refreshModels?: boolean) => Promise<AgentBackendInfo[]>;
-} {
-  const { agents, loading, loaded, reload, recheck } = useAgents();
-  return {
-    agents,
-    pending: loading || !loaded,
-    reload: () => void reload().catch(() => {}),
-    recheck,
-  };
 }
 
 /* One discovery result per API connection and harness. The daemon owns the persistent model cache. */

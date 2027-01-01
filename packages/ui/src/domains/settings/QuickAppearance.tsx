@@ -6,7 +6,7 @@ import { useApp } from '../../state/app.tsx';
 import { skins } from '../../state/appearance.ts';
 import { styles, Thumbnail } from './AppearancePreview.tsx';
 import { type LookPatch, lookEditor, surpriseLook } from './quickLook.ts';
-import { AccentSwatches, hues } from './ThemeControl.tsx';
+import { AccentSwatches, hues, themeOptions } from './ThemeControl.tsx';
 import './appearance.css';
 
 /** The profile menu's look controls. A click changes the app at once; Undo takes back the last one. */
@@ -46,11 +46,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
         ariaLabel="Theme"
         value={appearance.theme}
         onChange={(theme) => edit({ theme })}
-        options={[
-          { value: 'system', label: 'System' },
-          { value: 'dark', label: 'Dark' },
-          { value: 'light', label: 'Light' },
-        ]}
+        options={themeOptions}
       />
       <AccentSwatches value={appearance} edit={edit} />
       <div className="look-options">

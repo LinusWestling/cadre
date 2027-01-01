@@ -1,7 +1,6 @@
 import { APP_NAME, type BackendId, type BuiltinTool, type McpServerInfo } from '@aieditor/shared';
 import { useState } from 'react';
 import { Dot } from '../../../design/Dot.tsx';
-import { Empty } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
 import { desktop } from '../../../state/desktop.ts';
 import { overlays } from '../../../state/overlays.ts';
@@ -113,16 +112,21 @@ export function HarnessCapabilities({ backend }: { backend: BackendId }) {
           </button>
         </div>
       )}
-      {!tools && !error && <Empty>Loading tools…</Empty>}
+      {!tools && !error && (
+        <span className="sm t2" role="status">
+          Loading tools…
+        </span>
+      )}
       {tools && (
         <>
+          {tools.note && <p className="m0 t2 sm">{tools.note}</p>}
           <div className="stack gap-1" data-testid="kn-builtin">
             <b>Built-in tools</b>
             <BuiltinTools tools={tools.builtin} />
           </div>
           <div className="stack gap-1" data-testid="kn-mcp">
             <b>Detected MCP servers</b>
-            {tools.mcp.length ? <McpServers servers={tools.mcp} /> : <p className="m0 t3 xs">No servers</p>}
+            <McpServers servers={tools.mcp} />
           </div>
           <div className="row wrap gap-2">
             {config && desktop?.openPath && (
