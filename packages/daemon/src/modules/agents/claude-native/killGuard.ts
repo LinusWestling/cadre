@@ -9,13 +9,14 @@ const WITH_VALUE = 'FGPUdgtu';
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{']);
 /** Commands that run the command in their arguments, with their options that take a value. */
 const WRAPPERS: Record<string, string> = {
-  sudo: 'CghpRrTtUu',
+  sudo: 'CDghpRrTtUu',
   env: 'CPSu',
   command: '',
   exec: 'a',
   nohup: '',
   time: '',
   timeout: 'ks',
+  gtimeout: 'ks',
   xargs: 'EIJLnPRSs',
 };
 /** Their long options with the value in the next word. */
@@ -140,7 +141,7 @@ function program(words: string[]): string[] {
       const option = words[i] as string;
       if (LONG_WITH_VALUE.has(option) || valueFollows(option, WRAPPERS[name] ?? '')) i++;
     }
-    if (name === 'timeout') i++; // its duration
+    if (name.endsWith('timeout')) i++; // its duration
     skip();
   }
   return words.slice(i);
