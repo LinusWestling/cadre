@@ -1,7 +1,6 @@
 import {
   CONNECTOR_NAME_RE,
   type Connector,
-  type ConnectorCheck,
   type ConnectorProposal,
   type ConnectorTransport,
   type MethodParams,
@@ -116,12 +115,12 @@ export function draftWarning(d: ConnectorDraft): string | null {
     const words = splitCommand(d.command);
     const odd = words.slice(1).find((w) => NOT_A_SERVER.includes(w.toLowerCase()));
     if (odd && !words.includes('mcp'))
-      return `“${odd}” looks like a one-time setup step, not the command that runs the server. The service’s docs show the server command next to “mcpServers” or “command”.`;
+      return `“${odd}” looks like a setup step. Use the server command from the service’s configuration.`;
     return null;
   }
   const url = d.url.trim();
   if (/^http:\/\//i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(url))
-    return 'This address is not encrypted (http). Keys sent to it can be read on the way.';
+    return 'Unencrypted HTTP exposes any keys you send.';
   return null;
 }
 
@@ -135,15 +134,6 @@ export function proposedDraft(server: ConnectorProposal): ConnectorDraft {
     command: server.command ? joinCommand(server.command, server.args) : '',
     secrets: (server.keys ?? []).map((key) => ({ key, value: '', kept: false })),
   };
-}
-
-/** One line for a test result. */
-export function checkSummary(c: ConnectorCheck): string {
-  if (!c.ok) return c.message;
-  const who = c.server ? `Connected to ${c.server}` : 'Connected';
-  if (c.tools === null) return `${who}.`;
-  if (!c.tools.length) return `${who}, but it offers no tools yet.`;
-  return `${who}: ${c.tools.length} ${c.tools.length === 1 ? 'tool' : 'tools'}.`;
 }
 
 /** How the server is reached, worked out from what was entered. */
@@ -208,7 +198,8 @@ function nameFromCommand(words: string[]): string {
  * Fill the form from what server READMEs give you to copy: a JSON config (`{"mcpServers": {"name": {…}}}`,
  * one `"name": {…}` entry or the bare `{…}`), a command line, or an address. Null: not something we can read.
  */
-export function parseSnippet(text: string): ConnectorDraft | null {
+export function parseSnippet(text: string, enabled = true): ConnectorDraft | null {
+  const base = { ...EMPTY_DRAFT, enabled };
   const t = text.trim();
   if (!t) return null;
   if (/^https?:\/\/\S+$/i.test(t)) {
@@ -219,7 +210,7 @@ export function parseSnippet(text: string): ConnectorDraft | null {
       return null;
     }
     return {
-      ...EMPTY_DRAFT,
+      ...base,
       name: safeName(host),
       transport: /\/sse\/?(?:\?|$)/.test(t) ? 'sse' : 'http',
       url: t,
@@ -239,9 +230,9 @@ export function parseSnippet(text: string): ConnectorDraft | null {
           ...(server.bearer_token_env_var ? ['Authorization'] : []),
         ];
     return {
-      ...EMPTY_DRAFT,
+      ...base,
       name: safeName(name),
-      enabled: server.enabled !== false,
+      enabled: server.enabled ?? enabled,
       transport: local ? 'stdio' : 'http',
       command: server.command ? joinCommand(server.command, server.args ?? []) : '',
       url: server.url ?? '',
@@ -270,8 +261,9 @@ export function parseSnippet(text: string): ConnectorDraft | null {
     if (typeof s.command === 'string') {
       const args = Array.isArray(s.args) ? s.args.filter((a): a is string => typeof a === 'string') : [];
       return {
-        ...EMPTY_DRAFT,
+        ...base,
         name: safeName(name) || nameFromCommand([s.command, ...args]),
+        enabled: typeof s.enabled === 'boolean' ? s.enabled : enabled,
         command: joinCommand(s.command, args),
         secrets: rows(s.env),
       };
@@ -279,8 +271,9 @@ export function parseSnippet(text: string): ConnectorDraft | null {
     const url = String(s.url ?? s.httpUrl);
     const address = parseSnippet(url);
     return {
-      ...EMPTY_DRAFT,
+      ...base,
       name: safeName(name) || (address?.name ?? ''),
+      enabled: typeof s.enabled === 'boolean' ? s.enabled : enabled,
       transport: s.type === 'sse' || (!s.type && address?.transport === 'sse') ? 'sse' : 'http',
       url,
       secrets: rows(s.headers),
@@ -294,12 +287,12 @@ export function parseSnippet(text: string): ConnectorDraft | null {
   if (!cmd.length) return null;
   // `npm i -g some-cli && some-cli login`: a setup line for a terminal, not a server (see `pastedSetup`).
   if (setupCommandProblem(words) || setupCommandProblem(cmd)) return null;
-  return { ...EMPTY_DRAFT, name: nameFromCommand(cmd), command: joinCommand(cmd[0] as string, cmd.slice(1)) };
+  return { ...base, name: nameFromCommand(cmd), command: joinCommand(cmd[0] as string, cmd.slice(1)) };
 }
 
 /** The one field of the form: an address, a command, or a config whose name and keys go to their own fields. */
 export function readSetup(text: string, d: ConnectorDraft, saved: ConnectorDraft, named: boolean) {
-  const read = parseSnippet(text);
+  const read = parseSnippet(text, d.enabled);
   if (!read) return { text, draft: { ...d, url: '', command: '' } };
   const { url, command, secrets } = read;
   const local = read.transport === 'stdio';
@@ -311,6 +304,7 @@ export function readSetup(text: string, d: ConnectorDraft, saved: ConnectorDraft
     text: config ? url || command : text,
     draft: {
       ...d,
+      enabled: read.enabled,
       transport,
       url,
       command,
@@ -330,7 +324,7 @@ export function pastedSetup(text: string): string | null {
   const words = splitCommand(t);
   const cut = words.indexOf('--');
   return setupCommandProblem(words) || setupCommandProblem(cut >= 0 ? words.slice(cut + 1) : words)
-    ? 'That is a setup line for a terminal, not a server. Run it once in the terminal (the >_ button in the top bar). Agents can use a command-line tool right away, without an integration.'
+    ? 'Run this once in the terminal, then enter the server command.'
     : null;
 }
 

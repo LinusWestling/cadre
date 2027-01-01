@@ -379,6 +379,17 @@ describe('memory files stay apart from what they must not replace', () => {
     expect(readFileSync(path.join(store, 'MEMORY.md'), 'utf8')).toBe(index);
   });
 
+  it('refuses to write when the existing AGENTS.md could not be read', async () => {
+    claude();
+    const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))
+      .memories;
+    const target = path.join(repo, 'AGENTS.md');
+    mkdirSync(target);
+    await expect(shareMemory(repo, note!.id)).rejects.toMatchObject({ code: 'EISDIR' });
+    expect(lstatSync(target).isDirectory()).toBe(true);
+    expect(existsSync(`${target}.${process.pid}.tmp`)).toBe(false);
+  });
+
   it('sharing through a linked AGENTS.md writes the linked file and keeps the link', async () => {
     claude();
     const [note] = (await saveMemory(repo, { type: 'project', name: 'Note', description: 'd', body: 'b' }))

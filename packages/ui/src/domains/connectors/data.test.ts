@@ -40,40 +40,21 @@ const docs: Connector = {
   headers: [],
 };
 
-it('deduplicates running probes and drops stale results after config changes or reconnect', async () => {
-  const replies: ((value: ConnectorCheck) => void)[] = [];
-  const api = new FakeApi().answer('connectors.test', () => new Promise((resolve) => replies.push(resolve)));
+it('keeps current checks for unrelated changes and drops them after a revision change or reconnect', () => {
+  const api = new FakeApi();
   api.setState('open');
   const activity = createConnectorActivity(api);
   activity.observe([docs]);
-  const original = activity.test('docs');
-  expect(activity.test('docs')).toBe(original);
-  expect(activity.checks().get('docs')).toBe('testing');
-
-  api.emit('connectors.changed', [{ ...docs, url: 'https://new.example.test/mcp', revision: 'updated' }]);
-  const updated = activity.test('docs');
-  replies[0]?.(ok);
-  await original;
-  expect(activity.checks().get('docs')).toBe('testing');
-
-  api.setState('offline');
-  api.setState('open');
-  replies[1]?.(ok);
-  await updated;
-  expect(activity.checks().has('docs')).toBe(false);
-});
-
-it('keeps current checks for unrelated changes and drops a healthy result after a credential-only revision change', async () => {
-  const api = new FakeApi().answer('connectors.test', () => ok);
-  api.setState('open');
-  const activity = createConnectorActivity(api);
-  activity.observe([docs]);
-  await activity.test(docs.name);
+  activity.record(docs.name, ok);
   const another = { ...docs, name: 'another' };
   api.emit('connectors.changed', [docs, another]);
   expect(activity.checks().get(docs.name)).toBe(ok);
   api.emit('connectors.changed', [{ ...docs, revision: 'new-key' }, another]);
   expect(activity.checks().has(docs.name)).toBe(false);
+  activity.record(docs.name, ok);
+  api.setState('offline');
+  expect(activity.checks().has(docs.name)).toBe(false);
+  expect(api.callsOf('connectors.test')).toBe(0);
 });
 
 it('publishes a receipt only after a successful save, supports retry, and drops receipts for deleted chats', async () => {

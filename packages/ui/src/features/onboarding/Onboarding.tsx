@@ -4,6 +4,11 @@ import { IconButton } from '../../design/controls.tsx';
 import { useMedia } from '../../design/hooks/useMedia.ts';
 import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
+import {
+  CRASH_REPORT_DETAIL,
+  CRASH_REPORT_TITLE,
+  useCrashReportQuestion,
+} from '../../domains/settings/CrashReports.tsx';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { AgentSetup } from './AgentSetup.tsx';
@@ -62,18 +67,21 @@ export function Onboarding({
   onDone,
   hidden,
   leaving,
+  askCrashReports,
   finishing,
   error,
 }: {
   onDone: (agent?: AgentBackendInfo) => void;
   hidden: boolean;
   leaving: boolean;
+  askCrashReports: boolean;
   finishing: boolean;
   error: string;
 }) {
   const { api, conn, repo, restoring } = useApp();
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const [motion, setMotion] = useState(() => initialMotion(repo ? 'agent' : 'welcome'));
+  const crashQuestion = useCrashReportQuestion();
   const [started, setStarted] = useState(!!repo);
   const [seededPath, setSeededPath] = useState(repo?.path);
   const { step, previous, direction, duration } = motion;
@@ -129,6 +137,19 @@ export function Onboarding({
       };
     });
   };
+  if (askCrashReports) {
+    return (
+      <main className="setup-scroll" hidden={hidden} data-testid="onboarding-crash-reports">
+        <SetupPanel
+          title={CRASH_REPORT_TITLE}
+          description={CRASH_REPORT_DETAIL}
+          footer={crashQuestion.continueButton}
+        >
+          {crashQuestion.toggle}
+        </SetupPanel>
+      </main>
+    );
+  }
   return (
     <main
       className={`setup-scroll${leaving ? ' setup-workspace-exit' : ''}`}

@@ -316,7 +316,11 @@ function ProviderGroup({
   const [advanced, setAdvanced] = useState(false);
   const [collapsed, setCollapsed] = usePref(`agent.modelsCollapsed.${p}`, false, (s) => s === 'true');
   const { settings } = useSettings();
-  const { hidden } = useHiddenModels(p, info?.backend);
+  const { hidden } = useHiddenModels(
+    p,
+    info?.backend,
+    info && settings?.backends[info.backend]?.defaultModel,
+  );
   const st = providerStatus(p, agents, settings);
   const models = useModels(info);
   const { label } = PROVIDERS[p];

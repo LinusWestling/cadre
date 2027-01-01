@@ -7,8 +7,9 @@ import { reducedMotion } from '../design/motion.ts';
 import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
-import { needsSetup } from '../domains/onboarding/logic.ts';
+import { crashQuestion, needsSetup } from '../domains/onboarding/logic.ts';
 import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
+import { useCrashReportChoice } from '../domains/settings/CrashReports.tsx';
 import { useSettings } from '../domains/settings/data.ts';
 import { AgentSetup } from '../features/onboarding/AgentSetup.tsx';
 import { Onboarding, SetupBar } from '../features/onboarding/Onboarding.tsx';
@@ -25,7 +26,7 @@ import { AgentTab } from '../tabs/agent/AgentTab.tsx';
 import { PreviewTab } from '../tabs/preview/PreviewTab.tsx';
 import { FolderReview } from '../tabs/review/FolderReview.tsx';
 import { ReviewTab } from '../tabs/review/ReviewTab.tsx';
-import { QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
+import { CrashReportPrompt, QuitModal, UpdateChip, UpdatePrompt } from './Prompts.tsx';
 import { TopBar } from './TopBar.tsx';
 import { TABS, useTabMotion, visitedTabs } from './tabMotion.ts';
 import { useGlobalShortcuts } from './useGlobalShortcuts.ts';
@@ -38,6 +39,7 @@ export function Shell() {
     notifyAutomation(`${name} did not start. ${problem}`, 'error'),
   );
   const { settings, patch } = useSettings();
+  const crashChoice = useCrashReportChoice();
   const { settings: settingsPage, onboarding } = useOverlays();
   // Code review, Preview and the commands act on the checkout the open chat works in.
   const { repo: view, pending } = useView();
@@ -45,6 +47,7 @@ export function Shell() {
   const [latest, setStatus] = useState<GitStatus | undefined>();
   const status = !pending && latest?.repoId === view?.id ? latest : undefined;
   const firstRun = needsSetup(api.role !== 'device', settings?.onboarded, !!repo);
+  const question = crashQuestion(crashChoice === null, conn === 'open', settings !== undefined);
   const replay = onboarding && !firstRun && !settingsPage;
   const [changingProject, setChangingProject] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -144,7 +147,8 @@ export function Shell() {
         <Onboarding
           leaving={!firstRun}
           onDone={(agent) => void finish(agent)}
-          hidden={!!settingsPage}
+          hidden={!!settingsPage || question === 'wait'}
+          askCrashReports={question !== null}
           finishing={finishing}
           error={finishError}
         />
@@ -211,7 +215,8 @@ export function Shell() {
       ) : (
         <TerminalDrawer />
       )}
-      {api.role === 'desktop' && <RemoteOverlay />}
+      {api.role === 'desktop' && settingsPage !== 'remote' && <RemoteOverlay />}
+      {settings?.onboarded === true && <CrashReportPrompt />}
       <UpdatePrompt />
       <QuitModal />
       {toast}

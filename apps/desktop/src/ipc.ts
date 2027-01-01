@@ -41,8 +41,11 @@ async function usableFile(p: unknown): Promise<string | null> {
 }
 
 export function registerIpc(d: IpcDeps): void {
-  ipcMain.handle('desktop:pickFolder', async () => {
-    const r = await dialog.showOpenDialog({ properties: ['openDirectory'], title: 'Open repository' });
+  ipcMain.handle('desktop:pickFolder', async (_e, purpose: unknown) => {
+    const r = await dialog.showOpenDialog({
+      properties: ['openDirectory'],
+      title: purpose === 'worktrees' ? 'Choose worktree folder' : 'Open repository',
+    });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('desktop:openPath', async (_e, p: unknown) => {

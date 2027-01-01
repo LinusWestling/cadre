@@ -1,7 +1,8 @@
 import { DEFAULT_PROMPTS, type PromptProposal, type Settings } from '@aieditor/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { createBackendEdits, promptProposalsStore, settingsStore } from './data.ts';
+import { lastPickFor, rememberMode, rememberPick } from '../agents/picks.ts';
+import { createBackendEdits, promptProposalsStore, settingsStore, writeSettings } from './data.ts';
 
 describe('settings store', () => {
   it('tracks pending revisions across a replacement, dismissal and reconnect without responding', async () => {
@@ -81,4 +82,65 @@ describe('backend edits', () => {
     await expect(refused).rejects.toThrow('no');
     await expect(next).resolves.toBeUndefined();
   });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('clears only affected remembered modes after acknowledged explicit default edits', async () => {
+  const disk = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => disk.get(key) ?? null,
+    setItem: (key: string, value: string) => disk.set(key, value),
+  });
+  const settings = { defaultMode: 'yolo', perProviderMode: { claude: 'plan' }, backends: {} } as Settings;
+  const api = new FakeApi().answer('settings.set', () => {
+    throw new Error('write refused');
+  });
+  const store = settingsStore(api);
+  api.setState('open');
+  store.set(settings);
+  rememberPick('codex', 'preferred', 'high');
+  rememberMode('codex', 'yolo');
+  rememberMode('claude', 'yolo');
+
+  await expect(writeSettings(api, { patch: { defaultMode: 'ask' } })).rejects.toThrow('write refused');
+  expect(lastPickFor('codex').mode).toBe('yolo');
+  const global = { ...settings, defaultMode: 'ask' as const };
+  api.answer('settings.set', () => global);
+  store.set(await writeSettings(api, { patch: { defaultMode: 'ask' } }));
+  expect(lastPickFor('codex')).toEqual({
+    model: 'preferred',
+    effort: 'high',
+    efforts: { preferred: 'high' },
+  });
+  expect(lastPickFor('claude').mode).toBe('yolo');
+
+  const overridden = {
+    ...global,
+    backends: { 'codex-acp': { enabled: true, defaultMode: 'plan' as const } },
+  };
+  rememberMode('codex', 'yolo');
+  api.answer('settings.set', () => overridden);
+  store.set(await writeSettings(api, { patch: { backends: overridden.backends } }, 'codex-acp'));
+  expect(lastPickFor('codex').mode).toBeUndefined();
+  expect(lastPickFor('claude').mode).toBe('yolo');
+
+  api.answer('settings.set', () => ({ ...overridden, perProviderMode: {} }));
+  await writeSettings(api, { patch: { perProviderMode: { claude: null } } });
+  expect(lastPickFor('claude').mode).toBeUndefined();
+});
+
+it('keeps a failed settings read visible until Retry succeeds', async () => {
+  const api = new FakeApi().answer('settings.get', () => {
+    throw new Error('Read failed');
+  });
+  const store = settingsStore(api);
+  const stop = store.subscribe(() => {});
+  api.setState('open');
+  await flush();
+  expect(store.getSnapshot().error?.message).toBe('Read failed');
+  api.answer('settings.get', () => ({ defaultMode: 'ask' }) as Settings);
+  await store.reload();
+  expect(store.getSnapshot()).toMatchObject({ data: { defaultMode: 'ask' }, error: undefined });
+  stop();
 });

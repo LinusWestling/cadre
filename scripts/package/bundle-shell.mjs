@@ -19,10 +19,19 @@ export async function bundleShell({
   preloadFile = path.join(desktop, 'dist/preload.cjs'),
   write = true,
   minify = false,
+  sentryDsn,
+  crashAssets = [],
+  sourceMapsDir,
 } = {}) {
   const build = await rolldown({
     input: mainEntry,
     platform: 'node',
+    transform: {
+      define: {
+        __DESKTOP_SENTRY_DSN__: JSON.stringify(sentryDsn ?? ''),
+        __DESKTOP_CRASH_ASSETS__: JSON.stringify(crashAssets),
+      },
+    },
     external: ['electron', 'electron-updater', /^node:/],
     resolve: {
       // Every shared import comes from source (`development` export condition), never from a possibly
@@ -35,7 +44,12 @@ export async function bundleShell({
     },
     logLevel: 'warn',
   });
-  const { output } = await build.generate({ format: 'esm', sourcemap: false, codeSplitting: false, minify });
+  const { output } = await build.generate({
+    format: 'esm',
+    sourcemap: sourceMapsDir ? 'hidden' : false,
+    codeSplitting: false,
+    minify,
+  });
   await build.close();
   const chunk = output.find((o) => o.type === 'chunk');
   if (chunk?.type !== 'chunk') throw new Error('shell bundle produced no chunk');
@@ -43,6 +57,11 @@ export async function bundleShell({
     mkdirSync(outDir, { recursive: true });
     writeFileSync(path.join(outDir, 'main.mjs'), chunk.code);
     copyFileSync(preloadFile, path.join(outDir, 'preload.cjs'));
+  }
+  if (sourceMapsDir && chunk.map) {
+    mkdirSync(sourceMapsDir, { recursive: true });
+    writeFileSync(path.join(sourceMapsDir, 'main.mjs'), chunk.code);
+    writeFileSync(path.join(sourceMapsDir, 'main.mjs.map'), chunk.map.toString());
   }
   return chunk.code;
 }

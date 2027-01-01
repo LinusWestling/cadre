@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 export const EXTERNAL = ['electron', 'node-pty'];
 
 /**
- * @param {{ outFile?: string, sharedEntry?: string, daemonEntry?: string, write?: boolean, minify?: boolean }} [opts]
+ * @param {{ outFile?: string, sharedEntry?: string, daemonEntry?: string, write?: boolean, minify?: boolean, sourceMapsDir?: string }} [opts]
  *   `sharedEntry` lets tests alias `@aieditor/shared` to a copy whose app.ts has another APP_NAME.
  * @returns {Promise<string>} the bundled code
  */
@@ -26,6 +26,7 @@ export async function bundleDaemon({
   daemonEntry = path.join(root, 'packages/daemon/src/main.ts'),
   write = true,
   minify = false,
+  sourceMapsDir,
 } = {}) {
   const build = await rolldown({
     input: daemonEntry,
@@ -42,7 +43,12 @@ export async function bundleDaemon({
     },
     logLevel: 'warn',
   });
-  const { output } = await build.generate({ format: 'esm', sourcemap: false, codeSplitting: false, minify });
+  const { output } = await build.generate({
+    format: 'esm',
+    sourcemap: sourceMapsDir ? 'hidden' : false,
+    codeSplitting: false,
+    minify,
+  });
   await build.close();
   const chunk = output.find((o) => o.type === 'chunk');
   if (chunk?.type !== 'chunk') throw new Error('daemon bundle produced no chunk');
@@ -55,6 +61,11 @@ export async function bundleDaemon({
     writeFileSync(path.join(path.dirname(outFile), 'shim.mjs'), shim);
     const supervisor = await bundleChildEntry('remote/serve-supervisor.ts', minify);
     writeFileSync(path.join(path.dirname(outFile), 'serve-supervisor.mjs'), supervisor);
+  }
+  if (sourceMapsDir && chunk.map) {
+    mkdirSync(sourceMapsDir, { recursive: true });
+    writeFileSync(path.join(sourceMapsDir, 'daemon.mjs'), chunk.code);
+    writeFileSync(path.join(sourceMapsDir, 'daemon.mjs.map'), chunk.map.toString());
   }
   return chunk.code;
 }

@@ -4,15 +4,15 @@ import { useMedia } from '../../design/hooks/useMedia.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { type Appearance, appearanceStyle, type Skin } from '../../state/appearance.ts';
 
-export const styles: Record<Skin, [string, string, string]> = {
-  frost: ['Frost', 'Blur', 'Soft panels over a mountain landscape.'],
-  liquid: ['Liquid glass', 'Transparency', 'Rounded controls with bright, translucent edges.'],
-  opaque: ['Opaque', 'Panel contrast', 'Solid surfaces and crisp dividers.'],
-  pixels: ['Pixels', 'Shadow depth', 'Square corners, stepped shadows and monospace type.'],
-  paper: ['Paper', 'Rule visibility', 'Ruled pages, serif text and stacked sheets.'],
-  neon: ['Neon', 'Glow radius', 'Light outlines the selection and message field.'],
-  clay: ['Clay', 'Relief', 'Raised buttons and recessed panels.'],
-  blueprint: ['Blueprint', 'Grid visibility', 'Drafting grid, corner marks and technical labels.'],
+export const styles: Record<Skin, [string, string]> = {
+  frost: ['Frost', 'Blur'],
+  liquid: ['Liquid glass', 'Transparency'],
+  opaque: ['Opaque', 'Panel contrast'],
+  pixels: ['Pixels', 'Shadow depth'],
+  paper: ['Paper', 'Rule visibility'],
+  neon: ['Neon', 'Glow radius'],
+  clay: ['Clay', 'Relief'],
+  blueprint: ['Blueprint', 'Grid visibility'],
 };
 
 function scope(value: Appearance, dark: boolean) {
@@ -67,8 +67,6 @@ export function AppearancePreview({
           <div className="row">
             <Icon name="agent" />
             <strong>Session</strong>
-            <span className="sp" />
-            <span className="look-chip">Agent</span>
           </div>
         ) : (
           <Segmented
@@ -103,12 +101,7 @@ export function AppearancePreview({
             ) : (
               <strong>Theme presets</strong>
             )}
-            {!components && tab === 'agent' && (
-              <>
-                <span className="look-message">Add a preview to the theme picker.</span>
-                <span>Now you can try each skin before applying it.</span>
-              </>
-            )}
+            {!components && tab === 'agent' && <span className="look-message">Add theme presets.</span>}
             {components || tab !== 'preview' ? (
               <FileRow />
             ) : (
@@ -125,7 +118,7 @@ export function AppearancePreview({
               </div>
             ) : (
               <div className="appearance-composer">
-                Message the agent…
+                Message
                 <div className="row">
                   <Icon name="plus" /> Codex
                   <span className="sp" />

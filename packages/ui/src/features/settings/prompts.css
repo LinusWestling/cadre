@@ -9,3 +9,6 @@
   user-select: text;
   line-height: 1.5;
 }
+.prompt-rows > .settings-row + .settings-row {
+  border-top: 1px solid var(--line-2);
+}

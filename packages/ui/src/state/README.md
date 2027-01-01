@@ -5,7 +5,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 
 | File | Public entry points / owns |
 |---|---|
-| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/theme, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
+| `app.tsx` | `AppProvider`, `useApp`, `useAppOptional`, `RepoOverride`; one `ApiClient`, connection, active repo/tab/appearance, workspace labels and toasts (`toast(text, level?, action?)`: `action` adds one button, e.g. "Open chat"). |
 | `repositories.ts` | `watchRepositories` shares one list between startup and the switcher. Connection cleanup cancels stale replies. An explicit selection takes precedence over startup. |
 | `integrationDraft.ts` | One-shot requests from Integrations to the desktop Agent tab. A pending or active setup survives the onboarding return to chat. |
 | `settingsSections.ts` | Settings navigation groups, section IDs and URL round trips used by overlays and Settings. |
@@ -18,7 +18,7 @@ in `domains/`; component-local state stays with the component. Import directly f
 | `updateNotes.ts` | `parseUpdateNotes`, `updateCompareUrl`, `updateSummary`: per-version release notes for the update popover; `updateNotes.test.ts`. |
 | `theme.ts` | Legacy theme lookup, DOM application, system-theme watching and shared appearance observation for native and canvas views. |
 | `appearance.ts` | Validates and loads one appearance per device. The Electron user data directory survives port changes. A browser merges changes with local storage under a same-origin Web Lock where available. AppProvider commits in order and publishes only successful writes. |
-| `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`): legacy lookup and shared preview properties, tested in `accentHue.test.ts`. |
+| `accentHue.ts` | Accent hue (the slider's HSL hue, default 179) and the "No accent" flag (`data-accent="none"`, on by default): legacy lookup and shared preview properties, tested in `accentHue.test.ts`. |
 | `accentTone.ts` | Pure: the slider hue as an OKLCH hue plus the strongest lightness/chroma each theme can show (`--accent-h`, `--ac-l-*`, `--ac-c-*`); `accentTone.test.ts`. |
 | `windowControls.ts` | `watchWindowControls`: sends the theme's colours for the native window buttons over the top bar (Windows, Linux) through the desktop bridge; pure `overlayColors`; the page and bridge can be passed in (`WindowControlsEnv`), which is how `windowControls.test.ts` covers the live path. |
 | `unsaved.ts` | `setUnsaved`, `useUnsaved`, `hasUnsavedWork`; stale-build reload and quit safety. |

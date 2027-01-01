@@ -2,8 +2,8 @@ import { APP_NAME, type ConnectStatus, type PairingInvitation } from '@aieditor/
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toastError, useAction } from '../../api/action.ts';
 import { useEvent } from '../../api/hooks.ts';
+import { Dot } from '../../design/Dot.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
-import { Icon } from '../../design/Icon.tsx';
 import { usePendingPairings } from '../../domains/remote/data.ts';
 import { connectPairingEnd } from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
@@ -65,13 +65,20 @@ export function PairPanel({
     };
   }, [api, fresh, relay]);
 
+  // A direct code was consumed when the words appeared. Never show it again if we miss the resolution.
+  useEffect(() => {
+    if (pairing && !relay) setOpen('ended');
+  }, [pairing, relay]);
+
   useEvent('pairing.resolved', (r) => {
     if (r.pairingId === pairing?.pairingId && pairingLost(relay, r.outcome)) setOpen('ended');
   });
 
   const [answer, busy] = useAction(async (accept: boolean) => {
     if (!pairing) return;
+    const mine = latest.current;
     await api.call('pairing.confirm', { pairingId: pairing.pairingId, accept });
+    if (mine !== latest.current) return;
     if (accept) setPaired(pairing.deviceName);
     else fresh();
   });
@@ -92,13 +99,21 @@ export function PairPanel({
       </div>
     );
 
+  // The resolution event can precede the confirmation reply.
+  if (busy)
+    return (
+      <div className="stack rpair" role="status">
+        Confirming…
+      </div>
+    );
+
   const invitation = typeof open === 'object' ? open : null;
   const joined = relay && state === 'joined' && open !== 'ended';
   // The clock ticks once a second, so it can be a moment behind the invitation.
   const left = invitation ? new Date(invitation.expiresAt).getTime() - Math.max(now, Date.now()) : 0;
   const ended =
     open === 'failed'
-      ? 'No code could be made.'
+      ? 'Could not create a code.'
       : open === 'ended'
         ? connectPairingEnd.expired
         : relay && (state === 'tampered' || state === 'failed' || state === 'expired')
@@ -115,18 +130,17 @@ export function PairPanel({
             {ended}
           </span>
           <button type="button" className="btn pri" onClick={() => fresh()}>
-            <Icon name="refresh" size="s" />
             New code
           </button>
         </>
       ) : joined ? (
         <div className="ck" role="status">
-          <span className="ic run" />
+          <Dot tone="run" />
           Phone found
         </div>
       ) : invitation?.typed ? (
         <>
-          <b>Type this in {APP_NAME} on your iPhone</b>
+          <b>Enter in {APP_NAME} on iPhone</b>
           <span className="mono sm">{invitation.typed.address}</span>
           <span className="mono rpair-code" data-testid="pair-code">
             {fmtCode(invitation.typed.code)}
@@ -134,7 +148,7 @@ export function PairPanel({
         </>
       ) : (
         <>
-          <b>Scan with {APP_NAME} on your iPhone</b>
+          <b>Scan with {APP_NAME} on iPhone</b>
           <div className="qrbox">
             {invitation?.qr ? <QrCode text={invitation.qr} /> : <div className="qr-ph" />}
           </div>
@@ -145,7 +159,7 @@ export function PairPanel({
         <BackButton onClick={onBack} />
         {!relay && invitation && !ended && (
           <button type="button" className="btn ghost" onClick={() => fresh(!invitation.typed)}>
-            {invitation.typed ? 'Show QR' : 'Can’t scan?'}
+            {invitation.typed ? 'Show QR' : 'Use code'}
           </button>
         )}
       </div>

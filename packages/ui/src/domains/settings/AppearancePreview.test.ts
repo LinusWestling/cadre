@@ -25,7 +25,10 @@ it.each(skins)('scopes %s to the preview and thumbnail without touching the appl
 it('lets the gallery compare controls in an explicitly light scheme on a dark system', () => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
   const html = renderToStaticMarkup(
-    createElement(AppearancePreview, { components: true, value: { ...defaults, theme: 'light' } }),
+    createElement(AppearancePreview, {
+      components: true,
+      value: { ...defaults, theme: 'light', off: false },
+    }),
   );
   expect(html).toContain('data-theme="light"');
   expect(html).not.toContain('data-accent="none"');

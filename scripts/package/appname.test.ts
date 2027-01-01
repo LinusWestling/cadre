@@ -245,6 +245,38 @@ describe('bundles', () => {
     expect(min).toContain('zebra-version-src');
   });
 
+  it('only embeds the packaging DSN when supplied and stages maps outside the shell and daemon', async () => {
+    const dsn = 'http://fake@127.0.0.1:8137/42';
+    const asset = 'assets/index-safe-build.js';
+    const daemon = path.join(tmp, 'bundle-daemon');
+    const maps = path.join(tmp, 'maps');
+    const plain = await bundleShell({ sharedEntry, write: false });
+    expect(plain).not.toContain('__DESKTOP_SENTRY_DSN__');
+    expect(plain).not.toContain(dsn);
+    const enabled = await bundleShell({
+      sharedEntry,
+      sentryDsn: dsn,
+      crashAssets: [asset],
+      write: false,
+      sourceMapsDir: path.join(maps, 'build/app'),
+    });
+    expect(enabled).toContain(dsn);
+    expect(enabled).toContain(asset);
+    expect(enabled).not.toContain('//# sourceMappingURL=main.mjs.map');
+    const daemonCode = await bundleDaemon({
+      outFile: path.join(daemon, 'daemon.mjs'),
+      sharedEntry,
+      write: false,
+      sourceMapsDir: path.join(maps, 'daemon'),
+    });
+    expect(daemonCode).not.toContain('//# sourceMappingURL=daemon.mjs.map');
+    for (const map of ['build/app/main.mjs.map', 'daemon/daemon.mjs.map']) {
+      const parsed = JSON.parse(readFileSync(path.join(maps, map), 'utf8'));
+      expect(parsed.mappings).toBeTruthy();
+      expect(parsed.sources).toEqual(expect.arrayContaining([expect.stringMatching(/src\/main\.ts$/)]));
+    }
+  });
+
   it('built UI: title, html and js carry the new name only', async () => {
     const ui = path.join(tmp, 'ui');
     mkdirSync(path.join(ui, 'src'), { recursive: true });

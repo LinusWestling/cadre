@@ -119,6 +119,7 @@ export function Segmented<T extends string>({
   options,
   onChange,
   ariaLabel,
+  disabled,
   size,
   className,
   testId,
@@ -127,6 +128,7 @@ export function Segmented<T extends string>({
   options: readonly SegmentOption<T>[];
   onChange: (value: T) => void;
   ariaLabel: string;
+  disabled?: boolean;
   size?: 's' | 'navigation';
   className?: string;
   testId?: string;
@@ -158,7 +160,7 @@ export function Segmented<T extends string>({
   }, [value]);
   const cls = ['seg', size, className].filter(Boolean).join(' ');
   return (
-    <fieldset aria-label={ariaLabel} className={cls} data-testid={testId}>
+    <fieldset disabled={disabled} aria-label={ariaLabel} className={cls} data-testid={testId}>
       {options.map((o) => (
         <button
           type="button"

@@ -3,7 +3,7 @@
   padding: var(--s3);
 }
 .settings-nav-group + .settings-nav-group { margin-top: var(--s4); }
-.settings-nav-group h3, .settings-path {
+.settings-nav-group h3 {
   color: var(--text-2);
   font-size: var(--t-sm);
   font-weight: 500;
@@ -67,10 +67,7 @@
   height: auto;
   text-align: center;
 }
-.settings-hd { display: grid; gap: var(--s1); }
-.settings-path { font-family: var(--mono); font-size: var(--t-xs); }
-.settings-hd h2 { margin: var(--s1) 0 0; color: var(--text); font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; }
-.settings-hd .t3 { color: var(--text-2); font-size: var(--t-md); }
+.settings-hd h2 { margin: 0; color: var(--text); font-size: var(--t-2xl); font-weight: 600; line-height: 1.2; }
 .settings-group { min-width: 0; overflow-wrap: anywhere; }
 .settings-group h3 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
 .settings-group > :is(h3, .settings-group-hd) { margin-bottom: var(--s2); }
@@ -95,13 +92,15 @@
 }
 .settings-row > * { min-width: 0; max-width: 100%; }
 .settings-row > .grow { flex-basis: 12rem; }
+.settings-row > select.in { min-width: 9rem; }
+.settings-row > input[type=number].in { width: 9rem; }
+/* In a fold, the fold has the inset. */
+.kn-gb > :is(.settings-row, .settings-block), .kn-gb > * > :is(.settings-row, .settings-block) { padding: var(--s1h) 0; }
 .settings-body :where(b, label, .kn-gh .sm) { font-size: var(--t-md); }
 .settings-body .t3.xs { color: var(--text-2); font-size: var(--t-sm); }
 .settings-surface .kn-gh { min-height: 40px; padding: var(--s2) var(--s4); }
 .settings-surface .kn-gb { padding: 0 var(--s4) var(--s3); }
 .settings-body .card { background: transparent; box-shadow: none; border: 0; }
-.settings-surface .tbl.fit { min-width: 40rem; }
-.settings-body .tbl th, .settings-body .tbl td { padding-inline: var(--s2); }
 .settings-body :is(select.in, input.in, select.pill, label.in, .seg),
 .settings-body button.btn:not(.ghost):not(.pri):not(.danger),
 .settings-compact-nav select.in { border: 1px solid var(--settings-control-edge); }

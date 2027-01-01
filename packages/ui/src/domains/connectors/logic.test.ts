@@ -1,7 +1,6 @@
 import type { Connector } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  checkSummary,
   connectorDetail,
   draftOf,
   draftProblem,
@@ -263,7 +262,7 @@ describe('guidance', () => {
 
   it('warns about a key sent over plain http, except to this computer', () => {
     const web = { ...EMPTY_DRAFT, name: 'x', transport: 'http' as const };
-    expect(draftWarning({ ...web, url: 'http://mcp.example.com/mcp' })).toContain('not encrypted');
+    expect(draftWarning({ ...web, url: 'http://mcp.example.com/mcp' })).toContain('Unencrypted HTTP');
     expect(draftWarning({ ...web, url: 'http://localhost:3000/mcp' })).toBeNull();
     expect(draftWarning({ ...web, url: 'https://mcp.example.com/mcp' })).toBeNull();
   });
@@ -298,24 +297,13 @@ describe('guidance', () => {
     });
     expect(toSaveParams(draft).connector).toMatchObject({ command: 'npx', args });
   });
-
-  it('sums a test result up in one line', () => {
-    const ok = { ok: true, kind: 'ok' as const, message: 'Connected.' };
-    expect(checkSummary({ ...ok, server: 'Magic', tools: ['a', 'b'] })).toBe('Connected to Magic: 2 tools.');
-    expect(checkSummary({ ...ok, tools: ['a'] })).toBe('Connected: 1 tool.');
-    expect(checkSummary({ ...ok, tools: [] })).toBe('Connected, but it offers no tools yet.');
-    expect(checkSummary({ ...ok, tools: null })).toBe('Connected.');
-    expect(checkSummary({ ok: false, kind: 'not_found', message: 'Not found.', tools: null })).toBe(
-      'Not found.',
-    );
-  });
 });
 
 describe('setup lines are not servers', () => {
   const line = 'npm i -g @21st-dev/cli && 21st login';
   it('a pasted setup line does not fill the form, and says what to do instead', () => {
     expect(parseSnippet(line)).toBeNull();
-    expect(pastedSetup(line)).toContain('Run it once in the terminal');
+    expect(pastedSetup(line)).toContain('Run this once in the terminal');
     expect(pastedSetup('brew install some-tool')).not.toBeNull();
     // Real server commands and addresses are not mistaken for one.
     for (const ok of ['npx -y @playwright/mcp@latest', 'uvx mcp-server-git', 'https://mcp.example.com/mcp'])
@@ -385,4 +373,20 @@ bearer_token_env_var = "LOCAL_TOKEN"
     ],
   });
   expect(parseSnippet("[mcp_servers.docs]\ncommand = 'npx'\nargs = [1]")).toBeNull();
+});
+
+it.each([
+  '[mcp_servers.docs]\ncommand = "node"\nenabled = false',
+  '{"mcpServers":{"docs":{"command":"node","enabled":false}}}',
+  '{"docs":{"url":"https://example.test/mcp","enabled":false}}',
+])('keeps pasted disabled configurations off when reviewed or edited', (snippet) => {
+  const { draft, text } = readSetup(snippet, EMPTY_DRAFT, EMPTY_DRAFT, false);
+  expect(draft.enabled).toBe(false);
+  expect(readSetup(text, draft, EMPTY_DRAFT, false).draft.enabled).toBe(false);
+  expect(toSaveParams(draft).connector.enabled).toBe(false);
+});
+
+it('honours an explicit enabled flag when replacing the pasted config', () => {
+  const off = { ...EMPTY_DRAFT, enabled: false };
+  expect(readSetup('{"command":"node","enabled":true}', off, off, false).draft.enabled).toBe(true);
 });

@@ -35,7 +35,7 @@ export const defaults: Appearance = {
   skin: 'opaque',
   base: 'Ink',
   hue: DEFAULT_ACCENT_HUE,
-  off: false,
+  off: true,
   compact: false,
   levels: { frost: 60, liquid: 64, opaque: 35, pixels: 55, paper: 42, neon: 65, clay: 72, blueprint: 58 },
 };
@@ -77,7 +77,9 @@ export function readAppearance(
     if (
       bridge &&
       persisted === null &&
-      (legacy.theme !== 'system' || legacy.hue !== DEFAULT_ACCENT_HUE || legacy.off)
+      (localStorage.getItem(`${APP_NAME}.theme`) !== null ||
+        localStorage.getItem(`${APP_NAME}.accentHue`) !== null ||
+        localStorage.getItem(`${APP_NAME}.accentOff`) !== null)
     ) {
       // Only a legacy preference from the current origin can be recovered. The main
       // process serializes this best-effort migration before any explicit Apply.

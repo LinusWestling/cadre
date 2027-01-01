@@ -243,7 +243,7 @@ it('attributes a download to the first path in a tab even after returning home',
 
 it('offers lighter previews while the tour keeps its full-size screenshots', () => {
   const page = readFileSync(publicFile('index.html'), 'utf8');
-  for (const image of ['workspace', 'review']) {
+  for (const image of ['workspace', 'review', 'preview']) {
     expect(page).toContain(`srcset="/${image}.webp 1280w, /${image}.png 2560w"`);
     expect(readFileSync(publicFile(`${image}.webp`)).length).toBeLessThan(
       readFileSync(publicFile(`${image}.png`)).length,

@@ -71,6 +71,8 @@ jobs:
       - name: Package
         shell: bash
         env:
+          CADRE_SENTRY_DSN: ${{ github.repository == 'LinusWestling/cadre' && vars.CADRE_SENTRY_DSN || '' }}
+          SENTRY_AUTH_TOKEN: ${{ github.repository == 'LinusWestling/cadre' && secrets.SENTRY_AUTH_TOKEN || '' }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           REQUIRE_MACOS_SIGNING: ${{ vars.REQUIRE_MACOS_SIGNING }}
           REQUIRE_WINDOWS_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
@@ -85,6 +87,9 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export CADRE_BUILD_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            unset CADRE_SENTRY_DSN SENTRY_AUTH_TOKEN
           fi
           node scripts/package/signing.mjs "${{ matrix.name }}"
           if [[ -n "${CSC_LINK:-}" ]]; then

@@ -380,8 +380,8 @@ export function SessionTree({
                     onToggle={() => ui.foldGroup(g.repoId, !folded)}
                     onNew={() => onNewIn(g.repoId)}
                     onReview={approval && (() => reviewApproval(approval.sessionId))}
+                    tasks={<TaskGroupButton group={g} active={activeTasks} open={tasks.open} />}
                   >
-                    <TaskGroupButton group={g} active={activeTasks} open={tasks.open} />
                     {shown.map((s) => row(t, s))}
                   </RepositoryGroup>
                 );

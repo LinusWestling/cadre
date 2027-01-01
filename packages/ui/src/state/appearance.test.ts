@@ -130,7 +130,7 @@ it('sets scoped material, spacing and accent tokens and clears plain mode when c
     });
     expect(root.style.setProperty).toHaveBeenCalledWith('--skin-level', String(defaults.levels[skin] / 100));
   }
-  applyAppearance({ ...defaults, theme: 'dark' });
+  applyAppearance({ ...defaults, theme: 'dark', off: false });
   expect(root.dataset).not.toHaveProperty('accent');
   expect(root.dataset).toMatchObject({ skin: 'opaque', density: 'roomy', theme: 'dark' });
 });
@@ -164,7 +164,7 @@ it('merges stale browser saves inside the same origin lock and isolates a failed
     },
     setItem: (_key: string, value: string) => {
       expect(locked).toBe(true);
-      if (JSON.parse(value).off) throw new Error('full');
+      if (JSON.parse(value).off === false) throw new Error('full');
       stored = value;
     },
   });
@@ -172,10 +172,34 @@ it('merges stale browser saves inside the same origin lock and isolates a failed
   const a = appearanceWriter(defaults, publish);
   const b = appearanceWriter(defaults, publish);
   await a({ hue: 284 });
-  await expect(b({ off: true })).rejects.toThrow('full');
+  await expect(b({ off: false })).rejects.toThrow('full');
   await b({ theme: 'light' });
   expect(request.mock.calls.map(([key]) => key)).toEqual(Array(3).fill(`${APP_NAME}.appearance`));
   expect(parseAppearance(stored)).toEqual({ ...defaults, hue: 284, theme: 'light' });
   expect(publish).toHaveBeenLastCalledWith(parseAppearance(stored));
   expect(publish).toHaveBeenCalledTimes(2);
+});
+
+it('uses the neutral default without migrating a fresh install', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const save = vi.fn(async () => {});
+  expect(readAppearance({ readAppearance: () => null, saveAppearance: save })).toEqual(defaults);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('preserves older saved accent choices', () => {
+  expect(parseAppearance('{"off":false}')?.off).toBe(false);
+  expect(parseAppearance('{}')?.off).toBe(false);
+});
+
+it('preserves legacy accent choices', () => {
+  for (const [key, value, off] of [
+    ['accentHue', '179', false],
+    ['accentOff', '1', true],
+  ] as const) {
+    vi.stubGlobal('localStorage', { getItem: (name: string) => (name.endsWith(`.${key}`) ? value : null) });
+    const save = vi.fn(async () => {});
+    expect(readAppearance({ readAppearance: () => null, saveAppearance: save }).off).toBe(off);
+    expect(save).toHaveBeenCalledOnce();
+  }
 });

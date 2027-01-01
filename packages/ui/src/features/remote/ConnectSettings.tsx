@@ -1,9 +1,9 @@
 import { APP_NAME, type ConnectScope, type PairedDevice } from '@aieditor/shared';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Checkbox, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
-import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { copyText } from '../../domains/CopyButton.tsx';
 import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
@@ -37,16 +37,16 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
   if (!data)
     return error ? (
       <SettingsGroup title={`${APP_NAME} Connect`}>
-        <Line text={error.message}>
+        <SettingsRow label={<span className="warn-t">{error.message}</span>}>
           <button type="button" className="btn sm" onClick={reload}>
-            Check again
+            Retry
           </button>
-        </Line>
+        </SettingsRow>
       </SettingsGroup>
     ) : null;
 
   const move = (
-    <Disclosure label="Move Connect from another computer" open={more} onToggle={() => setMore(!more)}>
+    <Disclosure label="Move Connect" open={more} onToggle={() => setMore(!more)}>
       <Recover onDone={reload} />
     </Disclosure>
   );
@@ -56,58 +56,53 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
     <SettingsGroup title={`${APP_NAME} Connect`}>
       {data.state === 'off' && move}
       {data.state === 'no-storage' && (
-        <Line
-          title="This computer cannot keep the keys safe"
-          text={`Connect needs the system’s password store. Unlock it, or on Linux install GNOME Keyring or KWallet, then try again. If that does not help, start over and pair your phones again.`}
-          warn
+        <SettingsRow
+          label={<span className="warn-t">Password store unavailable</span>}
+          hint="Unlock your password store or install GNOME Keyring or KWallet on Linux. Starting over requires pairing again."
         >
           <button type="button" className="btn sm ghost danger" onClick={() => setTurnOff(true)}>
             Start over
           </button>
           <button type="button" className="btn sm" disabled={retrying} onClick={() => void retry()}>
-            {retrying ? 'Trying…' : 'Try again'}
+            {retrying ? 'Trying…' : 'Retry'}
           </button>
-        </Line>
+        </SettingsRow>
       )}
       {data.state === 'gone' && (
         <>
-          <Line
-            title="Connect ended on this computer"
-            text="It was moved to another computer or removed. Your phones no longer reach this one. Pair them again here."
-            warn
+          <SettingsRow
+            label={<span className="warn-t">Connect ended</span>}
+            hint="Connect was moved or removed. Pair your phones again to reach this computer."
           />
           {move}
         </>
       )}
       {data.state === 'on' && (
         <>
-          <Line
-            title={
+          <SettingsRow
+            label={
               <span className="row gap-2">
                 <Dot tone={summary.tone} />
                 {summary.title}
               </span>
             }
-            text={summary.text}
+            hint={summary.text}
           >
             {data.link === 'offline' && !data.needsPlan && (
               <button type="button" className="btn sm" disabled={retrying} onClick={() => void retry()}>
-                {retrying ? 'Trying…' : 'Try now'}
+                {retrying ? 'Trying…' : 'Retry'}
               </button>
             )}
-          </Line>
-          <Subscription needed={data.needsPlan === true} />
+          </SettingsRow>
+          <Subscription key={String(data.needsPlan)} needed={data.needsPlan === true} />
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
-              <Line
-                title="Turn Connect off"
-                text="Removes the phones paired here and deletes the Connect account."
-              >
+              <SettingsRow label="Connect account">
                 <button type="button" className="btn sm ghost danger" onClick={() => setTurnOff(true)}>
                   Turn off
                 </button>
-              </Line>
+              </SettingsRow>
             </div>
           </Disclosure>
         </>
@@ -119,8 +114,8 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
           askPlan={data.state === 'on'}
           body={
             data.state === 'no-storage'
-              ? 'Every phone paired through Connect is removed from this computer. The old Connect account cannot be opened here, so it is not deleted now. It expires by itself when nobody uses it. Your chats stay on this computer.'
-              : 'Every phone paired through Connect is removed and the Connect account is deleted. The recovery code stops working. Your chats stay on this computer.'
+              ? 'Paired Connect phones lose access. The old account expires after inactivity. Your chats stay on this computer.'
+              : 'Turning off deletes the Connect account, removes its paired phones and invalidates the recovery code. Your chats stay on this computer.'
           }
           confirmLabel={
             data.state === 'no-storage'
@@ -181,44 +176,25 @@ export function TurnOffModal({ body, warning, ...modal }: TurnOffProps & { warni
   );
 }
 
-function Line({
-  title,
-  text,
-  warn,
-  children,
-}: {
-  title?: ReactNode;
-  text: string;
-  warn?: boolean;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="settings-row">
-      <span className="stack grow">
-        {title && <b className={warn ? 'warn-t' : undefined}>{title}</b>}
-        <span className="t3 xs">{text}</span>
-      </span>
-      {children}
-    </div>
-  );
-}
-
 function RecoveryCode() {
   const { api, toast } = useApp();
   // The code goes to the clipboard only. It is never on screen or kept here.
   const [copy, busy] = useAction(async () => {
     if (await copyText(() => api.call('connect.recoveryCode', {}).then((r) => r.code)))
-      toast('Recovery code copied. Keep it in a password manager.');
+      toast('Recovery code copied');
   });
   return (
-    <Line
-      title="Recovery code"
-      text="Moves Connect to a new computer. Anyone who has it can take over Connect, so keep it private."
-    >
-      <button type="button" className="btn sm" disabled={busy} onClick={() => void copy()}>
-        {busy ? 'Copying…' : 'Copy recovery code'}
+    <SettingsRow label="Recovery code" hint="Anyone with this code can take over Connect. Keep it private.">
+      <button
+        type="button"
+        className="btn sm"
+        disabled={busy}
+        onClick={() => void copy()}
+        aria-label="Copy recovery code"
+      >
+        {busy ? 'Copying…' : 'Copy'}
       </button>
-    </Line>
+    </SettingsRow>
   );
 }
 
@@ -228,7 +204,7 @@ function Recover({ onDone }: { onDone: () => void }) {
   const [run, busy] = useAction(async () => {
     await api.call('connect.recover', { code: code.trim() });
     setCode('');
-    toast('Connect moved to this computer. Pair your phones again.');
+    toast('Connect moved. Pair your phones again.');
     onDone();
   });
   return (
@@ -239,8 +215,11 @@ function Recover({ onDone }: { onDone: () => void }) {
         if (!busy) void run();
       }}
     >
-      <label className="stack gap-2 sm">
-        Paste the recovery code. The other computer loses Connect, and phones need to be paired again.
+      <SettingsRow
+        label="Recovery code"
+        hint="The other computer loses Connect and phones need pairing again."
+        control
+      >
         <span className="in mono">
           <input
             type="password"
@@ -252,10 +231,10 @@ function Recover({ onDone }: { onDone: () => void }) {
             onChange={(e) => setCode(e.target.value)}
           />
         </span>
-      </label>
+      </SettingsRow>
       <div className="row">
         <button type="submit" className="btn sm" disabled={busy || !code.trim()}>
-          {busy ? 'Moving…' : 'Move Connect here'}
+          {busy ? 'Moving…' : 'Move Connect'}
         </button>
       </div>
     </form>
@@ -280,30 +259,38 @@ export function Subscription({ needed }: { needed: boolean }) {
     </a>
   );
   const again = (
-    <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
-      {plan.loading ? 'Checking…' : 'Check again'}
+    <button type="button" className="btn sm ghost" onClick={plan.reload}>
+      Retry
     </button>
   );
-  if (plan.data?.access === 'active' && !needed)
+  if (plan.loading) return needed ? <SettingsRow label="Checking subscription…" /> : null;
+  if (plan.error || plan.data?.access === 'unavailable')
     return (
-      <Line title="Subscription" text={subscriptionText(plan.data)}>
+      <SettingsRow label={<span className="warn-t">Couldn’t check subscription</span>}>{again}</SettingsRow>
+    );
+  if (plan.data?.access === 'active')
+    return (
+      <SettingsRow label="Subscription" hint={subscriptionText(plan.data)}>
         {manageLink}
-      </Line>
+      </SettingsRow>
     );
   // Nothing to buy: a second subscription would not repair the first.
   if (plan.data?.access === 'pending')
     return (
-      <Line title="Subscription needs attention" text={problemText(plan.data)} warn>
+      <SettingsRow
+        label={<span className="warn-t">Subscription needs attention</span>}
+        hint={problemText(plan.data)}
+      >
         {manageLink}
         {again}
-      </Line>
+      </SettingsRow>
     );
-  if (!needed && plan.data?.access !== 'inactive') return null;
+  if (plan.data?.access !== 'inactive') return null;
   return (
     <div className="settings-block stack gap-2">
+      {needed && <b>Subscription required</b>}
       <span className="sm">
-        New subscribers get 14 days free. Then it renews until you cancel. Your browser shows the price before
-        you pay. Tailscale and Cloudflare stay free.
+        14 days free for new subscribers. Paid renewal starts after the trial and continues until cancelled.
       </span>
       <div className="row">
         <button type="button" className="btn sm pri" disabled={busy} onClick={() => void open('annual')}>
@@ -325,24 +312,27 @@ export function ConnectAccessRow({ device }: { device: PairedDevice }) {
     api.call('devices.setAccess', { deviceId: device.id, ...change }),
   );
   const { connect } = device;
-  if (!connect) return null;
+  if (!connect || device.revokePending) return null;
   return (
-    <div className="settings-row" data-testid="connect-access">
-      <span className="stack grow">
-        <b>What {device.name} may do</b>
-        <span className="t3 xs">
-          {connect.access === 'full'
-            ? 'The same as a phone on your own network.'
-            : 'Read, reply and stop. Everything else is done on this computer.'}
-        </span>
-      </span>
+    <SettingsRow
+      testId="connect-access"
+      label={`Access for ${device.name}`}
+      hint={
+        connect.access === 'full'
+          ? 'Same access as a phone on your own network.'
+          : connect.locked
+            ? 'Read, reply and stop.'
+            : 'Read, reply and stop. This phone can switch to Full.'
+      }
+    >
       <Segmented
         value={connect.access}
+        disabled={busy}
         options={[
           { value: 'full', label: 'Full' },
           { value: 'limited', label: 'Limited' },
         ]}
-        onChange={(access) => !busy && void save({ access })}
+        onChange={(access) => void save({ access })}
         ariaLabel={`Access for ${device.name}`}
       />
       <span className="row sm">
@@ -352,8 +342,8 @@ export function ConnectAccessRow({ device }: { device: PairedDevice }) {
           disabled={busy}
           onChange={(locked) => void save({ locked })}
         />
-        Only change it here
+        Lock access here
       </span>
-    </div>
+    </SettingsRow>
   );
 }

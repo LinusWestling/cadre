@@ -70,6 +70,12 @@ async function test() {
   const run = (code) => wc.executeJavaScript(code);
   await run('const findElement = selector => document.querySelector(selector)');
   const click = (selector) => run(`findElement('${selector}').click()`);
+  // The page acts on the dialog's close event, which a busy computer can deliver late.
+  const answer = (button) =>
+    run(`new Promise((resolve) => {
+      findElement('dialog.beta').addEventListener('close', () => setTimeout(resolve), { once: true });
+      findElement('${button}').click();
+    })`);
   await run(`
     const link = findElement('a[data-os="win"]');
     let downloads = 0;
@@ -78,12 +84,10 @@ async function test() {
   `);
   // The beta notice comes first. Cancel starts nothing, OK starts the download that was clicked.
   assert.equal(await run('findElement("dialog.beta").open'), true);
-  await click('dialog.beta button[value=""]');
-  await run('new Promise((done) => setTimeout(done, 50))');
+  await answer('dialog.beta button[value=""]');
   assert.deepEqual(await run('[downloads, findElement("dialog.beta").open]'), [0, false]);
   await click('a[data-os="win"]');
-  await click('dialog.beta button[value="ok"]');
-  await run('new Promise((done) => setTimeout(done, 50))');
+  await answer('dialog.beta button[value="ok"]');
   assert.deepEqual(await run('[downloads, findElement("dialog.beta").open]'), [1, false]);
   const { request, reply } = await beacon.promise;
   assert.equal(request.headers.referer, undefined);

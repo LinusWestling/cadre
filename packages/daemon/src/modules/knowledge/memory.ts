@@ -188,11 +188,24 @@ export async function shareMemory(repoPath: string, id: string): Promise<{ file:
   if (!m) throw Object.assign(new Error('that memory no longer exists'), { code: 'not_found' });
   const at = path.join(repoPath, 'AGENTS.md');
   // A linked AGENTS.md is written where it points, inside the checkout: a rename over it would replace the link.
-  const linked = (await lstat(at).catch(() => null))?.isSymbolicLink();
+  const linked = (
+    await lstat(at).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    })
+  )?.isSymbolicLink();
   if (linked) await resolveInside(repoPath, 'AGENTS.md');
   // A target that does not exist yet is created where the link points.
-  const file = linked ? await realpath(at).catch(async () => path.resolve(repoPath, await readlink(at))) : at;
-  const text = await readFile(file, 'utf8').catch(() => '');
+  const file = linked
+    ? await realpath(at).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return path.resolve(repoPath, await readlink(at));
+      })
+    : at;
+  const text = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
   const what = (m.description || m.body.split('\n').find((l) => l.trim()) || '').trim();
   const line = `- **${m.name}**${what ? `: ${what}` : ''}`;
   if (text.includes(line)) return { file: at };

@@ -84,8 +84,9 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
   ctx.sessions.setIntegrations(async () => toLaunch(await load()));
 
   router.register('connectors.list', async (_, caller) => {
-    const servers = await list();
-    return caller.role === 'device' ? servers.map(connectorSummary) : servers;
+    return caller.role === 'device'
+      ? (await list()).map(connectorSummary)
+      : marked(file.publicList(await file.read(false)));
   });
   router.register('connectors.save', (params) => file.save(params));
   router.register('connectors.setEnabled', (params) => file.setEnabled(params));
