@@ -120,6 +120,9 @@ function valueFollows(option: string, withValue: string): boolean {
   return at > 0 && at === option.length - 1;
 }
 
+const known = (word: string | undefined) =>
+  ['pkill', 'pgrep'].includes(base(word)) || SHELLS.has(base(word)) || Object.hasOwn(WRAPPERS, base(word));
+
 /** The words from the program that really runs: past `VAR=x`, `then`, `sudo -u root`, `xargs -n 1`, … */
 function program(words: string[]): string[] {
   let i = 0;
@@ -129,7 +132,12 @@ function program(words: string[]): string[] {
   skip();
   while (Object.hasOwn(WRAPPERS, base(words[i]))) {
     const name = base(words[i++]);
-    for (; /^-/.test(words[i] ?? ''); i++) if (valueFollows(words[i] as string, WRAPPERS[name] ?? '')) i++;
+    for (; /^-/.test(words[i] ?? ''); i++) {
+      const option = words[i] as string;
+      // `--user root` or `--login pkill`: the next word is a value unless it is a command known here.
+      const long = /^--[^=]+$/.test(option) && !known(words[i + 1]);
+      if (long || valueFollows(option, WRAPPERS[name] ?? '')) i++;
+    }
     if (name === 'timeout') i++;
     skip();
   }
