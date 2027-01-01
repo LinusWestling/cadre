@@ -30,8 +30,10 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
   const onAgent = !settings && tab === 'agent';
   const pill = repoPill(
     onAgent ? 'agent' : tab,
-    home && { label: labelOf(home), path: (onAgent ? home : (repo ?? home)).path },
-    restoring,
+    home && (!onAgent || chatPath)
+      ? { label: labelOf(home), path: (onAgent ? home : (repo ?? home)).path }
+      : null,
+    onAgent ? chatPath === undefined : restoring,
   );
   const tabs: Array<[TabId, string, string, number]> = [
     ['agent', 'Agent', 'workspaceAgent', 0],
@@ -44,13 +46,13 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
         <div ref={switcher.ref} className="rel">
           <button
             type="button"
-            className="pill"
+            className={`pill${onAgent && !chatPath ? ' t2' : ''}`}
             onClick={switcher.toggle}
             disabled={pill.locked}
             data-testid="repo-pill"
             title={pill.title}
           >
-            {onAgent && home?.kind === 'folder' && <Icon name="folder" size="s" />}
+            {onAgent && chatPath && home?.kind === 'folder' && <Icon name="folder" size="s" />}
             <b className="ell" style={{ maxWidth: 160 }}>
               {pill.text}
             </b>
@@ -59,23 +61,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
           {switcher.open && !pill.locked && <RepoSwitcher onClose={() => switcher.setOpen(false)} />}
         </div>
         <GitToasts />
-        {onAgent
-          ? !chatPath &&
-            repo &&
-            repo.kind !== 'folder' &&
-            head && (
-              <span
-                className="pill ghost mono desk"
-                title={`The main checkout is on ${head.branch ?? 'a detached HEAD'}`}
-                data-testid="agent-branch"
-              >
-                <Icon name="branch" size="s" />
-                <span className="ell bp-head">
-                  {head.branch ?? `detached ${head.oid?.slice(0, 7) ?? ''}`}
-                </span>
-              </span>
-            )
-          : repo && repo.kind !== 'folder' && <BranchPill head={head} />}
+        {!onAgent && repo && repo.kind !== 'folder' && <BranchPill head={head} />}
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(([id, label, icon, badge]) => (

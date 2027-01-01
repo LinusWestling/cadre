@@ -35,8 +35,8 @@ interface AppState {
   setRepo: (r: RepoInfo | null) => void;
   /** Another checkout of `repo` that Code review and Preview show: the open chat's own, or one picked there. */
   checkout: Checkout | null;
-  /** Where the open chat works (null: no chat). Code review and Preview go there with it. */
-  chatPath: string | null;
+  /** Where the open chat works (null: no chat, undefined: not known yet). Code review and Preview go there with it. */
+  chatPath: string | null | undefined;
   followChat: (path: string | null) => void;
   /** Point Code review at a checkout by hand; one of another repository opens that repository. */
   showCheckout: (r: RepoInfo, base?: string) => void;
@@ -70,7 +70,7 @@ export function AppProvider({
   const [conn, setConn] = useState<ConnState>(api.state);
   const [repo, setRepoState] = useState<RepoInfo | null>(null);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
-  const [chatPath, setChatPath] = useState<string | null>(null);
+  const [chatPath, setChatPath] = useState<string | null>();
   const [restoring, setRestoring] = useState(true);
   const [tab, setTabState] = useState<TabId>(() => {
     const t = localStorage.getItem(LAST_TAB);
