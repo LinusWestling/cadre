@@ -5,16 +5,18 @@ import { clamp, markCamera, points } from './markGeometry.ts';
 const DURATION = 1850;
 const GATHER = 710;
 const OPEN = 880;
+const HOLD_LIMIT = OPEN + 2500;
+const FADE = 180;
 const ease = (n: number) => {
   const t = clamp(n);
   return t * t * (3 - 2 * t);
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const composerSelector = '[data-testid="composer"]';
 const boundsSelectors = [
   '.top:not(.setup-bar)',
   '[data-testid="session-tree"], [data-testid="session-rail"]',
   '.workspace-pane',
-  '[data-entrance-ready] [data-testid="composer"]',
 ];
 
 const cameraAngle = (x: number, y: number) => Math.atan2(y, x);
@@ -81,10 +83,12 @@ export function WorkspaceEntrance({
     let height = 0;
     let ratio = 0;
     let flightStart: number | undefined;
+    let partialFlight = false;
+    let fadeOnly = false;
     let targets: Position[] = [];
     let lastBounds = '';
     let color = getComputedStyle(surface).color;
-    if (reduced || !ctx) {
+    if (!ctx) {
       sheet.hidden = true;
       departure?.classList.add('setup-crossfade');
     }
@@ -111,7 +115,7 @@ export function WorkspaceEntrance({
       onDone();
     };
 
-    const readTargets = () => {
+    const readTargets = (allowPartial: boolean) => {
       const view = element.getBoundingClientRect();
       if (view.width <= 0 || view.height <= 0) return false;
       const dpr = window.devicePixelRatio || 1;
@@ -124,11 +128,17 @@ export function WorkspaceEntrance({
         ctx?.setTransform(ratio, 0, 0, ratio, 0, 0);
       }
       const rects: Bounds[] = [];
-      for (const selector of boundsSelectors) {
+      // During a normal entrance the composer also signals that its data has loaded.
+      const composer = allowPartial ? composerSelector : `[data-entrance-ready] ${composerSelector}`;
+      for (const selector of [...boundsSelectors, composer]) {
         const rect = host.querySelector(selector)?.getBoundingClientRect();
-        if (!rect?.width || !rect.height) return false;
+        if (!rect?.width || !rect.height) {
+          if (allowPartial) continue;
+          return false;
+        }
         rects.push({ x: rect.x - view.x, y: rect.y - view.y, width: rect.width, height: rect.height });
       }
+      if (rects.length === 0) return false;
       if (!ctx) return true;
       const signature = JSON.stringify(rects);
       if (lastBounds !== signature) {
@@ -190,15 +200,22 @@ export function WorkspaceEntrance({
     const tick = (now: number) => {
       if (done) return;
       const elapsed = now - start;
-      const ready = readTargets();
-      if (reduced || !ctx) {
-        if (ready) flightStart ??= now;
-        const fade = flightStart === undefined ? 0 : ease((now - flightStart) / 180);
-        if (departure) departure.style.opacity = String(1 - fade);
+      const timedOut = flightStart === undefined && elapsed >= HOLD_LIMIT;
+      const ready = readTargets(timedOut || partialFlight);
+      if (flightStart === undefined && (timedOut || (ready && (!ctx || elapsed >= OPEN)))) {
+        flightStart = now;
+        partialFlight = timedOut && ready && !!ctx;
+        fadeOnly = !ctx || !ready;
+      }
+
+      const flight = flightStart === undefined ? 0 : now - flightStart;
+      if (fadeOnly) {
+        const fade = ease(flight / FADE);
+        const layer = ctx ? element : departure;
+        if (layer) layer.style.opacity = String(1 - fade);
         if (fade === 1) return finish();
+        draw(elapsed, 0);
       } else {
-        if (ready && elapsed >= OPEN) flightStart ??= now;
-        const flight = flightStart === undefined ? 0 : now - flightStart;
         if (flight >= DURATION - OPEN) return finish();
         draw(elapsed, flight);
       }
@@ -220,6 +237,7 @@ export function WorkspaceEntrance({
       cancelAnimationFrame(frame);
       theme.disconnect();
       sheet.hidden = false;
+      element.style.removeProperty('opacity');
       departure?.classList.remove('setup-crossfade');
       departure?.style.removeProperty('opacity');
       window.removeEventListener('keydown', finish, true);
