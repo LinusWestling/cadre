@@ -42,7 +42,7 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
   if (method === 'connect' && connect.data?.needsPlan)
     return (
       <div className="stack rsetup">
-        <Subscription />
+        <Subscription needed />
         <BackButton onClick={back} />
       </div>
     );

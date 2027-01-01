@@ -17,6 +17,13 @@ requests to HTTPS. Images, fonts and other static assets bypass the Worker.
   Notify [IndexNow](https://www.indexnow.org/documentation) of changed URLs only. Google and Bing can
   discover additional pages through their existing sitemap submissions.
 
+## Pricing
+
+`public/pricing.js` holds the only price on the site, per currency. While a currency has no price, its visitors see no
+pricing section and no link to it. Set the prices of RevenueCat's web offering when Connect starts to cost money. A
+purchase starts in the app, never here: only the app knows which Connect account it is for.
+The phone apps link to `/terms/` and `/privacy/`, so those paths stay.
+
 ## Assets and downloads
 
 The homepage and tour show Cadre with sample project data from mock-agent QA. No app process or account is required.

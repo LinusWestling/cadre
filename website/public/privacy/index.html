@@ -49,7 +49,7 @@
           <a href="/compare/conductor/">Cadre and Conductor</a>
       </nav>
       <article>
-        <span class="kicker">Last updated: 31 December 2026</span>
+        <span class="kicker">Last updated: 1 January 2027</span>
         <h1>Privacy <em>policy.</em></h1>
         <p class="summary">This policy covers the Cadre desktop app and the Cadre apps for iPhone and Android, made by Norrbits.</p>
         <h2>In short</h2>
@@ -60,6 +60,7 @@
         <h2>What passes through our servers</h2>
         <p><strong>Cadre Connect</strong>, if you choose to pair that way. Messages between the phone and the computer are end-to-end encrypted, so we cannot read them. We store a random account ID, the phone's public encryption key, when the pairing was used and how much data it moved per day. Your IP address is used while a connection is open. To stop abuse, we keep a scrambled form of the network address that created an account until the end of that day. An account that is not used for 180 days is deleted. Removing Connect on the computer deletes it at once.</p>
         <p><strong>Notifications</strong>, if you turn them on. Their text is encrypted on your computer and opened on your phone. We store public keys that prove a request comes from your app. We do not store messages or the push address of your phone.</p>
+        <p><strong>The Connect subscription</strong>, if you buy one. The purchase is tied to a random customer ID that we create for your Connect account, without your name. We ask RevenueCat whether that ID has a subscription and keep the answer: whether it is active, until when and which store it came from. We never see your card number.</p>
         <p>We keep no request logs on these servers.</p>
         <p>Our website counts download clicks by page and operating system. It sets no cookies and stores nothing that identifies you.</p>
         <h2>Other services</h2>
@@ -67,8 +68,11 @@
           <li>Apple (iPhone) and Google (Android) deliver notifications. They see the push address of your phone, when a notification is sent, what kind it is and counts such as "2 need you", but not its text.</li>
           <li>On Android, Google Play Integrity confirms that a notification registration comes from the real app.</li>
           <li>Cloudflare runs our servers.</li>
+          <li>RevenueCat keeps track of Connect subscriptions for us. When you open the subscription page in the phone app, it receives the random customer ID, your purchases of Connect and technical details such as the app version, the country of the store and your IP address. It is not used for ads or tracking.</li>
+          <li>Apple or Google takes the payment when you subscribe in the phone app, under its own privacy policy. When you subscribe in the browser, Stripe takes the payment, and RevenueCat and Stripe receive your email address and payment details. Your receipts are sent to that address.</li>
         </ul>
         <p>We do not sell data or share it with anyone else.</p>
+        <p>Turning Connect off deletes the account on our servers. It does not cancel a subscription, and purchase records stay with the store and RevenueCat as long as tax and accounting rules need them.</p>
         <h2>Permissions</h2>
         <ul>
           <li>Camera: to scan the pairing code and to take a photo you attach.</li>
@@ -82,7 +86,7 @@
       </article>
     </main>
     <footer class="wide">
-      <a href="/">Cadre</a><a href="/#download">Download</a><a href="https://github.com/LinusWestling/cadre/issues">Report an issue</a><a href="/privacy/">Privacy</a>
+      <a href="/">Cadre</a><a href="/#download">Download</a><a href="https://github.com/LinusWestling/cadre/issues">Report an issue</a><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a>
     </footer>
   </body>
 </html>

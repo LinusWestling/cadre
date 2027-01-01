@@ -7,7 +7,12 @@ import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { copyText } from '../../domains/CopyButton.tsx';
 import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
-import { checkoutCurrency, connectSummary } from '../../domains/remote/logic.ts';
+import {
+  checkoutCurrency,
+  connectSummary,
+  subscriptionText,
+  turnOffWarning,
+} from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
 
 /** The managed relay. Pairing a phone turns it on (`PairPhone`); this is its state, recovery and end. */
@@ -89,7 +94,7 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
               </button>
             )}
           </Line>
-          {data.needsPlan && <Subscription />}
+          <Subscription needed={data.needsPlan === true} />
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
@@ -106,15 +111,15 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
         </>
       )}
       {turnOff && (
-        <ConfirmModal
+        <TurnOff
           title={data.state === 'no-storage' ? 'Start over?' : 'Turn Connect off?'}
+          // Without its keys this computer cannot ask the relay.
+          askPlan={data.state === 'on'}
           body={
             data.state === 'no-storage'
               ? 'Every phone paired through Connect is removed from this computer. The old Connect account cannot be opened here, so it is not deleted now. It expires by itself when nobody uses it. Your chats stay on this computer.'
               : 'Every phone paired through Connect is removed and the Connect account is deleted. The recovery code stops working. Your chats stay on this computer.'
           }
-          glyph="phone"
-          glyphTone="bad"
           confirmLabel={
             data.state === 'no-storage'
               ? turningOff
@@ -124,14 +129,53 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
                 ? 'Turning off…'
                 : 'Turn off'
           }
-          danger
           busy={turningOff}
           onConfirm={() => void off()}
           onCancel={() => setTurnOff(false)}
-          testId="connect-off-modal"
         />
       )}
     </SettingsGroup>
+  );
+}
+
+type TurnOffProps = Pick<
+  Parameters<typeof ConfirmModal>[0],
+  'title' | 'confirmLabel' | 'busy' | 'onConfirm' | 'onCancel'
+> & { body: string };
+
+function TurnOff({ askPlan, ...modal }: TurnOffProps & { askPlan: boolean }) {
+  return askPlan ? (
+    <TurnOffPaid {...modal} />
+  ) : (
+    <TurnOffModal {...modal} warning={turnOffWarning(undefined)} />
+  );
+}
+
+/** The store goes on charging for an account that no longer exists, so say it before the account is deleted. */
+function TurnOffPaid(modal: TurnOffProps) {
+  const { data } = useConnectPlan();
+  return <TurnOffModal {...modal} warning={turnOffWarning(data)} />;
+}
+
+export function TurnOffModal({ body, warning, ...modal }: TurnOffProps & { warning: string | null }) {
+  return (
+    <ConfirmModal
+      {...modal}
+      body={
+        <>
+          {body}
+          {warning && (
+            <b className="stack mt-2" role="status">
+              {warning}
+            </b>
+          )}
+        </>
+      }
+      glyph="phone"
+      glyphTone="bad"
+      danger
+      testId="connect-off-modal"
+    />
   );
 }
 
@@ -216,8 +260,8 @@ function Recover({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Mounted only while the relay asks for a subscription. */
-export function Subscription() {
+/** What the relay asks for (`needed`) or what is paid. Nothing while Connect is free. */
+export function Subscription({ needed }: { needed: boolean }) {
   const { api } = useApp();
   const plan = useConnectPlan();
   const [open, busy] = useAction(async (choice: 'monthly' | 'annual') => {
@@ -227,6 +271,9 @@ export function Subscription() {
     });
     window.open(url, '_blank', 'noopener');
   });
+  if (plan.data?.access === 'active' && !needed)
+    return <Line title="Subscription" text={subscriptionText(plan.data)} />;
+  if (!needed && plan.data?.access !== 'inactive' && plan.data?.access !== 'pending') return null;
   return (
     <div className="settings-block stack gap-2">
       <span className="sm">

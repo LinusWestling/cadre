@@ -29,6 +29,8 @@ const renewed = z.object({ expiresAt: z.int().positive() });
 const plan = z.object({
   access: z.enum(['free', 'active', 'inactive', 'pending', 'unavailable']),
   until: z.int().positive().optional(),
+  // A store this version does not know is no reason to lose the rest of the answer.
+  store: z.enum(['app_store', 'play_store', 'rc_billing']).optional().catch(undefined),
 });
 const checkout = z.object({ url: z.string().max(2048).refine(isCheckoutUrl) });
 

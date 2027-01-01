@@ -1,4 +1,4 @@
-import { APP_NAME, type ConnectStatus } from '@aieditor/shared';
+import { APP_NAME, type ConnectPlan, type ConnectStatus } from '@aieditor/shared';
 
 /** A subscription can exist while the desktop still blocks delivery. */
 export function pushStatus(subscribed: boolean, allowed?: boolean) {
@@ -43,6 +43,34 @@ export const connectPairingEnd = {
   tampered: 'Something other than your phone answered. Nothing was paired. Show a new code and try again.',
   failed: `The phone could not be paired. Show a new code and try again, or restart ${APP_NAME}.`,
 };
+
+const CANCEL = {
+  app_store: 'in the App Store on your iPhone',
+  play_store: 'in Google Play on your phone',
+  rc_billing: 'through the link in your receipt email',
+};
+const cancelAt = (store: ConnectPlan['store']) => (store ? CANCEL[store] : 'where you bought it');
+
+/** What a subscriber has to hear before Connect is turned off. `undefined`: the relay has not answered, or cannot. */
+export function turnOffWarning(plan: ConnectPlan | undefined): string | null {
+  switch (plan?.access) {
+    case 'free':
+    case 'inactive':
+      return null;
+    case 'active':
+    case 'pending':
+      return `This does not cancel your subscription. Cancel it ${cancelAt(plan.store)}, or it keeps renewing.`;
+    default:
+      return 'If you have a Connect subscription, this does not cancel it. Cancel it where you bought it.';
+  }
+}
+
+export function subscriptionText(plan: ConnectPlan): string {
+  const until = plan.until
+    ? `Paid until ${new Date(plan.until).toLocaleDateString(undefined, { dateStyle: 'medium' })}. `
+    : '';
+  return `${until}Change or cancel it ${cancelAt(plan.store)}.`;
+}
 
 /** The three prices exist in these currencies. Euro where it is used, US dollars everywhere else. */
 export function checkoutCurrency(locale: string): 'SEK' | 'EUR' | 'USD' {

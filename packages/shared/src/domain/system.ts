@@ -185,6 +185,8 @@ export interface ConnectPlan {
   access: 'free' | 'active' | 'inactive' | 'pending' | 'unavailable';
   /** Milliseconds since the epoch. */
   until?: number;
+  /** Where it was bought, and so where it is cancelled. Absent from a relay that does not say. */
+  store?: 'app_store' | 'play_store' | 'rc_billing';
 }
 
 /** A phone that sent a valid code and waits for the desktop to compare words (ob-pair step 3). */

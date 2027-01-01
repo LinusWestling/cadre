@@ -7,6 +7,7 @@ const pages = new Set([
   '/features/mobile/',
   '/compare/conductor/',
   '/privacy/',
+  '/terms/',
 ]);
 
 export default {

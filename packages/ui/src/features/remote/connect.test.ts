@@ -2,8 +2,13 @@ import { buildConnectQr, type ConnectStatus, newConnectSecret, type PairedDevice
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { checkoutCurrency, connectSummary } from '../../domains/remote/logic.ts';
-import { ConnectAccessRow, ConnectSettings } from './ConnectSettings.tsx';
+import {
+  checkoutCurrency,
+  connectSummary,
+  subscriptionText,
+  turnOffWarning,
+} from '../../domains/remote/logic.ts';
+import { ConnectAccessRow, ConnectSettings, TurnOffModal } from './ConnectSettings.tsx';
 import { QrCode } from './QrCode.tsx';
 
 const app = vi.hoisted(() => ({
@@ -38,6 +43,44 @@ it('offers Monthly and Annual only when the relay asks for a subscription, and n
   expect(html).toMatch(/Annual/);
   expect(html).toMatch(/Monthly/);
   expect(html).not.toContain('connect-pair');
+});
+
+it('warns before Connect is turned off that the subscription goes on, and says where to cancel it', () => {
+  for (const [store, where] of [
+    ['app_store', 'App Store'],
+    ['play_store', 'Google Play'],
+    ['rc_billing', 'receipt'],
+    [undefined, 'where you bought it'],
+  ] as const) {
+    const text = turnOffWarning({ access: 'active', ...(store ? { store } : {}) });
+    expect(text).toContain('does not cancel your subscription');
+    expect(text).toContain(where);
+  }
+  expect(turnOffWarning({ access: 'pending' })).toContain('does not cancel');
+  // No answer is not "no subscription".
+  for (const plan of [undefined, { access: 'unavailable' } as const])
+    expect(turnOffWarning(plan)).toContain('If you have a Connect subscription');
+  expect(turnOffWarning({ access: 'free' })).toBeNull();
+  expect(turnOffWarning({ access: 'inactive' })).toBeNull();
+  const modal = (warning: string | null) =>
+    renderToStaticMarkup(
+      createElement(TurnOffModal, {
+        title: 'Turn Connect off?',
+        body: 'Every phone is removed.',
+        warning,
+        confirmLabel: 'Turn off',
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+  expect(modal('It keeps renewing.')).toContain('It keeps renewing.');
+  expect(modal(null)).not.toContain('role="status"');
+});
+
+it('says until when Connect is paid', () => {
+  const text = subscriptionText({ access: 'active', until: 1_900_000_000_000, store: 'play_store' });
+  expect(text).toMatch(/^Paid until .*2030.*Google Play/);
+  expect(subscriptionText({ access: 'active' })).toBe('Change or cancel it where you bought it.');
 });
 
 it('explains a missing password store and an account that moved away, with a way forward', () => {

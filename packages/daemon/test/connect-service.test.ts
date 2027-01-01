@@ -64,7 +64,15 @@ it('explains a missing subscription, opens only the payment page and resumes aft
   }
   relay.state.reply = (operation) =>
     operation === 'plan' ? { status: 200, body: { access: 'active', until: 1_900_000_000_000 } } : undefined;
-  await c.ok('connect.plan');
+  expect(await c.ok('connect.plan')).toEqual({ access: 'active', until: 1_900_000_000_000 });
+  for (const [store, known] of [
+    ['play_store', { store: 'play_store' }],
+    ['a_new_store', {}],
+  ] as const) {
+    relay.state.reply = (operation) =>
+      operation === 'plan' ? { status: 200, body: { access: 'active', store } } : undefined;
+    expect(await c.ok('connect.plan')).toEqual({ access: 'active', ...known });
+  }
   await c.state({ needsPlan: false, link: 'ready' });
   await phone.dial();
 });
