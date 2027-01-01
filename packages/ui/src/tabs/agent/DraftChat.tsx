@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import type { Origin } from '../../design/motion.ts';
-import { Pane } from '../../design/Pane.tsx';
+import { PaneContent } from '../../design/Pane.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
 import type { useAgentList } from '../../domains/agents/data.ts';
 import { clampEffort } from '../../domains/agents/effort.ts';
@@ -254,7 +254,7 @@ export function DraftChat({
     ) : null;
 
   return (
-    <Pane className="grow ag-main ag-draft rel" data-testid="agent-tab">
+    <PaneContent className="ag-main ag-draft" data-testid="agent-tab">
       {busy && opening && (
         <div className="ag-scroll ag-starting">
           <div className="ph ag-ph">
@@ -415,6 +415,6 @@ export function DraftChat({
           }}
         />
       )}
-    </Pane>
+    </PaneContent>
   );
 }

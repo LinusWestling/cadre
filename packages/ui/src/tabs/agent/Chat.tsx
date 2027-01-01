@@ -15,7 +15,7 @@ import { IconButton } from '../../design/controls.tsx';
 import { useNow } from '../../design/hooks/useNow.ts';
 import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
-import { Pane } from '../../design/Pane.tsx';
+import { PaneContent, PaneSibling } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
@@ -281,8 +281,8 @@ export function Chat({
   // A worktree is named after its branch, which the branch button next to it says.
   const meta = [inFolder ? 'folder' : inWt ? 'separate worktree' : 'main checkout'];
   const chat = (
-    <Pane ref={usage.panel} className="grow rel" data-testid="chat">
-      <div className="col grow ag-main rel">
+    <section ref={usage.panel} className="col grow rel" data-testid="chat">
+      <PaneContent className="ag-main">
         <div className="ph ag-ph">
           {back && (
             <button
@@ -575,13 +575,15 @@ export function Chat({
             label={label}
           />
         )}
-      </div>
-    </Pane>
+      </PaneContent>
+    </section>
   );
   return (
     <>
       {chat}
-      <div ref={usage.overlayHost} className="usage-overlay-host" />
+      <PaneSibling>
+        <div ref={usage.overlayHost} className="usage-overlay-host" />
+      </PaneSibling>
     </>
   );
 }

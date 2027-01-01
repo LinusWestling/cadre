@@ -18,7 +18,7 @@ All other exports below are internal to their tab.
 | Path | Purpose |
 |---|---|
 | `automations/` | The list of automations and their runs, and one page to view and edit an automation. `PromptBox.tsx` holds the prompt and picks the integration, by the name in the text or from the pill; `When.tsx` the schedule; `AutomationAgent.tsx` the agent and the approval mode. `model.ts` owns the draft, the calendar labels and the state of a run: a run is starting, started (its session says the rest) or failed. The first automation ends in `Opening.tsx`: the prompt becomes the orb, the orb crosses the days to the first run, and the integration, the agent and the repository meet. It plays once per person (`unsaved.ts`) and starts after the automation is saved. `horizon.ts` and `horizonTime.ts` draw the line of time behind it. `AutomationOffer.tsx` shows an agent’s draft in its chat. |
-| `AgentTab.tsx` | Session selection/repository switching, drafts, archive/close/resume and native-vs-chat composition. |
+| `AgentTab.tsx` | One mounted `WorkspacePane` across session and repository switches, drafts, loading, Automations and native views. Owns selection, archive, close and resume. |
 | `SwitchingChat.tsx`, `TranscriptStatus.tsx` | Read-only destination messages and composer while a repository opens, and shared transcript loading, empty and error states. |
 | `FinishBar.tsx`, `finishBarState.ts`, `TaskActions.tsx` | Checkout review button and actions in the chat status row, including local checks, file previews, merge and GitHub pull requests. |
 | `Chat.tsx` | Existing-session transcript, approvals, failures, composer with handoff and auto-delegation, live Preview shortcut, and shared task inspector (dialog when narrow). |

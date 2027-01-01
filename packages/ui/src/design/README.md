@@ -46,6 +46,8 @@ Keep action state independent of animation completion.
 | `SettingsGroup` | layout.tsx | A settings section with a heading and one shared surface. Use `.settings-row` for label/control pairs and `.settings-block` for vertical content. | `title`, `action?` (one control beside the title), `children` |
 | `Pane` | Pane.tsx | Every workspace surface (the sheet between the wallpaper and a screen). Never write `className="panel"` in a screen. A pane cannot fade, clip or move: `panes.css` pins it, because the wallpaper shows wherever it is not. Only its width may change. | `as?: section\|aside\|div\|button`, `className?`, element props |
 | `Panes` | Pane.tsx | The row or stack panes stand in, pinned the same way | `className?`, element props |
+| `WorkspacePane` | Pane.tsx | One persistent main surface for views that share a space. Mount it above conditionals and put session keys on the content inside. It keeps the skin colour and backdrop blur during animations. | `children` |
+| `PaneSibling` | Pane.tsx | A rail or overlay owned by a view inside `WorkspacePane`. It renders alongside the surface, outside its clipping and blur. | `children` |
 | `PaneContent` | Pane.tsx | What a pane shows now. Replace it inside a mounted `Pane` rather than swapping panes. With `origin` it unfolds from what the pointer opened | `origin?`, `duration?`, element props |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle`, `keepMounted?` to preserve drafts |
