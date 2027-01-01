@@ -138,7 +138,16 @@ it('shows Connect pricing without JavaScript and does not offer checkout', () =>
   expect(section).toContain('$4.99');
   expect(section).toContain('$39.99');
   expect(section).toContain('14 days free for new subscribers');
-  expect(section).toContain('free during the beta');
+  expect(section).toContain('Free during the beta');
+  expect(section).toMatch(/id="yearly"[^>]*\schecked/);
+  const plans = section.match(/<article[\s\S]*?<\/article>/g) ?? [];
+  expect(plans).toHaveLength(2);
+  // Only the app knows which Connect account a purchase belongs to, so every button leads to the download.
+  for (const plan of plans) {
+    const links = [...plan.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(([, href]) => href);
+    expect(links).toEqual(['#download']);
+  }
+  expect(section).not.toMatch(/buy now|subscribe now|checkout/i);
   expect(page).not.toMatch(/rev\.cat|stripe/i);
 });
 
