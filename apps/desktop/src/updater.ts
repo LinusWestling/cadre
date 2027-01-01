@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { envVar, type UpdateEvent, type UpdateReleaseNotes } from '@aieditor/shared';
+import { envVar, isBeta, type UpdateEvent, type UpdateReleaseNotes } from '@aieditor/shared';
 import { app, autoUpdater as squirrel } from 'electron';
 import { createInstaller, settlesWithin, squirrelStage } from './install.ts';
 
@@ -43,12 +43,16 @@ function releasesUrl(): string | undefined {
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const ACTIVITY_THROTTLE = 15 * 60 * 1000;
 
+/** The notes of every release this update brings. A feed also lists older releases, and GitHub's lists betas too. */
 function notesOf(raw: unknown, version: string): UpdateReleaseNotes[] {
+  const installed = app.getVersion();
   return Array.isArray(raw)
-    ? raw.map((n) => ({
-        version: String((n as { version?: unknown })?.version ?? version),
-        note: String((n as { note?: unknown })?.note ?? ''),
-      }))
+    ? raw
+        .map((n) => ({
+          version: String((n as { version?: unknown })?.version ?? version),
+          note: String((n as { note?: unknown })?.note ?? ''),
+        }))
+        .filter((n) => isBeta(releaseVersion(n.version)) === isBeta(version) && newer(n.version, installed))
     : typeof raw === 'string'
       ? [{ version, note: raw }]
       : [];
@@ -79,9 +83,14 @@ function fileIdentity(file: string): string | undefined {
   }
 }
 
-// All Cadre release tags are stable X.Y.Z versions. Ignore the optional tag prefix and build metadata.
+/** Ignores the optional tag prefix and build metadata. */
 function releaseVersion(version: string): string {
   return version.replace(/^v/, '').split('+')[0] ?? version;
+}
+
+/** Within one channel (X.Y.Z, or X.Y.Z-beta.N): the two are never compared with each other. */
+function newer(a: string, b: string): boolean {
+  return releaseVersion(a).localeCompare(releaseVersion(b), 'en', { numeric: true }) > 0;
 }
 
 interface ReadyUpdate {
@@ -169,6 +178,7 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
     if (!u) return null;
     u.autoDownload = false;
     u.autoInstallOnAppQuit = false; // installing is always an explicit Update action
+    // The official app never sees a beta. The beta reads a feed of its own that lists nothing else (D140).
     u.allowPrerelease = false;
     u.fullChangelog = true;
     u.logger = null;
@@ -220,13 +230,7 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
           return;
         }
         const { updateInfo, cancellationToken } = result;
-        if (
-          ready &&
-          releaseVersion(updateInfo.version).localeCompare(releaseVersion(ready.event.version), 'en', {
-            numeric: true,
-          }) <= 0
-        )
-          return;
+        if (ready && !newer(updateInfo.version, ready.event.version)) return;
 
         round.cancelDownload = () => cancellationToken.cancel();
         round.gettingVersion = updateInfo.version;

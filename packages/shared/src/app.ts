@@ -21,6 +21,15 @@ export const APP_SLUG = APP_NAME.toLowerCase()
 export const ISSUE_REPORT_URL = 'https://github.com/LinusWestling/cadre/issues/new';
 
 export const APP_ID = `${APP_ID_PREFIX}.desktop`;
+/**
+ * The beta (D140) is its own installed app beside the official one: its version is `X.Y.Z-beta.N`, and its name,
+ * id, data folder, icon and update feed follow from that version alone.
+ */
+export const isBeta = (version: string): boolean => /^\d+\.\d+\.\d+-beta\.\d+/.test(version);
+/** The installed app's name, and so the name of its data folder. */
+export const releaseName = (version: string): string => (isBeta(version) ? `${APP_NAME} Beta` : APP_NAME);
+export const releaseId = (version: string): string => (isBeta(version) ? `${APP_ID}.beta` : APP_ID);
+
 /** Prefix for environment variables the desktop shell passes to the daemon. */
 export const APP_ENV_PREFIX = APP_NAME.toUpperCase().replace(/[^A-Z0-9]/g, '_');
 /** Per-repo config folder, e.g. `.cadre/run.json` for dev-server run configs (D16). */

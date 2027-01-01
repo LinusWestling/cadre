@@ -126,8 +126,8 @@
       <div class="intro">
         <div class="field"><canvas aria-hidden="true" id="waves"></canvas></div>
         <section class="hero">
-          <a class="release" href="https://github.com/LinusWestling/cadre/releases/latest"
-            ><i></i><span>Latest release</span><svg aria-hidden="true"><use href="#arrow" /></svg
+          <a class="release" href="#download"
+            ><i></i><span>Now in beta · Official version coming soon</span><svg aria-hidden="true"><use href="#arrow" /></svg
           ></a>
           <h1>Your coding agents.<br /><em>One workspace.</em></h1>
           <p>
@@ -489,7 +489,7 @@
       </section>
       <section id="download" class="wide install">
         <div class="copy">
-          <span class="kicker" id="version">Latest release</span>
+          <span class="kicker"><span class="soon">Beta</span> <span id="version"></span></span>
           <h2>Download <em>Cadre.</em></h2>
           <p>
             Start with Git and one signed-in agent CLI. Cadre uses your existing account. Open a repository
@@ -501,7 +501,7 @@
         </div>
         <div class="downloads">
           <div class="platform">
-            <a data-os="mac" href="https://github.com/LinusWestling/cadre/releases/latest"
+            <a data-os="mac" href="https://github.com/LinusWestling/cadre/releases"
               >macOS <span>Apple silicon · DMG</span><svg aria-hidden="true"><use href="#down" /></svg
             ></a>
             <p>
@@ -509,7 +509,7 @@
             </p>
           </div>
           <div class="platform">
-            <a data-os="win" href="https://github.com/LinusWestling/cadre/releases/latest"
+            <a data-os="win" href="https://github.com/LinusWestling/cadre/releases"
               >Windows <span>x64 · EXE</span><svg aria-hidden="true"><use href="#down" /></svg
             ></a>
             <p>
@@ -518,7 +518,7 @@
             </p>
           </div>
           <div class="platform">
-            <a data-os="linux" href="https://github.com/LinusWestling/cadre/releases/latest"
+            <a data-os="linux" href="https://github.com/LinusWestling/cadre/releases"
               >Linux <span>x64 · AppImage</span><svg aria-hidden="true"><use href="#down" /></svg
             ></a>
             <p>
@@ -566,6 +566,17 @@
         <button type="button" class="next" aria-label="Next screenshot">→</button>
         <a class="tour-download" href="#download" hidden>Download</a>
       </div>
+    </dialog>
+    <dialog class="beta" aria-labelledby="beta-title" aria-describedby="beta-text">
+      <span class="soon">Beta</span>
+      <h3 id="beta-title">You’re getting Cadre Beta</h3>
+      <p id="beta-text">
+        It’s updated often, and things can break. The official version is coming soon and installs beside it.
+      </p>
+      <form method="dialog">
+        <button type="submit" value="">Cancel</button>
+        <button type="submit" value="ok" autofocus>OK, download</button>
+      </form>
     </dialog>
   </body>
 </html>

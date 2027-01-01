@@ -72,9 +72,19 @@ async function test() {
   const click = (selector) => run(`findElement('${selector}').click()`);
   await run(`
     const link = findElement('a[data-os="win"]');
-    link.addEventListener('click', event => event.preventDefault());
+    let downloads = 0;
+    link.addEventListener('click', event => { event.preventDefault(); downloads++; });
     link.click();
   `);
+  // The beta notice comes first. Cancel starts nothing, OK starts the download that was clicked.
+  assert.equal(await run('findElement("dialog.beta").open'), true);
+  await click('dialog.beta button[value=""]');
+  await run('new Promise((done) => setTimeout(done, 50))');
+  assert.deepEqual(await run('[downloads, findElement("dialog.beta").open]'), [0, false]);
+  await click('a[data-os="win"]');
+  await click('dialog.beta button[value="ok"]');
+  await run('new Promise((done) => setTimeout(done, 50))');
+  assert.deepEqual(await run('[downloads, findElement("dialog.beta").open]'), [1, false]);
   const { request, reply } = await beacon.promise;
   assert.equal(request.headers.referer, undefined);
   assert.equal(request.headers['sec-fetch-mode'], 'cors');

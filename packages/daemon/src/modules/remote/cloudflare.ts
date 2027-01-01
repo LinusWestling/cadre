@@ -50,6 +50,8 @@ export function judgeProbe(r: { status: number; location: string | null }): 'ref
 }
 
 export interface CloudflareOptions {
+  /** The installed app's name: the tunnel is named after it. */
+  name?: string;
   dataDir: string;
   home?: string;
   platform?: string;
@@ -84,6 +86,7 @@ export class CloudflareProvider implements RemoteProvider {
     this.#run = run;
     this.#o = {
       dataDir: opts.dataDir,
+      name: opts.name ?? APP_NAME,
       home: opts.home ?? os.homedir(),
       platform: opts.platform ?? process.platform,
       probe: opts.probe ?? realProbe,
@@ -147,7 +150,8 @@ export class CloudflareProvider implements RemoteProvider {
     }
 
     opts.onStep('tunnel');
-    const name = `${APP_NAME}-${os.hostname().split('.')[0]}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    // The beta beside the official app needs a tunnel of its own.
+    const name = `${this.#o.name}-${os.hostname().split('.')[0]}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
     const id = await this.#ensureTunnel(bin, name);
     this.#tunnel = { id, credentials: path.join(this.#cfDir, `${id}.json`) };
 

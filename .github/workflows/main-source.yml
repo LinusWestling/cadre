@@ -1,0 +1,23 @@
+# The official app is released from what the beta has already carried (D140): a pull request into main comes from
+# `beta`, or from `hotfix/...` for an urgent fix. Required by the ruleset on main.
+name: main source
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  from-beta:
+    name: from beta
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HEAD: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          [[ "$SAME_REPO" == true && ( "$HEAD" == beta || "$HEAD" == hotfix/* ) ]] && exit 0
+          echo "::error::Open this pull request against beta. Only beta or hotfix/... goes to main."
+          exit 1
