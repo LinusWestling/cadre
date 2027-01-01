@@ -6,7 +6,7 @@ import { Modal } from '../design/Modal.tsx';
 import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
-import { needsSetup } from '../domains/onboarding/logic.ts';
+import { crashQuestion, needsSetup } from '../domains/onboarding/logic.ts';
 import { PreviewDock, usePreviewDock } from '../domains/preview/workspace.ts';
 import { useCrashReportChoice } from '../domains/settings/CrashReports.tsx';
 import { useSettings } from '../domains/settings/data.ts';
@@ -46,6 +46,7 @@ export function Shell() {
   const [latest, setStatus] = useState<GitStatus | undefined>();
   const status = !pending && latest?.repoId === view?.id ? latest : undefined;
   const firstRun = needsSetup(api.role !== 'device', settings?.onboarded, !!repo);
+  const question = crashQuestion(crashChoice === null, conn === 'open', settings !== undefined);
   const replay = onboarding && !firstRun && !settingsPage;
   const [changingProject, setChangingProject] = useState(false);
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -137,7 +138,8 @@ export function Shell() {
       {firstRun && (
         <Onboarding
           onDone={(agent) => void finish(agent)}
-          hidden={!!settingsPage || (settings === undefined && crashChoice === null)}
+          hidden={!!settingsPage || question === 'wait'}
+          askCrashReports={question !== null}
           finishing={finishing}
           error={finishError}
         />

@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   APP_NAME,
-  type CrashReportState,
   envVar,
   LEGACY_APP_NAMES,
   type MenuEvent,
@@ -12,8 +11,9 @@ import {
   type UpdateEvent,
 } from '@aieditor/shared';
 import { versionFromGit } from '@aieditor/shared/version';
-import { app, dialog, ipcMain, powerMonitor, powerSaveBlocker } from 'electron';
+import { app, dialog, powerMonitor, powerSaveBlocker } from 'electron';
 import { createAppearanceStore } from './appearance.ts';
+import { registerCrashIpc } from './crashIpc.ts';
 import { desktopCrashReports } from './crashReports.ts';
 import { markQuitting, requestDaemonShutdown, startDaemon, stopDaemon } from './daemon.ts';
 import { registerIpc } from './ipc.ts';
@@ -21,7 +21,6 @@ import { createKeepAwake } from './keepAwake.ts';
 import { adoptLegacyData } from './legacyData.ts';
 import { createOpenAtLogin } from './loginItem.ts';
 import { installMenu } from './menu.ts';
-import { isSameOrigin } from './navigation.ts';
 import { confirmQuit, guardWindowClose, isQuitConfirmed, quitNow, requestQuit } from './quit.ts';
 import { createUpdater } from './updater.ts';
 import {
@@ -130,27 +129,11 @@ app.whenReady().then(async () => {
       crashReports.subscribe((generation) => send('desktop:crash-generation', generation));
     }
   }
-  let crashPromptDismissed = false;
-  const trusted = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
-    event.sender === currentWindow()?.webContents &&
-    event.senderFrame?.parent === null &&
-    isSameOrigin(event.senderFrame.url, `http://127.0.0.1:${port}`);
-  ipcMain.on('desktop:crash-state', (event) => {
-    const choice = crashReports?.choice();
-    const state: CrashReportState | null =
-      trusted(event) && crashReports && choice !== undefined
-        ? { choice, generation: crashReports.generation(), dismissed: crashPromptDismissed }
-        : null;
-    event.returnValue = state;
-  });
-  ipcMain.on('desktop:crash-dismiss', (event) => {
-    if (trusted(event) && crashReports?.choice() === null) crashPromptDismissed = true;
-  });
-  ipcMain.handle('desktop:crash-save', async (event, enabled: unknown) => {
-    if (trusted(event) && typeof enabled === 'boolean') await crashReports?.saveChoice(enabled);
-  });
-  ipcMain.on('desktop:crash-error', (event, generation: unknown, error: unknown) => {
-    if (trusted(event)) crashReports?.capture('renderer', generation, error, rendererFiles);
+  registerCrashIpc({
+    reports: crashReports,
+    window: () => currentWindow()?.webContents,
+    origin: () => `http://127.0.0.1:${port}`,
+    files: () => rendererFiles,
   });
   const appearance = await createAppearanceStore(app.getPath('userData'));
   registerIpc({ appVersion, appearance, quit: quitNow, menuSubscribe, setOverlayColors, updater });

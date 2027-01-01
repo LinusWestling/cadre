@@ -18,6 +18,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 |---|---|
 | `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, `requestDaemonShutdown`, `stopDaemon`. |
 | `src/preview.ts`, `src/previewPage.ts`, `src/previewFeedback.ts` | `dev_preview` on the visible dev-server iframe. The main process checks the frame against daemon-approved proxy origins and captures its viewport. The child page receives only individual selector steps. Navigation status and temporary target markers live in the parent. Markers are removed before the action is checked again or the viewport is captured. |
+| `src/crashIpc.ts` | Crash report messages from the window, accepted only from the app's own page; `registerCrashIpc`. |
 | `src/supervisor.ts` | Ready handshake, restart after a crash (same port, at most 3 in 10 minutes) and the exit line in `daemon.log`; `DaemonSupervisor`. |
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/windowRecovery.ts` | Whether to load the UI again after its process ended (at most 3 times in a minute); `createWindowRecovery`. |
