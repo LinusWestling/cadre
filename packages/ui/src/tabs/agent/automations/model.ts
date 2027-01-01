@@ -202,17 +202,25 @@ export function untilTime(at: number, now: number) {
 }
 
 export interface RunStatus {
+  sessionId?: string;
   label: string;
   shape: OrbShape;
   tone?: Extract<DotTone, 'run' | 'warn' | 'err'>;
 }
 
-/** What a run is doing now: its session knows. Without one it is over, or it never started. */
+// Session and run snapshots can arrive separately. Only link to a chat we can open.
 export function runStatus(run: AutomationRun, sessions: readonly SessionSummary[]): RunStatus {
   if (run.status === 'failed') return { label: 'Did not start', shape: 'failed', tone: 'err' };
-  const state = sessions.find((s) => s.id === run.sessionId)?.state;
-  if (run.status === 'starting' || state === 'starting' || state === 'running')
-    return { label: 'Working', shape: 'think', tone: 'run' };
+  if (run.status === 'starting') return { label: 'Working', shape: 'think', tone: 'run' };
+  if (!run.sessionId) return { label: 'Finished', shape: 'done' };
+  const chat = sessions.find((s) => s.id === run.sessionId);
+  if (!chat) return { label: 'Session unavailable', shape: 'rest' };
+  return { sessionId: chat.id, ...sessionStatus(chat) };
+}
+
+function sessionStatus({ state, archived }: SessionSummary): RunStatus {
+  if (archived) return { label: 'Archived', shape: 'rest' };
+  if (state === 'starting' || state === 'running') return { label: 'Working', shape: 'think', tone: 'run' };
   if (state === 'waiting') return { label: 'Needs your approval', shape: 'wait', tone: 'warn' };
   if (state === 'login-needed') return { label: 'Needs you to sign in', shape: 'wait', tone: 'warn' };
   if (state === 'paused') return { label: 'Waiting for your plan’s limit', shape: 'wait', tone: 'warn' };

@@ -192,8 +192,17 @@ describe('what a run is doing', () => {
     expect(runStatus(run, [session(state)])).toMatchObject({ label, shape });
   });
 
-  it('is over when the run has no session, and never started when it failed', () => {
-    expect(runStatus(run, [])).toEqual({ label: 'Finished', shape: 'done' });
+  it('links only the matching session, including after archive and restore', () => {
+    const chat = session('done');
+    expect(runStatus(run, [{ ...chat, archived: true }])).toMatchObject({
+      label: 'Archived',
+      sessionId: 'chat',
+    });
+    expect(runStatus(run, [chat])).toMatchObject({ label: 'Finished', sessionId: 'chat' });
+  });
+
+  it('distinguishes a missing session from a run that never started', () => {
+    expect(runStatus(run, [])).toEqual({ label: 'Session unavailable', shape: 'rest' });
     expect(runStatus({ ...run, sessionId: undefined }, [])).toEqual({ label: 'Finished', shape: 'done' });
     expect(runStatus({ ...run, status: 'failed' }, [session('running')])).toEqual({
       label: 'Did not start',

@@ -291,6 +291,7 @@ export function Automations({
         now={now}
         arrival={view.arrival}
         on={on}
+        onOpenSession={onOpenSession}
         onFlip={flip}
         onOpen={(id) => setView({ kind: 'page', id })}
         onNew={() => setView({ kind: 'new' })}
