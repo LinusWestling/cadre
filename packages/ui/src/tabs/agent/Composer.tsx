@@ -246,7 +246,7 @@ export const Composer = forwardRef<
       ta.current?.focus();
     },
   }));
-  // The chip layer lies exactly under the textarea's text: same box, same scroll.
+  // Both layers follow the textarea's box and scroll position.
   const syncMirror = () => {
     const el = ta.current;
     if (!el) return;
@@ -274,14 +274,15 @@ export const Composer = forwardRef<
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-align after the text or its chips change
   useLayoutEffect(syncMirror, [text, tokens, slashOpen]);
   const hasTokens = tokens.length > 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: watch the box only while chips are drawn
+  const hasMirror = hasTokens || slashOpen;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: observe while either layer is mounted
   useEffect(() => {
     const el = ta.current;
-    if (!hasTokens || !el || typeof ResizeObserver === 'undefined') return;
+    if (!hasMirror || !el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(syncMirror);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hasTokens]);
+  }, [hasMirror]);
   // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
   // false when it did not go out (RPC error, timeout, lost socket): the text and images come back below anything
   // typed meanwhile, and the chat keeps the failed send with Retry.

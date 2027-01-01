@@ -181,6 +181,9 @@ button.opt.ag-off {
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
+.ag-slash-layer {
+  visibility: hidden;
+}
 .yolo-tag.ag-yolo-inline {
   vertical-align: -3px;
 }

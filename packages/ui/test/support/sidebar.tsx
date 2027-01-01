@@ -1,10 +1,19 @@
+import '../../src/design/tokens.css';
+import '../../src/design/components.css';
+import '../../src/design/app.css';
+import '../../src/tabs/agent/agent.css';
+
 import type { SessionSummary } from '@aieditor/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { ApiClient } from '../../src/api/client.ts';
+import { ApiContext } from '../../src/api/context.ts';
 import { PortalPopover } from '../../src/design/Popover.tsx';
+import { Composer } from '../../src/tabs/agent/Composer.tsx';
 import { writeRepoFolds } from '../../src/tabs/agent/scope.ts';
 import { SidebarHead } from '../../src/tabs/agent/sidebar/SidebarHead.tsx';
 import { useSidebarState } from '../../src/tabs/agent/sidebar/useSidebarState.ts';
+import { FakeApi } from './fakeApi.ts';
 
 const sessions = new Map(['last', 'next'].map((id) => [id, { id, repoId: 'repo' } as SessionSummary]));
 const events: unknown[] = [];
@@ -49,6 +58,88 @@ function menuAt(y: number) {
   act(() => menu.unmount());
   return { top, bottom };
 }
+// Chrome's DOM dump can finish before its next frame. Deliver the resize notifications
+// synchronously while letting Chrome lay out the real textarea, mirror and popover.
+function captureResizes() {
+  const nativeObserver = globalThis.ResizeObserver;
+  const observers = new Set<TestObserver>();
+  class TestObserver implements ResizeObserver {
+    constructor(readonly callback: ResizeObserverCallback) {}
+    observe() {
+      observers.add(this);
+    }
+    disconnect() {
+      observers.delete(this);
+    }
+    unobserve() {
+      this.disconnect();
+    }
+  }
+  globalThis.ResizeObserver = TestObserver;
+  return {
+    observers,
+    notifyResize: () => {
+      for (const observer of observers) observer.callback([], observer);
+    },
+    restore: () => {
+      globalThis.ResizeObserver = nativeObserver;
+    },
+  };
+}
+
+async function checkComposer() {
+  const { observers, notifyResize, restore } = captureResizes();
+  const api = new FakeApi().answer('skills.list', () => []);
+  api.state = 'open';
+  const area = document.createElement('div');
+  area.style.cssText = 'position:absolute;top:0;left:0;width:560px';
+  document.body.append(area);
+  const composer = createRoot(area);
+  await act(async () => {
+    composer.render(
+      <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
+        <Composer
+          placeholder="Message"
+          mode="accept-edits"
+          info={undefined}
+          provider="codex"
+          working={false}
+          picker={null}
+          onMode={() => {}}
+          onSend={() => false}
+        />
+      </ApiContext.Provider>,
+    );
+  });
+  const field = area.querySelector('textarea')!;
+  act(() => {
+    field.focus();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    setValue.call(field, `${'words before the slash '.repeat(3)}/`);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const layer = area.querySelector<HTMLElement>('.ag-slash-layer')!;
+  const mark = layer.querySelector('span')!;
+  const menu = document.querySelector<HTMLElement>('[data-testid="slash-menu"]')!;
+  const slashVisibility = getComputedStyle(layer).visibility;
+  const host = document.body.getBoundingClientRect();
+  const before = mark.getBoundingClientRect();
+  act(() => notifyResize());
+  area.style.width = '240px';
+  act(() => notifyResize());
+  const after = mark.getBoundingClientRect();
+  const slashFollowsResize =
+    layer.clientWidth === field.clientWidth &&
+    after.top > before.top &&
+    Math.abs(Number.parseFloat(menu.style.top) - (after.bottom - host.top + 6)) < 1;
+  act(() => field.blur());
+  const slashResizeStopped = !layer.isConnected && observers.size === 0;
+  act(() => composer.unmount());
+  area.remove();
+  restore();
+  return { slashVisibility, slashFollowsResize, slashResizeStopped };
+}
+
 async function run() {
   writeRepoFolds({ repo: true });
   const folds = [show(null), show('last'), show('next')];
@@ -66,6 +157,7 @@ async function run() {
     events,
     defaults,
     below: [rect.left, rect.bottom + 4],
+    ...(await checkComposer()),
   };
 }
 run()
