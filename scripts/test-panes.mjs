@@ -21,6 +21,8 @@ const PAINT = `html[data-skin][data-theme]{--page:#f0f!important;--bg:#f0f!impor
 // Alternating complementary stripes blur to grey. The unfiltered magenta still clears the pixel threshold.
 const GLASS = `html[data-skin][data-theme] .win.app{--bg:repeating-linear-gradient(90deg,#f0f 0 8px,#0f0 8px 16px)!important;
   --skin-filter:blur(13px) saturate(140%)!important}`;
+/** Between two greens of the mark that tells a new frame from an old one. */
+const SHADE = 50;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Surfaces a screen drew itself, and boxes around a pane that are not pinned: either could fade or move. */
@@ -64,6 +66,9 @@ async function openWindow(url, results) {
   /** How magenta each sampled pixel is, for the frames painted since the last reset. */
   let frames = [];
   let latest;
+  /** The shade of the corner mark: the last one asked for, and the one in the latest frame. */
+  let shade = 0;
+  let mark = 0;
   wc.on('paint', (_event, _dirty, image) => {
     const { width, height } = image.getSize();
     const px = image.toBitmap();
@@ -76,6 +81,8 @@ async function openWindow(url, results) {
         latest[n++] = Math.max(0, Math.min(px[i], px[i + 2]) - px[i + 1]);
       }
     frames.push(latest);
+    const corner = Math.round((8 * width) / WIDTH) * (width + 1) * 4;
+    mark = Math.round(px[corner + 1] / SHADE);
   });
 
   const js = (code) => wc.executeJavaScript(code, true);
@@ -99,9 +106,23 @@ async function openWindow(url, results) {
     wc.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...at });
     wc.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at });
   };
+  /**
+   * Until a frame shows the page as it is now: one with the corner mark in a new shade of green, which never counts as
+   * magenta. A computer without a GPU can need longer than any fixed wait.
+   */
+  const settled = async () => {
+    shade = (shade % 5) + 1;
+    await js(`(()=>{let mark=document.getElementById('painted');
+      if(!mark){mark=document.createElement('i');mark.id='painted';document.documentElement.append(mark);
+        mark.style.cssText='position:fixed;left:0;top:0;width:16px;height:16px;z-index:2147483647;pointer-events:none'}
+      mark.style.background='rgb(0,${shade * SHADE},0)'})();0`);
+    for (let i = 0; i < 200 && mark !== shade; i++) await sleep(50);
+    assert.equal(mark, shade, 'the window stopped painting');
+  };
   /** The worst share of the window that showed wallpaper in place of a pane while `act` played out. */
   const exposed = async (act, done) => {
     await sleep(200);
+    await settled();
     const before = latest;
     assert(before, 'the window has painted nothing yet');
     frames = [];
@@ -109,6 +130,7 @@ async function openWindow(url, results) {
     await act();
     if (done) await until(done);
     await sleep(600);
+    await settled();
     const after = latest;
     painted += frames.length;
     watched += Date.now() - since;
@@ -121,6 +143,14 @@ async function openWindow(url, results) {
       }),
     );
   };
+  /** What the check sees when wallpaper really shows, from `on` until `off`. */
+  const flash = (on, off) =>
+    exposed(async () => {
+      await js(`${on};0`);
+      await sleep(200);
+      await settled();
+      await js(`${off};0`);
+    });
   const watch = async (name, act, done) => {
     const worst = await exposed(typeof act === 'string' ? () => click(act) : act, done);
     results.push({ name, worst });
@@ -146,7 +176,8 @@ async function openWindow(url, results) {
     js,
     until,
     click,
-    exposed,
+    settled,
+    flash,
     watch,
     glass: async () => {
       const key = await wc.insertCSS(GLASS);
@@ -158,7 +189,7 @@ async function openWindow(url, results) {
 
 /* ---------------- the flows, one window each ---------------- */
 
-async function documents({ freeze, js, until, click, watch, type, glass, exposed }) {
+async function documents({ freeze, js, until, click, watch, type, glass, flash }) {
   // Pixel sampling can miss a glass layer being destroyed and recreated between paints.
   const draft = id('agent-tab');
   const link = text('[data-testid=chat] :is(a,button)', 'Open the note');
@@ -173,9 +204,9 @@ async function documents({ freeze, js, until, click, watch, type, glass, exposed
     );
   };
   // Check that even a momentary loss of just the blur is visible to the test.
-  const sharp = await exposed(() =>
-    js(`window.agentSurface.style.setProperty('--skin-filter','none');
-    setTimeout(()=>window.agentSurface.style.removeProperty('--skin-filter'),300);0`),
+  const sharp = await flash(
+    `window.agentSurface.style.setProperty('--skin-filter','none')`,
+    `window.agentSurface.style.removeProperty('--skin-filter')`,
   );
   assert(sharp > LIMIT, `the check misses unfiltered wallpaper: it saw ${sharp}`);
 
@@ -224,7 +255,8 @@ async function documents({ freeze, js, until, click, watch, type, glass, exposed
     async () => {
       await click(otherChat);
       await until(`!${shown(link)}`);
-      await click(otherChat);
+      // By name: the row just clicked can still count as the other one.
+      await click(text('[data-testid=session-row]', 'Write a tide note'));
     },
     link,
   );
@@ -272,7 +304,7 @@ async function documents({ freeze, js, until, click, watch, type, glass, exposed
   await watch('Preview: show the sidebar', label('Show sidebar'));
 }
 
-async function workspaces({ click, watch }) {
+async function workspaces({ until, settled, click, watch }) {
   for (const visit of ['first visit', 'again'])
     for (const [from, to, n] of [
       ['Agent', 'Code review', 1],
@@ -281,11 +313,14 @@ async function workspaces({ click, watch }) {
     ])
       await watch(`${from} → ${to}, ${visit}`, tab(n));
   await click(css('.me-btn'));
+  // The menu moves while it opens. A click aimed at where the item was misses it.
+  await until(shown(id('open-settings')));
+  await settled();
   await watch('Open Settings', id('open-settings'), shown(id('settings-page')));
   await watch('Close Settings', label('Close settings'));
 }
 
-async function review({ js, click, exposed, watch }) {
+async function review({ js, click, flash, watch }) {
   await click(tab(1));
   await watch('Code review: Commits', id('tab-commits'), shown(id('log-view')));
   await watch('Code review: Files', id('tab-files'));
@@ -303,9 +338,9 @@ async function review({ js, click, exposed, watch }) {
   ])
     await watch(`A screen that ${what} its panes`, animate('.pane,.panes', [from, {}]));
   // Without this a check that sees nothing would pass.
-  const hide = `document.querySelectorAll('.pane').forEach(e=>{
-    e.style.visibility='hidden';setTimeout(()=>{e.style.visibility=''},200)});0`;
-  const seen = await exposed(() => js(hide));
+  const visibility = (value) =>
+    `document.querySelectorAll('.pane').forEach(e=>{e.style.visibility=${literal(value)}})`;
+  const seen = await flash(visibility('hidden'), visibility(''));
   assert(seen > 0.5, `the check misses a bare wallpaper: it saw ${seen}`);
 }
 
