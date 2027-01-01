@@ -5,9 +5,9 @@ import { Dot, type DotTone } from '../../../design/Dot.tsx';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Pane } from '../../../design/Pane.tsx';
 import type { SessionVisits } from '../../../domains/sessions/attention.ts';
-import { sidebarAnchor } from '../../../domains/sessions/lanes.ts';
 import type { Tree } from '../../../domains/sessions/list.ts';
 import { stateDot } from '../../../domains/sessions/logic.ts';
+import { sidebarAnchor } from '../../../domains/sessions/subagents.ts';
 import { TaskGroupButton, useTaskNavigation } from './TaskNavigation.tsx';
 import { useAttentionOrder } from './useAttentionOrder.ts';
 
@@ -40,7 +40,7 @@ export function SessionRail({
   automation: { active: boolean; open: () => void };
   onNew: () => void;
 }) {
-  // Like the sidebar: a sub-agent is shown by the session it runs in.
+  // Like the sidebar: an archived sub-agent is shown by the session it ran in.
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const selected = open && sidebarAnchor(open, byId);
   const { groups, activeTasks, ranks, pointer } = useAttentionOrder(sessions, perms, visits);
