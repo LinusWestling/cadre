@@ -99,6 +99,7 @@
         <rect x="2" y="4" width="20" height="16" rx="3" />
         <path d="M2 9h20M6 6.5h.2M9 6.5h.2" />
       </symbol>
+      <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
       <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
     </svg>
     <header class="wide">
@@ -424,37 +425,77 @@
       </section>
       <section id="pricing" class="wide pricing" aria-labelledby="pricing-title">
         <div class="copy">
-          <h2 id="pricing-title">Cadre is <em>free.</em></h2>
-          <p>Connect is the one thing that will cost money. It is free during the beta.</p>
+          <h2 id="pricing-title">Cadre is free.<br /><em>Connect goes with you.</em></h2>
+          <p>Cadre Connect is optional. It lets you answer your agents from your iPhone, wherever you are.</p>
         </div>
         <div class="plans">
-          <div>
-            <h3>Cadre</h3>
-            <p class="price"><b>Free</b></p>
+          <article class="plan" aria-labelledby="plan-cadre">
+            <h3 id="plan-cadre">Cadre</h3>
+            <p class="for">The whole desktop app</p>
+            <p class="cost"><b>Free</b> <span>No Cadre account needed</span></p>
+            <a class="get" href="#download"
+              ><svg aria-hidden="true"><use href="#down" /></svg>Download Cadre</a
+            >
             <ul>
-              <li>Everything on your computer</li>
-              <li>The phone app over Tailscale or your own Cloudflare Tunnel</li>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>Chats, review, preview and automations</li>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>iPhone app over Tailscale or your own Cloudflare Tunnel</li>
             </ul>
-          </div>
-          <div>
-            <h3>Cadre Connect</h3>
-            <p class="price"><b>$4.99</b> a month, or <b>$39.99</b> a year</p>
-            <p class="trial">Both plans will include 14 days free for new subscribers.</p>
-            <ul>
-              <li>Check on your agents from anywhere</li>
-              <li>Pair with one QR</li>
-              <li>One computer and up to five phones</li>
-              <li>End-to-end encrypted</li>
-            </ul>
-            <ol>
-              <li><a href="#download">Download Cadre</a> and choose Pair phone → Connect.</li>
-              <li>Scan the QR with the phone app.</li>
-            </ol>
-            <p class="fine">
-              Your local price will be shown before you subscribe.
-              <a href="/terms/">Terms</a>
-            </p>
-          </div>
+            <div class="desk">
+              <img
+                src="/workspace.png"
+                srcset="/workspace.webp 1280w, /workspace.png 2560w"
+                sizes="1240px"
+                width="2560"
+                height="1700"
+                alt="The Launch readiness chat in Cadre on a computer"
+                loading="lazy"
+              />
+            </div>
+          </article>
+          <article class="plan connect" aria-labelledby="plan-connect">
+            <div class="offer">
+              <h3 id="plan-connect">Cadre Connect</h3>
+              <p class="for">Adds your iPhone, on any network</p>
+              <fieldset>
+                <legend>Billing period</legend>
+                <input type="radio" name="billing" id="yearly" aria-describedby="cost-yearly" checked />
+                <input type="radio" name="billing" id="monthly" aria-describedby="cost-monthly" />
+                <div class="switch">
+                  <label for="yearly">Yearly <span>Save 33%</span></label><label for="monthly">Monthly</label>
+                </div>
+                <div class="costs">
+                  <p class="cost" id="cost-yearly"><b>$39.99</b> a year <span>$3.33 a month, billed yearly</span></p>
+                  <p class="cost" id="cost-monthly"><b>$4.99</b> a month <span>Billed monthly</span></p>
+                </div>
+              </fieldset>
+              <a class="get primary" href="#download"
+                ><svg aria-hidden="true"><use href="#down" /></svg>Download and pair your iPhone</a
+              >
+              <p class="beta"><strong>Free during the beta.</strong> After that, 14 days free for new subscribers.</p>
+              <ul>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>No VPN or tunnel to set up</li>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>Pair with one QR</li>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>One computer, up to five phones</li>
+              <li><svg aria-hidden="true"><use href="#tick" /></svg>End-to-end encrypted</li>
+              </ul>
+            </div>
+            <div class="handset">
+              <img
+                src="/iphone.webp"
+                width="804"
+                height="1748"
+                alt="The same chat in the Cadre iPhone app. The agent asks to run npm test, with the buttons Deny and Allow once."
+                loading="lazy"
+              />
+            </div>
+          </article>
+        </div>
+        <div class="notes">
+          <p>
+            <strong>Why pay when Tailscale is free?</strong> You get the same iPhone app either way. With Tailscale or
+            Cloudflare you set up the network yourself. With Connect you scan a QR.
+          </p>
+          <p>Your local price is shown before you subscribe. <a href="/terms/">Terms</a></p>
         </div>
       </section>
       <section id="download" class="wide install">

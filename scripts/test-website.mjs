@@ -51,6 +51,8 @@ async function test() {
     }
     if (pathname === '/docs/') return res.writeHead(200, headers).end(read('docs/index.html'));
     if (pathname === '/') return res.writeHead(200, headers).end(read('index.html'));
+    if (pathname === '/home.css')
+      return res.writeHead(200, { 'Content-Type': 'text/css' }).end(read('home.css'));
     if (['/home.js', '/waves.js', '/downloads.js'].includes(pathname)) {
       const setup = pathname === '/waves.js' ? media : '';
       return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(setup + read(pathname.slice(1)));
@@ -91,6 +93,20 @@ async function test() {
   );
   reply.writeHead(response.status).end();
   assert.equal(response.status, 204);
+
+  const offer = () =>
+    run(`(() => {
+      for (const animation of document.getAnimations()) if (animation.transitionProperty) animation.finish();
+      const costs = [...document.querySelectorAll('.costs .cost')];
+      const shown = costs.filter((cost) => getComputedStyle(cost).visibility === 'visible');
+      return [shown.map((cost) => cost.querySelector('b').textContent).join(), findElement('#pricing').offsetHeight];
+    })()`);
+  const [yearly, height] = await offer();
+  assert.equal(yearly, '$39.99');
+  await click('label[for="monthly"]');
+  assert.deepEqual(await offer(), ['$4.99', height]);
+  await click('label[for="yearly"]');
+  assert.deepEqual(await offer(), ['$39.99', height]);
 
   await click('.watch');
   assert.equal(await run('findElement("dialog").open'), true);

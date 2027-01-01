@@ -231,4 +231,4 @@ const observer = new IntersectionObserver(
   },
   { threshold: 0.08 },
 );
-for (const section of all('.chapter,.automation,.install')) observer.observe(section);
+for (const section of all('.chapter,.automation,.connect,.install')) observer.observe(section);

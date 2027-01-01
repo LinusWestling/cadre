@@ -21,11 +21,13 @@ requests to HTTPS. Images, fonts and other static assets bypass the Worker.
 
 Prices are shown in US dollars in the homepage HTML. Connect is free during beta and subscriptions are not
 available outside testing. Purchases start in the app, never here. Both plans include a 14-day trial for new
-subscribers. The phone apps link to `/terms/` and `/privacy/`; keep those paths.
+subscribers. The Monthly / Yearly switch is plain CSS, so it works without JavaScript. Both buttons lead to
+`#download`. The phone apps link to `/terms/` and `/privacy/`; keep those paths.
 
 ## Assets and downloads
 
 The homepage and tour show Cadre with sample project data from mock-agent QA. No app process or account is required.
+`iphone.webp` is the phone app from `cadrePhone` with the same mock-agent data, in a drawn status bar.
 Keep screenshots and the Agent map video in `public/` and icon attribution in `public/credits.txt`.
 Installer links resolve from the public GitHub release at page load. When a matching asset
 is absent, the link opens the release page. Keep file names aligned with the release workflow.
