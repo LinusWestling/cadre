@@ -1,8 +1,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME } from '@aieditor/shared';
-import { BrowserWindow, Menu, shell } from 'electron';
-import { hasControlsOverlay, parseOverlayColors, WINDOW_BACKGROUND, windowChrome } from './chrome.ts';
+import { BrowserWindow, Menu, nativeTheme, shell } from 'electron';
+import {
+  hasControlsOverlay,
+  LIGHT_WINDOW_BACKGROUND,
+  parseOverlayColors,
+  WINDOW_BACKGROUND,
+  windowChrome,
+} from './chrome.ts';
 import { isSameOrigin } from './navigation.ts';
 import { observePreview } from './previewFeedback.ts';
 import { createWindowRecovery } from './windowRecovery.ts';
@@ -73,6 +79,7 @@ export function setOverlayColors(payload: unknown): void {
 }
 
 export async function createWindow(opts: WindowOptions): Promise<void> {
+  const dark = nativeTheme.shouldUseDarkColors;
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -80,8 +87,8 @@ export async function createWindow(opts: WindowOptions): Promise<void> {
     minHeight: 600,
     title: APP_NAME,
     show: false,
-    backgroundColor: WINDOW_BACKGROUND,
-    ...windowChrome(process.platform),
+    backgroundColor: dark ? WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND,
+    ...windowChrome(process.platform, dark),
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
       contextIsolation: true,

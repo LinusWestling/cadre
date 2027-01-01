@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
-import { CrashReportSettings } from '../../domains/settings/CrashReports.tsx';
+import { PrivacySettings } from '../../domains/settings/PrivacySettings.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -51,7 +51,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     knowledge: <KnowledgeSettings />,
     integrations: <IntegrationsSettings />,
     remote,
-    privacy: <CrashReportSettings />,
+    privacy: <PrivacySettings />,
   }[settings];
   const version = (
     <div className="t3 xs sets-ver">

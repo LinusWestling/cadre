@@ -1,4 +1,5 @@
 import type { CrashError } from './crashReport.ts';
+import type { ThemePref } from './system.ts';
 
 /**
  * The contract between the Electron preload (`window.desktopBridge`) and the UI. Types only, free of Electron:
@@ -63,6 +64,8 @@ export interface DesktopBridge {
   saveCrashReportChoice?(enabled: boolean): Promise<void>;
   crashReportingEnabled?(): boolean;
   reportCrash?(error: CrashError): void;
+  /** Startup preference when no appearance has been saved on this computer. */
+  defaultTheme?: ThemePref;
   /** Latest successfully saved appearance, or null if unavailable. The UI validates its schema. */
   readAppearance(): string | null;
   /** Accepts a JSON object of at most 4 KiB (UTF-8). Rejects invalid input and failed writes. */

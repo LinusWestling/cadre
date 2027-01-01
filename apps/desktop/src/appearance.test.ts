@@ -80,7 +80,7 @@ it('serializes overlapping saves and publishes each value only after it is writt
   await last;
   expect(store.readAppearance()).toBe(teal);
   expect(await readFile(file, 'utf8')).toBe(teal);
-  expect(await readdir(dir)).toEqual(['appearance.json']);
+  expect((await readdir(dir)).sort()).toEqual(['appearance-default-theme', 'appearance.json']);
 });
 
 it('rejects invalid payloads and bounds both saves and startup reads in UTF-8 bytes', async () => {
@@ -112,11 +112,51 @@ it('rejects a failed replacement, keeps the last successful value and allows a r
   await expect(renderer.saveAppearance(teal)).rejects.toThrow();
   expect(renderer.readAppearance()).toBe(purple);
   expect(await readFile(backup, 'utf8')).toBe(purple);
-  expect((await readdir(dir)).sort()).toEqual(['appearance.json', 'backup.json']);
+  expect((await readdir(dir)).sort()).toEqual(['appearance-default-theme', 'appearance.json', 'backup.json']);
   expect((await createAppearanceStore(dir)).readAppearance()).toBeNull();
 
   await rm(file, { recursive: true });
   await renderer.saveAppearance(teal);
   expect(renderer.readAppearance()).toBe(teal);
   expect(await readFile(file, 'utf8')).toBe(teal);
+});
+
+it('sets dark before the first window and preserves that default after the daemon has logged a launch', async () => {
+  const native = vi.fn();
+  const first = await createAppearanceStore(dir, native);
+  expect(first.defaultTheme).toBe('dark');
+  expect(native).toHaveBeenLastCalledWith('dark');
+
+  await mkdir(path.join(dir, 'logs'));
+  await writeFile(path.join(dir, 'logs', 'daemon.log'), 'started');
+  const restarted = await createAppearanceStore(dir, native);
+  expect(restarted.defaultTheme).toBe('dark');
+  expect(native).toHaveBeenLastCalledWith('dark');
+
+  await restarted.saveAppearance('{"theme":"system"}');
+  expect(native).toHaveBeenLastCalledWith('system');
+  expect((await createAppearanceStore(dir, native)).readAppearance()).toBe('{"theme":"system"}');
+  expect(native).toHaveBeenLastCalledWith('system');
+});
+
+it.each(['settings.json', 'repos.json', 'logs/daemon.log', 'logs/daemon.log.1'])(
+  'keeps the system theme for an older profile with %s and no saved appearance',
+  async (evidence) => {
+    const file = path.join(dir, evidence);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '{}');
+    const native = vi.fn();
+    const store = await createAppearanceStore(dir, native);
+    expect(store.defaultTheme).toBe('system');
+    expect(native).toHaveBeenLastCalledWith('system');
+    expect(store.readAppearance()).toBeNull();
+    await store.saveAppearance('{"theme":"light"}');
+    expect(native).toHaveBeenLastCalledWith('light');
+  },
+);
+
+it('preserves System when existing profile data cannot be inspected', async () => {
+  // A file in place of the log directory makes stat fail with ENOTDIR, not ENOENT.
+  await writeFile(path.join(dir, 'logs'), '');
+  expect((await createAppearanceStore(dir)).defaultTheme).toBe('system');
 });

@@ -36,10 +36,10 @@ Keep action state independent of animation completion.
 | `Popover` | Popover.tsx | `.pop` dropped under its trigger inside a `.rel` wrapper; pair with `usePopover` | `width`, `align?`, `maxHeight?`, `testId?` |
 | `PortalPopover` | Popover.tsx | Popover under an anchor or at a point (next to a context menu), rendered in the app window so clipping panels can't cut it; at a point it is measured and kept inside the window; placed again when the window is resized | `anchor` or `at: {x, y}`, `from?` (the part of the anchor to open at), `width`, `onClose`, `onEscape?` (separate dismissal with keyboard focus return), `fit?` (height it needs: opens above when it does not fit below, scrolls inside the window), `align?`, `className?`, `testId?` |
 | `Menu` | Popover.tsx | Action menu at a point (context menu) or under an anchor; arrow keys, Home/End, first letter, Escape, blur close | `items: {label, run, hint?, icon?, danger?, disabled?, testid?, divider?, heading?, mark?, checked?}[]` (`hint`: secondary text such as a path; `heading`: a caption above this item and the ones after it; `mark`: drawn instead of `icon`; `checked`: one of a set, the current one), `at?` or `anchor?`, `onClose`, `width?`, `label?` |
-| `Toggle` | controls.tsx | On/off switch (`role=switch`) | `on`, `onChange`, `label`, `size?: 's'`, `disabled?` |
+| `Toggle` | controls.tsx | On/off switch (`role=switch`) | `on`, `onChange`, `label`, `showLabel?` to make the visible label part of the clickable switch row, `size?: 's'`, `disabled?` |
 | `SwitchFailed` | controls.tsx | Under a switch whose save failed | `failed` |
 | `Checkbox` | controls.tsx | Wireframe checkbox (`.chk`) | `on`, `onChange`, `label`, `disabled?` |
-| `ChoiceRow` | controls.tsx | Selectable option row (`.choice`): radio or checkbox mark, label, description; the row is the button | `on`, `onClick`, `multi?`, `label`, `description?`, `trailing?`, `disabled?`, `testId?` |
+| `ChoiceRow` | controls.tsx | Selectable option row (`.choice`): radio or checkbox mark, label, description; the row is the button | `on`, `onClick`, `multi?`, `label`, `description?`, `trailing?`, `title?`, `disabled?`, `testId?` |
 | `Segmented` | controls.tsx | One-of-n switch (`.seg`). Use `size="navigation"` for equal-width view tabs. Settings gives all switches equal columns automatically. | `value`, `options: {value, label, icon?, title?, testid?}[]`, `onChange`, `ariaLabel`, `size?`, `disabled?` |
 | `HueSlider` | HueSlider.tsx | Rainbow accent-hue slider with drag, arrow-key and reset controls | `value`, `defaultValue`, `onChange`, `label?` |
 | `IconButton` | controls.tsx | Icon-only button; `label` is required (aria-label + tooltip) | `icon`, `label`, `ghost?`, `size?: 's'`, `ref?`, button props |
@@ -52,7 +52,7 @@ Keep action state independent of animation completion.
 | `PaneContent` | Pane.tsx | What a pane shows now. Replace it inside a mounted `Pane` rather than swapping panes. With `origin` it unfolds from what the pointer opened | `origin?`, `duration?`, element props |
 | `PanelHeader` | layout.tsx | Panel title row (`.ph`) with optional back button | `title`, `onBack?`, `backLabel?`, `actions?` |
 | `Disclosure` | layout.tsx | Collapsible group with a count | `label`, `meta?`, `warn?`, `open`, `onToggle`, `keepMounted?` to preserve drafts |
-| `SetupPanel` | SetupPanel.tsx | Centered setup card with optional Project and Agent progress | `title`, `description`, `step?`, `footer?`, children |
+| `SetupPanel` | SetupPanel.tsx | Centered setup card for consent and connection recovery | `title`, `description`, `footer?`, children |
 | `StatusNote` | StatusNote.tsx | Inline progress or an outcome with a live announcement | `title`, `tone?: info\|busy\|ok\|warn\|error`, children |
 | `Empty` | layout.tsx | Empty / loading / error state filling its parent | `children`, `tone?: t2\|t3`, `icon?`, `iconTone?: warn\|bad`, `title?`, `action?` |
 | `Glyph` | layout.tsx | Icon on a tinted tile (52px, or 36px with `size="l"`) | `icon`, `tone?: warn\|bad`, `size?` |

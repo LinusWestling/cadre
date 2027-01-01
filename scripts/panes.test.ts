@@ -32,7 +32,7 @@ it('leaves drawing a pane to the kit, so a screen cannot have one that moves', (
   const own = sources.filter((file) =>
     /(?<!(?:icon|name)=)(["'`])(?:[a-z][\w-]* )*panel(?=["'`$ ])/.test(read(file)),
   );
-  expect(own, 'use Pane from design/Pane.tsx').toEqual(['design/Pane.tsx', 'design/SetupPanel.tsx']);
+  expect(own, 'use Pane from design/Pane.tsx').toEqual(['design/Pane.tsx']);
   // The setup card moves, so only onboarding may use it.
   expect(screens.filter((file) => read(file).includes('SetupPanel'))).toEqual([]);
 });
@@ -60,4 +60,13 @@ it('keeps the workspace tab label class to the top bar, so no screen can stretch
     .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => file.endsWith('.css') && new RegExp(`\\.${label}(?![\\w-])`).test(read(file)));
   expect(styled).toEqual(['design/app.css']);
+});
+
+it('renders the entrance beside the laid-out workspace as a pointer-transparent overlay', () => {
+  const shell = read('shell/Shell.tsx');
+  expect(shell).toMatch(/<Panes className="body"[\s\S]*?<\/Panes>[\s\S]*?{entrance && <WorkspaceEntrance/);
+  const css = read('features/onboarding/onboarding.css');
+  expect(css).toMatch(
+    /\.setup-departure,\.workspace-entrance\{[^}]*position:absolute[^}]*pointer-events:none/,
+  );
 });

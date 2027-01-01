@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hasControlsOverlay,
   INITIAL_OVERLAY,
+  LIGHT_WINDOW_BACKGROUND,
   parseOverlayColors,
   TITLE_BAR_HEIGHT,
   WINDOW_BACKGROUND,
@@ -34,6 +35,14 @@ describe('windowChrome', () => {
   it('any other platform keeps the OS frame and hides the menu bar', () => {
     expect(windowChrome('freebsd')).toEqual({ titleBarStyle: 'default', autoHideMenuBar: true });
     expect(hasControlsOverlay('freebsd')).toBe(false);
+  });
+
+  it('uses light native window controls on an existing light appearance', () => {
+    expect(windowChrome('win32', false).titleBarOverlay).toEqual({
+      color: `${LIGHT_WINDOW_BACKGROUND}00`,
+      symbolColor: '#4b4d52',
+      height: TITLE_BAR_HEIGHT,
+    });
   });
 
   it('the first overlay paints nothing over the window background and passes its own check', () => {

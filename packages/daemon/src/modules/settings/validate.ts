@@ -75,6 +75,7 @@ const pushRelayUrl = z
 const FULL = {
   prompts: z.object(shape(PROMPT_KEYS, prompt)).strict(),
   onboarded: z.boolean(),
+  shareAnalytics: z.boolean(),
   checklist: z.object({ dismissed: z.boolean(), reviewed: z.boolean(), previewed: z.boolean() }).strict(),
   theme: z.enum(['system', 'dark', 'light']),
   whileWorking: z.enum(['interrupt', 'queue']),

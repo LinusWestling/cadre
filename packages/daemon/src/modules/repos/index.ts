@@ -10,7 +10,7 @@ export function registerRepos(router: Router, ctx: DaemonContext): void {
   router.register('repo.recent', () => ctx.repos.recent());
   router.register('repo.inspect', ({ path }) => ctx.repos.inspectFolder(path));
   router.register('repo.open', async ({ path, folder }) => {
-    const info = await ctx.repos.open(path, folder ?? false);
+    const info = await ctx.repos.open(path, folder ?? false, { keepListed: !ctx.settings.get().onboarded });
     ctx.bus.emit('repo.updated', info);
     return info;
   });

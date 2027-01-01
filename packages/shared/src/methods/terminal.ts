@@ -5,7 +5,10 @@ import { def } from './def.ts';
 import { repoId, sessionId } from './schemas.ts';
 
 export const terminalMethods = {
-  'terminal.list': def<TerminalInfo[]>()(z.object({ repoId: repoId.optional() }).strict(), 'desktop'),
+  'terminal.list': def<TerminalInfo[]>()(
+    z.object({ repoId: repoId.optional(), key: z.string().min(1).max(100).optional() }).strict(),
+    'desktop',
+  ),
   'terminal.open': def<TerminalInfo>()(
     z
       .object({

@@ -81,3 +81,53 @@ describe('a first prompt that failed after its session was made', () => {
     expect(promptArrived([{ kind: 'user' }])).toBe(true);
   });
 });
+
+it('offers every project opened during onboarding in the draft menu without any sessions', async () => {
+  const { openProjects } = await import('../../domains/onboarding/projects.ts');
+  const { watchRepositories } = await import('../../state/repositories.ts');
+  const { listedRepos } = await import('../../state/repoLabel.ts');
+  const { FakeApi, flush } = await import('../../../test/support/fakeApi.ts');
+  const stores = new Map<string, import('@aieditor/shared').RecentRepo>();
+  const api = new FakeApi()
+    .answer('repo.recent', () => [...stores.values()])
+    .answer('repo.open', ({ path }) => {
+      const row = { path, id: path.slice(1), name: path.slice(1), lastOpenedAt: '' };
+      const repo = {
+        ...row,
+        kind: 'repo' as const,
+        mainPath: path,
+        isWorktree: false,
+        head: { branch: 'main', oid: null, upstream: null, ahead: 0, behind: 0 },
+      };
+      stores.set(row.id, row);
+      api.emit('repo.updated', repo);
+      return repo;
+    })
+    .answer('session.list', () => []);
+  api.setState('open');
+  let known: import('@aieditor/shared').RecentRepo[] = [];
+  const stop = watchRepositories(
+    api,
+    (repos) => {
+      known = repos;
+    },
+    null,
+  );
+  try {
+    await flush();
+    const result = await openProjects(['/studio', '/field-notes', '/atlas'], new Map(), known, {
+      open: (path) => api.call('repo.open', { path }),
+      forget: (repoId) => api.call('repo.forget', { repoId }),
+    });
+    await flush();
+    expect(result.active?.id).toBe('studio');
+    expect(matchRepos(listedRepos(known), '', (repo) => repo.name).map(({ id }) => id)).toEqual([
+      'atlas',
+      'field-notes',
+      'studio',
+    ]);
+    expect(await api.call('session.list', {})).toEqual([]);
+  } finally {
+    stop();
+  }
+});

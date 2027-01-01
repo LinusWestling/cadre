@@ -275,6 +275,12 @@ export interface DiscoveredRepo {
 
 export type ThemePref = 'system' | 'dark' | 'light';
 
+export const DEFAULT_DESKTOP_THEME: ThemePref = 'dark';
+
+export function parseThemePref(value: unknown, fallback: ThemePref = DEFAULT_DESKTOP_THEME): ThemePref {
+  return value === 'dark' || value === 'light' || value === 'system' ? value : fallback;
+}
+
 export interface AgentBackendSettings {
   enabled: boolean;
   /** Override the launch command (else found on PATH). */
@@ -291,6 +297,8 @@ export interface Settings {
   whileWorking: WhileWorking;
   /** false until the first-run flow (ob-*) has been finished or skipped. */
   onboarded: boolean;
+  /** Desktop analytics preference. Absent until the person answers. */
+  shareAnalytics?: boolean;
   /**
    * The in-app "Getting started" checklist (D42): hidden for good once dismissed. `reviewed`/`previewed` record
    * the two steps only a visit shows; the others are read from live state.

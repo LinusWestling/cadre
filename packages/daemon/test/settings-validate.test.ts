@@ -44,6 +44,23 @@ describe('settings.set validation', () => {
     expect(await h.rpc('settings.get')).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('keeps unanswered analytics sharing separate from both saved choices', async () => {
+    expect(await h.rpc('settings.get')).not.toHaveProperty('shareAnalytics');
+    await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ onboarded: true }));
+    const store = new SettingsStore(h.dataDir);
+    expect(await store.load()).not.toHaveProperty('shareAnalytics');
+    await store.patch({ usageWarnPct: 75 });
+    expect(await new SettingsStore(h.dataDir).load()).not.toHaveProperty('shareAnalytics');
+    await bad({ shareAnalytics: 'yes' }, 'shareAnalytics');
+    for (const shareAnalytics of [true, false]) {
+      expect(await h.rpc('settings.set', { patch: { shareAnalytics } })).toMatchObject({ shareAnalytics });
+      const restarted = new SettingsStore(h.dataDir);
+      expect(await restarted.load()).toMatchObject({ shareAnalytics });
+      await restarted.patch({ usageWarnPct: 80 });
+      expect(await new SettingsStore(h.dataDir).load()).toMatchObject({ shareAnalytics });
+    }
+  });
+
   it('moves saved notification defaults to Norrbits and preserves custom relays', async () => {
     const current = 'https://relay.cadre.norrbits.com';
     expect(h.ctx.settings.get().remote.pushRelayUrl).toBe(current);
@@ -74,6 +91,7 @@ describe('settings.set validation', () => {
       theme: 'dark',
       whileWorking: 'queue',
       onboarded: true,
+      shareAnalytics: true,
       checklist: { dismissed: false, reviewed: true, previewed: false },
       defaultMode: 'plan',
       perProviderMode: { claude: 'ask', kimi: 'yolo' },
@@ -161,12 +179,12 @@ describe('settings.set validation', () => {
   it('rejects unknown top-level keys instead of dropping them', async () => {
     await bad({ theme: 'dark', surprise: 1 }, 'surprise');
     await bad({ constructor: 1 }, 'constructor');
-    expect(h.ctx.settings.get().theme).toBe('system'); // nothing applied
+    expect(h.ctx.settings.get().theme).toBe('dark'); // nothing applied
   });
 
   it('is atomic: one invalid key rejects the whole patch', async () => {
     await bad({ theme: 'dark', usageWarnPct: 1 }, 'usageWarnPct');
-    expect(h.ctx.settings.get().theme).toBe('system');
+    expect(h.ctx.settings.get().theme).toBe('dark');
   });
 
   it('is desktop-only', async () => {
@@ -320,6 +338,16 @@ describe('settings.json recovery', () => {
     await writeFile(path.join(h.dataDir, 'settings.json'), JSON.stringify({ prompts }));
     expect((await new SettingsStore(h.dataDir).load()).prompts).toEqual({ ...DEFAULT_PROMPTS, taskOffer });
     expect(Object.values(DEFAULT_PROMPTS).every((p) => p.enabled && p.text.trim().length > 0)).toBe(true);
+  });
+
+  it('defaults new settings to dark and retains System for older settings', async () => {
+    const store = new SettingsStore(h.dataDir);
+    expect((await store.load()).theme).toBe('dark');
+    const file = path.join(h.dataDir, 'settings.json');
+    await writeFile(file, JSON.stringify({ onboarded: true }));
+    expect((await store.load()).theme).toBe('system');
+    await writeFile(file, JSON.stringify({ onboarded: true, theme: 'system' }));
+    expect((await store.load()).theme).toBe('system');
   });
 
   it('backs up a corrupt file and starts from defaults without throwing', async () => {

@@ -1,4 +1,10 @@
-import { APP_NAME, type DesktopBridge, type ThemePref } from '@aieditor/shared';
+import {
+  APP_NAME,
+  DEFAULT_DESKTOP_THEME,
+  type DesktopBridge,
+  parseThemePref,
+  type ThemePref,
+} from '@aieditor/shared';
 import {
   accentProperties,
   applyAccentOff,
@@ -31,7 +37,7 @@ export function mergeAppearance(value: Appearance, patch: AppearancePatch): Appe
 }
 
 export const defaults: Appearance = {
-  theme: 'system',
+  theme: DEFAULT_DESKTOP_THEME,
   skin: 'opaque',
   base: 'Ink',
   hue: DEFAULT_ACCENT_HUE,
@@ -52,7 +58,7 @@ export function parseAppearance(raw: string | null): Appearance | null {
       if (Number.isFinite(level)) levels[skin] = Math.min(100, Math.max(0, Math.round(level)));
     }
     return {
-      theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : 'system',
+      theme: parseThemePref(v.theme, 'system'),
       skin: skins.includes(v.skin) ? v.skin : defaults.skin,
       base: bases.includes(v.base) ? v.base : defaults.base,
       hue: clampAccentHue(v.hue),
@@ -67,29 +73,28 @@ export function parseAppearance(raw: string | null): Appearance | null {
 
 // Browser storage is per origin. Electron's loopback port can change on every launch.
 export function readAppearance(
-  bridge: Pick<DesktopBridge, 'readAppearance' | 'saveAppearance'> | undefined = desktop,
+  bridge: Pick<DesktopBridge, 'readAppearance' | 'saveAppearance' | 'defaultTheme'> | undefined = desktop,
 ): Appearance {
+  const fallback = bridge?.defaultTheme ?? DEFAULT_DESKTOP_THEME;
   try {
     const persisted = bridge?.readAppearance();
     const saved = parseAppearance(persisted ?? localStorage.getItem(key));
     if (saved) return saved;
-    const legacy = { ...defaults, theme: getThemePref(), hue: getAccentHue(), off: getAccentOff() };
-    if (
-      bridge &&
-      persisted === null &&
-      (localStorage.getItem(`${APP_NAME}.theme`) !== null ||
-        localStorage.getItem(`${APP_NAME}.accentHue`) !== null ||
-        localStorage.getItem(`${APP_NAME}.accentOff`) !== null)
-    ) {
-      // Only a legacy preference from the current origin can be recovered. The main
-      // process serializes this best-effort migration before any explicit Apply.
-      void saveAppearance(legacy, bridge).catch(() => {});
-    }
+    const hasLegacyChoice = ['theme', 'accentHue', 'accentOff'].some(
+      (pref) => localStorage.getItem(`${APP_NAME}.${pref}`) !== null,
+    );
+    const legacy = {
+      ...defaults,
+      theme: getThemePref(hasLegacyChoice ? 'system' : fallback),
+      hue: getAccentHue(),
+      off: getAccentOff(),
+    };
+    if (bridge && persisted === null && hasLegacyChoice) void saveAppearance(legacy, bridge).catch(() => {});
     return legacy;
   } catch {
     /* Old or unavailable storage. Try the individual legacy keys. */
   }
-  return { ...defaults, theme: getThemePref(), hue: getAccentHue(), off: getAccentOff() };
+  return { ...defaults, theme: getThemePref(fallback), hue: getAccentHue(), off: getAccentOff() };
 }
 
 export async function saveAppearance(

@@ -19,10 +19,11 @@ export const TITLE_BAR_HEIGHT = 52;
  * Before the UI has reported its theme: nothing painted behind the buttons (the window background shows,
  * `WINDOW_BACKGROUND` until the page paints) and symbols that read on it. The UI replaces it on load.
  */
-export const INITIAL_OVERLAY: TitleBarOverlayColors = { color: '#06070a00', symbolColor: '#a1aaba' };
+export const INITIAL_OVERLAY: TitleBarOverlayColors = { color: '#08090d00', symbolColor: '#a1aaba' };
 
 /** The window's colour until the UI has painted. */
-export const WINDOW_BACKGROUND = '#06070a';
+export const WINDOW_BACKGROUND = '#08090d';
+export const LIGHT_WINDOW_BACKGROUND = '#f5f6f8';
 
 /** Platforms whose window gets the native buttons as an overlay (and where `setTitleBarOverlay` exists). */
 export const hasControlsOverlay = (platform: NodeJS.Platform): boolean =>
@@ -33,10 +34,13 @@ export type WindowChrome = Pick<
   'titleBarStyle' | 'trafficLightPosition' | 'titleBarOverlay' | 'autoHideMenuBar'
 >;
 
-export function windowChrome(platform: NodeJS.Platform): WindowChrome {
+export function windowChrome(platform: NodeJS.Platform, dark = true): WindowChrome {
   if (platform === 'darwin') return { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 19 } };
   if (hasControlsOverlay(platform)) {
-    return { titleBarStyle: 'hidden', titleBarOverlay: { ...INITIAL_OVERLAY, height: TITLE_BAR_HEIGHT } };
+    const overlay = dark
+      ? INITIAL_OVERLAY
+      : { color: `${LIGHT_WINDOW_BACKGROUND}00`, symbolColor: '#4b4d52' };
+    return { titleBarStyle: 'hidden', titleBarOverlay: { ...overlay, height: TITLE_BAR_HEIGHT } };
   }
   // Anything else keeps the OS frame (no overlay to put buttons back), with the menu bar out of sight.
   return { titleBarStyle: 'default', autoHideMenuBar: true };

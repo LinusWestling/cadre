@@ -7,6 +7,8 @@ import { readJson, writeJson } from '../../core/jsonFile.ts';
 import { readHead } from '../git/index.ts';
 import { GitError, git } from '../git/runner.ts';
 
+type RegisteredRepo = RecentRepo & { keptDuringSetup?: boolean };
+
 type RepoLocation = Omit<RepoInfo, 'head'>;
 
 async function withHead(location: RepoLocation): Promise<RepoInfo> {
@@ -29,7 +31,8 @@ export const repoIdFor = (realPath: string): string =>
  */
 export class RepoRegistry {
   #file: string;
-  #recent: RecentRepo[] = [];
+  #recent: RegisteredRepo[] = [];
+  #pending = Promise.resolve();
   /** Checkouts known by id but not in the recent list: linked worktrees (W4, cr-worktree). In memory only. */
   #tracked = new Map<string, string>();
 
@@ -38,7 +41,7 @@ export class RepoRegistry {
   }
 
   async load(): Promise<void> {
-    this.#recent = await readJson<RecentRepo[]>(this.#file, []);
+    this.#recent = await readJson<RegisteredRepo[]>(this.#file, []);
     // Backfill older entries only for checkouts whose .git is a file.
     await Promise.all(
       this.#recent.map(async (entry) => {
@@ -52,7 +55,9 @@ export class RepoRegistry {
   }
 
   recent(): RecentRepo[] {
-    return [...this.#recent].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
+    return this.#recent
+      .map(({ keptDuringSetup: _, ...repo }) => repo)
+      .sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
   }
 
   /** Canonical paths of registered repositories, folders and linked worktrees. */
@@ -64,7 +69,11 @@ export class RepoRegistry {
    * Inspect a folder and remember it. Throws not_found if it is not inside a git work tree, unless
    * `allowFolder`: then a plain folder becomes a workspace of kind 'folder'.
    */
-  async open(inputPath: string, allowFolder = false): Promise<RepoInfo> {
+  async open(
+    inputPath: string,
+    allowFolder = false,
+    { keepListed = false }: { keepListed?: boolean } = {},
+  ): Promise<RepoInfo> {
     const info = await this.inspectFolder(inputPath, allowFolder);
     const entry: RecentRepo = {
       id: info.id,
@@ -74,19 +83,34 @@ export class RepoRegistry {
       lastOpenedAt: new Date().toISOString(),
       ...(info.kind === 'folder' ? { kind: 'folder' as const } : {}),
     };
-    // Hidden ones take no place on the list, and stay known for their chats.
-    let listed = 0;
-    this.#recent = [entry, ...this.#recent.filter((r) => r.id !== info.id)].filter(
-      (r) => r.hidden || ++listed <= MAX_RECENT,
-    );
-    await writeJson(this.#file, this.#recent);
+    await this.#update((current) => {
+      const previous = current.find((repo) => repo.id === info.id);
+      const next: RegisteredRepo =
+        keepListed || previous?.keptDuringSetup ? { ...entry, keptDuringSetup: true } : entry;
+      const recent = [next, ...current.filter((repo) => repo.id !== info.id)];
+      if (keepListed) return recent;
+      // Setup projects and forgotten projects don't use slots in the ordinary recent list.
+      let listed = 0;
+      return recent.filter((repo) => repo.hidden || repo.keptDuringSetup || ++listed <= MAX_RECENT);
+    });
     return info;
   }
 
   /** Take it off the project lists. The entry stays, so the id keeps working for the chats that use it. */
   async forget(repoId: string): Promise<void> {
-    this.#recent = this.#recent.map((r) => (r.id === repoId ? { ...r, hidden: true } : r));
-    await writeJson(this.#file, this.#recent);
+    await this.#update((current) =>
+      current.map((repo) => (repo.id === repoId ? { ...repo, hidden: true } : repo)),
+    );
+  }
+
+  #update(change: (current: RegisteredRepo[]) => RegisteredRepo[]): Promise<void> {
+    const update = this.#pending.then(async () => {
+      const next = change(this.#recent);
+      await writeJson(this.#file, next);
+      this.#recent = next;
+    });
+    this.#pending = update.catch(() => {});
+    return update;
   }
 
   /** Repo by id with fresh head info; not_found if unknown. */

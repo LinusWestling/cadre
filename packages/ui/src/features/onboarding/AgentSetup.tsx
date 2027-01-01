@@ -1,393 +1,320 @@
-import {
-  type AgentBackendInfo,
-  APP_NAME,
-  BACKEND_PROVIDER,
-  type BackendId,
-  PROVIDERS,
-} from '@aieditor/shared';
-import { type ReactNode, useEffect, useState } from 'react';
-import { usePref } from '../../design/hooks/usePref.ts';
+import { type AgentBackendInfo, type BackendId, PROVIDERS, type ProviderId } from '@aieditor/shared';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Avatar, Icon } from '../../design/Icon.tsx';
-import { ConfirmModal, Modal } from '../../design/Modal.tsx';
-import { SetupPanel } from '../../design/SetupPanel.tsx';
-import { StatusNote } from '../../design/StatusNote.tsx';
-import {
-  checkSummary,
-  installerFor,
-  loginCommandFor,
-  statusText,
-} from '../../domains/agents/connectLogic.ts';
+import { Modal } from '../../design/Modal.tsx';
+import { Pane } from '../../design/Pane.tsx';
+import { ApiKeyForm } from '../../domains/agents/ApiKeyForm.tsx';
+import { recheckOnFocus } from '../../domains/agents/agentsSync.ts';
 import { useAgents } from '../../domains/agents/data.ts';
 import { lastPick, rememberBackend, rememberPick } from '../../domains/agents/picks.ts';
 import { useConnect } from '../../domains/agents/useConnect.ts';
 import {
-  ACCOUNT_OPTIONS,
-  recommendAgent,
-  setupFallback,
-  setupReady,
-} from '../../domains/onboarding/logic.ts';
+  connectSetupTarget,
+  moreProviders,
+  nextSetupAgent,
+  type SetupAttempt,
+  type SetupTarget,
+  setupAgentReady,
+  setupProviders,
+  setupRow,
+  setupTargets,
+} from '../../domains/onboarding/agents.ts';
 import { useSettings } from '../../domains/settings/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { hideTerminal } from '../../state/terminalLink.ts';
-
-import { SetupAccounts } from './SetupAccounts.tsx';
-import { SetupAssembly } from './SetupAssembly.tsx';
-import { SetupCommand } from './SetupCommand.tsx';
+import { SetupSteps } from './SetupSteps.tsx';
 
 export function AgentSetup({
-  replay = false,
+  active = true,
   finishing = false,
-  finishError = '',
+  connectedBackends,
+  onConnected,
   onBack,
   onFinish,
   onClose,
   dock,
+  terminalButton,
 }: {
-  replay?: boolean;
+  active?: boolean;
   finishing?: boolean;
-  finishError?: string;
-  onBack?: () => void;
+  connectedBackends: readonly BackendId[];
+  onConnected: (backend: BackendId) => void;
+  onBack: () => void;
   onFinish: (agent?: AgentBackendInfo) => void;
   onClose?: () => void;
   dock?: ReactNode;
+  terminalButton?: ReactNode;
 }) {
-  const { api, repo, conn } = useApp();
+  const { conn, repo } = useApp();
   const { settings } = useSettings();
-  const { agents, error, loading, recheck } = useAgents();
+  const { agents, byBackend, error, reload, recheck } = useAgents();
   const connect = useConnect(recheck, true);
-  const [account, setAccount] = usePref<BackendId | ''>(
-    `${APP_NAME}.setupAccount`,
-    '',
-    (value) => ACCOUNT_OPTIONS.find((option) => option.id === value)?.id ?? '',
-  );
-  const [other, setOther] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const [confirmStop, setConfirmStop] = useState(false);
-  const [slow, setSlow] = useState(false);
-  const [manual, setManual] = useState(false);
-  const pending = !agents && !error;
+  const last = connectedBackends.at(-1);
+  const verified = new Set(connectedBackends);
+  const [choosing, setChoosing] = useState<ProviderId>();
+  const [attempt, setAttempt] = useState<SetupAttempt>();
+  const [more, setMore] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const running = useRef<{ command: boolean } | null>(null);
+  const stop = useRef(connect.stopWaiting);
+  stop.current = connect.stopWaiting;
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => (active && conn === 'open' ? recheckOnFocus(recheck) : undefined), [active, conn, recheck]);
   useEffect(() => {
-    if (!pending) {
-      setSlow(false);
-      return;
-    }
-    const timer = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(timer);
-  }, [pending]);
+    if (active) heading.current?.focus({ preventScroll: true });
+    else setAttempt(undefined);
+    return () => {
+      const pending = running.current;
+      running.current = null;
+      if (pending?.command) {
+        void stop.current();
+        hideTerminal();
+      }
+    };
+  }, [active]);
 
-  const available = (agents ?? []).filter((a) => settings?.backends[a.backend]?.enabled !== false);
-  const recommended =
-    recommendAgent(available, settings, lastPick().provider, account || undefined) ??
-    recommendAgent(available, settings, lastPick().provider);
-  const fallback = setupFallback(account, settings);
-  const id = recommended?.backend ?? (manual || agents?.length === 0 ? fallback : undefined);
-  const label = id ? PROVIDERS[recommended?.provider ?? BACKEND_PROVIDER[id]].label : '';
-  const ready = setupReady(recommended);
-  const wait =
-    connect.wait?.backend === id &&
-    !(
-      ready &&
-      connect.wait?.error &&
-      (recommended?.login.status === 'signed-in' || connect.wait.kind === 'install')
-    )
-      ? connect.wait
-      : null;
-  const active = !!connect.wait && !connect.wait.error && !connect.wait.stalled;
-  const installer = id && installerFor(id, api.app?.platform);
-  const installCommand = installer?.argv
-    ?.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`))
-    .join(' ');
-  const ensureAgent = () => recommended ?? (id ? { backend: id, provider: BACKEND_PROVIDER[id] } : undefined);
+  const enabled = (backend: BackendId) => settings?.backends[backend]?.enabled !== false;
+  const ready = setupProviders.flatMap((provider) =>
+    (agents ?? []).filter(
+      (info) =>
+        info.provider === provider &&
+        enabled(info.backend) &&
+        setupTargets(provider, enabled).some((target) => target.backend === info.backend) &&
+        setupAgentReady(info, verified),
+    ),
+  );
+  const selected = nextSetupAgent(ready, last);
+  const unavailable = !repo || conn !== 'open' || finishing || stopping;
+  const busy = !!attempt && !attempt.failed;
+  const disabled = unavailable || busy || (!!connect.wait && !connect.wait.error && !connect.wait.stalled);
 
-  const finish = (info?: AgentBackendInfo) => {
+  function cancel() {
+    const pending = running.current;
+    running.current = null;
+    setAttempt(undefined);
+    if (!pending?.command) return;
+    setStopping(true);
+    void connect.stopWaiting().finally(() => setStopping(false));
     hideTerminal();
-    if (info) {
-      const last = lastPick();
-      rememberBackend(info.provider, info.backend);
-      rememberPick(info.provider, last.provider === info.provider ? last.model : undefined, last.effort);
-    }
-    onFinish(info);
-  };
+  }
 
-  const title = wait?.error
-    ? wait.kind === 'install'
-      ? `${label} wasn’t installed`
-      : 'Sign-in wasn’t confirmed'
-    : wait
-      ? wait.kind === 'install'
-        ? `Installing ${label}…`
-        : `Finish signing in with ${label}`
-      : confirm
-        ? `Install ${label}?`
-        : ready
-          ? `${label} is ready`
-          : recommended?.installed
-            ? `${label} is installed`
-            : pending
-              ? 'Find a coding agent'
-              : error && !manual
-                ? `${APP_NAME} couldn’t check for agents`
-                : available.some((agent) => agent.installed) || manual
-                  ? 'Choose a coding agent'
-                  : 'No coding agents found yet';
-  const description = replay
-    ? `Connect one agent for ${repo?.name ?? 'your project'}. Your draft stays where it is.`
-    : `One agent is enough to start. ${APP_NAME} uses the CLI and account you choose.`;
-  const choose = (backend: BackendId | '') => {
-    setAccount(backend);
-    setConfirm(false);
-  };
-  const start = () => {
-    const info = ensureAgent();
-    if (!info) return;
-    setConfirm(false);
-    connect.install(info);
-  };
-  const login = recommended && loginCommandFor(recommended);
-  const canAct = !!id && !ready && !active && !finishing && conn === 'open';
-  const controls = (
+  function connected(backend: BackendId) {
+    running.current = null;
+    setAttempt(undefined);
+    onConnected(backend);
+    hideTerminal();
+  }
+
+  function start(target: SetupTarget) {
+    if (running.current || disabled) return;
+    const token = { command: false };
+    running.current = token;
+    setChoosing(undefined);
+    connectSetupTarget(
+      target,
+      byBackend.get(target.backend),
+      connect,
+      () => running.current === token,
+      (phase, failed) => {
+        token.command = phase !== 'key' && !failed;
+        if (failed) running.current = null;
+        if (phase === 'key') hideTerminal();
+        setAttempt({ target, phase, ...(failed ? { failed } : {}) });
+      },
+      connected,
+    );
+  }
+
+  function finish() {
+    if (finishing) return;
+    cancel();
+    hideTerminal();
+    if (selected) {
+      const previous = lastPick();
+      rememberBackend(selected.provider, selected.backend);
+      rememberPick(
+        selected.provider,
+        previous.provider === selected.provider ? previous.model : undefined,
+        previous.effort,
+      );
+    }
+    onFinish(selected);
+  }
+
+  const footer = (
     <>
-      {onBack && (
-        <button type="button" className="btn lg ghost" disabled={active || finishing} onClick={onBack}>
-          {replay ? 'Change project' : 'Back'}
-        </button>
-      )}
-      {!replay && (!pending || slow) && !ready && (
-        <button
-          type="button"
-          className="btn lg ghost"
-          disabled={active || finishing}
-          onClick={() => finish()}
-        >
-          {pending ? 'Explore while checking' : 'Explore without an agent'}
-        </button>
-      )}
-      <span className="sp" />
-      {pending && !slow && (
-        <button type="button" className="btn lg" disabled>
-          Checking agents…
-        </button>
-      )}
-      {ready && recommended?.login.status === 'unknown' && login && (
-        <button
-          type="button"
-          className="btn lg"
-          disabled={active || finishing || conn !== 'open'}
-          onClick={() => connect.signIn(recommended)}
-          data-testid="connect-sign-in"
-        >
-          Sign in
-        </button>
-      )}
-      {confirm ? (
-        <>
-          <button type="button" className="btn lg" onClick={() => setConfirm(false)}>
-            Cancel
-          </button>
-          <button type="button" className="btn lg pri" onClick={start} data-testid="connect-install-go">
-            Run install
-          </button>
-        </>
-      ) : ready ? (
-        <button
-          type="button"
-          className="btn lg pri"
-          disabled={finishing || active || conn !== 'open'}
-          onClick={() => finish(recommended)}
-          data-testid="ob-continue"
-        >
-          {finishing ? 'Opening your task…' : replay ? 'Return to task' : 'Continue to first task'}{' '}
-          <Icon name="right" />
-        </button>
-      ) : canAct && (!recommended?.installed || (wait?.kind === 'install' && wait.error)) ? (
-        <button
-          type="button"
-          className="btn lg pri"
-          onClick={() => setConfirm(true)}
-          data-testid="connect-install"
-        >
-          {wait ? 'Try again' : `Install ${label}`}
-        </button>
-      ) : canAct && login ? (
-        <button
-          type="button"
-          className="btn lg pri"
-          onClick={() => connect.signIn(recommended)}
-          data-testid="connect-sign-in"
-        >
-          {wait ? 'Try again' : `Sign in with ${label}`}
-        </button>
-      ) : null}
+      <button
+        type="button"
+        className="btn lg ghost"
+        onClick={() => {
+          cancel();
+          onBack();
+        }}
+        disabled={finishing}
+      >
+        Back
+      </button>
+      <button
+        type="button"
+        className={`btn lg${selected ? ' pri' : ''}`}
+        onClick={finish}
+        disabled={finishing}
+        data-testid="ob-continue"
+      >
+        Next
+      </button>
     </>
   );
 
-  const content = (
-    <div className="stack gap-3">
-      {!replay && <SetupAssembly stage={ready ? 'ready' : 'project'} />}
-      {finishError && (
-        <StatusNote tone="error" title="Couldn’t save setup">
-          {finishError}
-        </StatusNote>
-      )}
-      {pending ? (
-        <StatusNote
-          tone="busy"
-          title={slow ? 'Detection is taking longer than usual' : 'Detecting coding agents…'}
-        >
-          Checking installed CLIs and existing sign-ins.
-        </StatusNote>
-      ) : error && !manual ? (
-        <StatusNote tone="error" title="Agent detection failed">
-          {error.message}{' '}
-          <button type="button" className="btn sm" onClick={() => setManual(true)}>
-            Set up manually
-          </button>
-        </StatusNote>
-      ) : null}
-      {id && (
-        <div
-          className={`card pad setup-agent stack gap-3${ready ? ' ready' : ''}`}
-          data-testid={`ob-agent-${recommended?.provider ?? BACKEND_PROVIDER[id]}`}
-        >
-          <div className="row gap-3 wrap">
-            <Avatar provider={recommended?.provider ?? BACKEND_PROVIDER[id]} size="l" />
-            <div className="grow">
-              <b className="lg">{label}</b>
-              <div className="t2 sm">
-                {recommended?.version && `${recommended.version} · `}
-                {statusText(recommended)}
-              </div>
-            </div>
-            <span className={`chip${ready ? ' ac' : ''}`}>{ready ? 'Ready' : 'Recommended'}</span>
+  function row(provider: ProviderId) {
+    const targets = setupTargets(provider, enabled);
+    const state = setupRow(error ? undefined : agents, targets, choosing === provider, last, verified);
+    const current = attempt?.target.provider === provider ? attempt : undefined;
+    const working = current && !current.failed && current.phase !== 'key';
+    const key = current && current.phase === 'key';
+    const keyRun = key ? running.current : null;
+    const label = current?.phase === 'install' ? 'Install failed' : 'Sign-in failed';
+    return (
+      <li
+        className="setup-agent-row"
+        key={provider}
+        data-installed={state.installed}
+        data-testid={`ob-agent-${provider}`}
+      >
+        <div className="setup-agent-line">
+          <Avatar provider={provider} />
+          <b>{PROVIDERS[provider].label}</b>
+          <div className="setup-agent-action" key={current?.phase ?? state.action} aria-live="polite">
+            {current?.failed ? (
+              <>
+                <span className="bad-t sm">{label}</span>
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={disabled}
+                  onClick={() => start(current.target)}
+                >
+                  Retry
+                </button>
+              </>
+            ) : working ? (
+              <>
+                <span className="setup-agent-spinner" aria-hidden="true" />
+                <span>{current.phase === 'install' ? 'Installing' : 'Signing in'}</span>
+                <button type="button" className="btn sm ghost" onClick={cancel}>
+                  Cancel
+                </button>
+              </>
+            ) : key ? null : state.action === 'ready' ? (
+              <span className="setup-agent-ready">
+                <Icon name="check" size="s" /> {state.method}
+              </span>
+            ) : state.action === 'methods' ? (
+              targets.map((target) => (
+                <button
+                  type="button"
+                  key={target.method}
+                  className="btn sm"
+                  disabled={disabled}
+                  onClick={() => start(target)}
+                >
+                  {target.method}
+                </button>
+              ))
+            ) : state.action === 'install' ? (
+              <button
+                type="button"
+                className="btn sm"
+                disabled={disabled}
+                onClick={() => {
+                  const only = targets.length === 1 ? targets[0] : undefined;
+                  if (only) start(only);
+                  else setChoosing(provider);
+                }}
+              >
+                Install
+              </button>
+            ) : null}
           </div>
-          {confirm && !ready ? (
-            <>
-              <code className="card pad mono setup-path">{installCommand ?? installer?.line}</code>
-              <p className="sm t2">
-                {installer?.scope} Working directory <code>{repo?.path}</code>.
-              </p>
-              <p className="sm t2">
-                After installation, choose Sign in when you’re ready. {APP_NAME} checks that the CLI is
-                available.
-              </p>
-            </>
-          ) : wait ? (
-            <SetupCommand
-              wait={wait}
-              label={label}
-              command={wait.kind === 'install' ? installCommand : login?.join(' ')}
-              needsNpm={installer?.argv?.[0] === 'npm'}
-              onStop={() => (wait.kind === 'install' ? setConfirmStop(true) : void connect.stopWaiting())}
-              onCopy={(command) => connect.copy(command, 'Command')}
-            />
-          ) : ready ? (
-            <StatusNote
-              tone="ok"
-              title={recommended?.login.status === 'signed-in' ? 'Sign-in confirmed' : 'CLI installed'}
-            >
-              {APP_NAME} will use this agent in {repo?.name ?? 'your project'}.
-            </StatusNote>
-          ) : (
-            <p className="t2 sm">
-              {recommended?.installed && !login && !active
-                ? 'Paste your API key below.'
-                : recommended?.installed
-                  ? 'Sign in with your existing account. The agent handles authentication in its browser or terminal.'
-                  : `Review the command first. ${APP_NAME} checks the CLI after it installs, then lets you sign in.`}
-            </p>
-          )}
+        </div>
+        {key && (
+          <ApiKeyForm
+            backend={current.target.backend}
+            compact
+            onSaved={() => {
+              if (keyRun && running.current === keyRun) connected(current.target.backend);
+            }}
+            onClose={() => {
+              if (running.current === keyRun) cancel();
+            }}
+          />
+        )}
+      </li>
+    );
+  }
+
+  const list = (
+    <div className="setup-agent-list">
+      {error && (
+        <div className="setup-agent-line">
+          <span className="bad-t sm" role="status">
+            Detection failed
+          </span>
+          <button type="button" className="btn sm" onClick={() => void reload().catch(() => {})}>
+            Retry
+          </button>
         </div>
       )}
-      {!active && !confirm && (!pending || slow) && (
-        <SetupAccounts
-          account={account}
-          selected={id}
-          agents={available}
-          settings={settings}
-          ready={ready}
-          other={other}
-          onChoose={choose}
-          onToggle={() => {
-            setOther(!other);
-          }}
-          onPick={(backend) => {
-            choose(backend);
-            setOther(false);
-          }}
-        />
-      )}
-      <div className="row wrap gap-2">
-        <button
-          type="button"
-          className="btn ghost sm"
-          disabled={connect.checking || conn !== 'open'}
-          aria-busy={connect.checking}
-          onClick={() => void connect.check(false)}
-          data-testid="connect-recheck"
-        >
-          <Icon name="refresh" size="s" />{' '}
-          {connect.checking
-            ? 'Checking again…'
-            : error
-              ? 'Retry detection'
-              : wait?.error && wait.kind === 'install'
-                ? 'I ran it · check again'
-                : 'Check again'}
-        </button>
-        <span className="sm t3" role="status">
-          {connect.checking || loading
-            ? 'Checking installed agents and sign-ins…'
-            : connect.summary ||
-              (agents &&
-                `Check complete · ${available.some((a) => a.installed) ? checkSummary(available).replace('Checked: ', '') : 'no agents found'}`)}
-        </span>
+      <div className="setup-agent-rows">
+        <ul>{setupProviders.slice(0, -moreProviders.length).map(row)}</ul>
+        <div className="setup-agent-more" data-expanded={more} inert={!more}>
+          <ul>{moreProviders.map(row)}</ul>
+        </div>
       </div>
+      <button
+        type="button"
+        className="btn ghost sm setup-more-toggle"
+        aria-expanded={more}
+        onClick={() => setMore(!more)}
+      >
+        {more ? 'Show less' : 'Show more'}
+      </button>
     </div>
   );
 
-  const screen =
-    replay && onClose ? (
+  if (onClose) {
+    return (
       <Modal
-        title="Agent setup"
+        title="Agents"
         size="xl"
         closeButton
-        onClose={onClose}
+        onClose={() => {
+          cancel();
+          onClose();
+        }}
         className="setup-recovery"
         testId="onboarding-agents"
-        footer={controls}
+        actions={terminalButton}
+        footer={footer}
       >
-        <h2 className="xxl">{title}</h2>
-        <p className="t2 sm">{description}</p>
-        {content}
+        {list}
         {dock}
       </Modal>
-    ) : (
-      <SetupPanel
-        title={title}
-        description={description}
-        step={replay ? undefined : 'agent'}
-        footer={controls}
-      >
-        {content}
-      </SetupPanel>
     );
-
+  }
   return (
-    <>
-      {screen}
-      {confirmStop && wait && !wait.error && (
-        <ConfirmModal
-          title="Stop installation?"
-          body="This stops the installer. It may have already written some files. You can try again from here."
-          confirmLabel="Stop installation"
-          danger
-          onCancel={() => setConfirmStop(false)}
-          onConfirm={() => {
-            setConfirmStop(false);
-            void connect.stopWaiting();
-          }}
-        />
-      )}
-    </>
+    <div className="setup-step">
+      <SetupSteps step={2} />
+      <Pane className="setup-project setup-agent-panel" aria-labelledby="setup-agents-title">
+        <div className="setup-project-content">
+          <h1 className="xxl" tabIndex={-1} ref={heading} data-setup-focus id="setup-agents-title">
+            Agents
+          </h1>
+          {list}
+          <footer className="setup-agent-footer">{footer}</footer>
+        </div>
+      </Pane>
+    </div>
   );
 }

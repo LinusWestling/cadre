@@ -1,15 +1,14 @@
-import { APP_NAME, type ThemePref } from '@aieditor/shared';
+import { APP_NAME, DEFAULT_DESKTOP_THEME, parseThemePref, type ThemePref } from '@aieditor/shared';
 
-/** D29: Dark glass = dark, Spatial light = light. Follows the OS unless overridden. */
+/** Legacy preference key. Fresh desktop profiles default to dark (D143). */
 const KEY = `${APP_NAME}.theme`;
 const media = () => window.matchMedia('(prefers-color-scheme: dark)');
 
-export function getThemePref(): ThemePref {
+export function getThemePref(fallback: ThemePref = DEFAULT_DESKTOP_THEME): ThemePref {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === 'dark' || v === 'light' ? v : 'system';
+    return parseThemePref(localStorage.getItem(KEY), fallback);
   } catch {
-    return 'system';
+    return fallback;
   }
 }
 

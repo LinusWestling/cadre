@@ -49,7 +49,9 @@ traffic lights or the overlay buttons). The UI sends the overlay's colours for i
 
 Electron loads `<userData>/appearance.json` before opening the window. The cached value is available synchronously
 through `desktopBridge.readAppearance()` on every renderer load, regardless of the daemon port. Missing, unreadable
-or invalid files return `null`.
+or invalid files return `null`. Before creating the window, Electron applies the saved theme to native chrome.
+For a profile with no saved appearance, a durable default keeps fresh installations dark and retains **System**
+for profiles with settings or a daemon log from a previous launch (D143).
 
 The UI validates its appearance schema and calls `desktopBridge.saveAppearance(json)` when the user applies
 changes. Electron accepts JSON objects up to 4 KiB in UTF-8. Saves run in order and atomically replace the file.
@@ -93,8 +95,9 @@ Tailscale's port 443: turn remote access on in one of them.
 ## Crash reports
 
 The Electron main process owns the choice in `crash-reports` under its app data folder and reads it before
-starting the daemon. The first-run step and the prompt for existing users start with the switch on and save
-only when the person presses Continue. Settings → Privacy can change that choice. Opt-out takes effect at once,
+starting the daemon. The first-run Sharing step shows the saved crash choice or starts with the switch on.
+It saves on Next. The prompt for existing users still saves on Continue. Settings → Privacy can change the
+choice. The analytics switch saves a separate preference through the daemon settings store. Opt-out takes effect at once,
 including cancellation of in-flight requests. Nothing is queued on disk, retried or flushed on quit.
 
 Main sends the allowlisted error envelopes directly to Sentry. The renderer and daemon forward bounded
@@ -105,7 +108,9 @@ processes can report a reason and code. Native crashes of main itself cannot run
 
 The release workflow injects the repository variable `CADRE_SENTRY_DSN` for official and beta tags. Enable
 **Prevent Storing of IP Addresses** in the project’s Security & Privacy settings before shipping. The envelope
-also disables IP inference. No DSN is read from the installed app’s environment.
+also disables IP inference and does not include stable account, device or installation identifiers.
+The receiving server still sees the network connection’s source IP, which may be a proxy or VPN address.
+No DSN is read from the installed app’s environment.
 
 For readable stacks, optionally create an organization auth token with the `org:ci` scope and put it in the
 GitHub Actions secret `SENTRY_AUTH_TOKEN`. Tagged builds then upload the main, daemon and renderer source maps

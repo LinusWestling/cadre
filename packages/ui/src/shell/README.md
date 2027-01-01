@@ -5,6 +5,7 @@ The app frame that mounts tabs and features. `main.tsx` chooses `Shell` for a de
 
 | File | Public entry points / owns |
 |---|---|
+| `startup.ts` | First-run decision after settings load, workspace restoration gate and connection notice timing. |
 | `Shell.tsx` | `Shell`: the tabs (a visited tab stays mounted in a hidden `Activity`, so it keeps its state) or settings, provider login notices, first-run onboarding, global shortcuts/dialog focus, terminal, remote, update and quit hosts. |
 | `tabMotion.ts` | Moves only the selected tab indicator unless reduced motion is enabled. Workspace panels stay stationary. |
 | `useGlobalShortcuts.ts` | ⌘, opens Settings and ⌘N a new session, from every screen. |
@@ -20,3 +21,5 @@ State and native flow: `state/app.tsx` owns active repo/tab → `Shell` mounts `
 `state/desktop.ts` → `apps/desktop/src/preload.cts` → `apps/desktop/src/updater.ts`.
 
 The desktop crash-report prompt in `Prompts.tsx` asks existing users once per launch until they answer.
+First-run choices go through Sharing before the shell saves completion. The shell mounts the workspace under
+the first-run entrance overlay. Normal starts and Guided setup use the workspace directly.
