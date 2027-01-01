@@ -1455,3 +1455,77 @@ dialog p {
     max-width: 500px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+.pricing {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  gap: 9%;
+  border-top: 1px solid var(--line);
+  padding-block: var(--air);
+}
+.plans {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: clamp(28px, 4vw, 64px);
+}
+.plans h3 {
+  font-size: 18px;
+  font-weight: 500;
+}
+.plans .price {
+  margin: 10px 0 22px;
+  color: var(--sub);
+  font-size: 16px;
+}
+.plans .price b {
+  color: #f6faf8;
+  font-size: 28px;
+  font-weight: 450;
+  letter-spacing: -0.03em;
+}
+.plans .trial {
+  margin: -12px 0 22px;
+  font-size: 16px;
+}
+.plans ul,
+.plans ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sub);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.plans ol {
+  margin-top: 22px;
+  padding: 22px 0 0 20px;
+  border-top: 1px solid var(--line);
+  list-style: decimal;
+}
+.plans ol a {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.plans .fine {
+  margin-top: 22px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+@media (max-width: 1050px) {
+  .pricing {
+    grid-template-columns: 1fr;
+    gap: 42px;
+  }
+}
+@media (max-width: 600px) {
+  .plans {
+    grid-template-columns: 1fr;
+    gap: 42px;
+  }
+}
