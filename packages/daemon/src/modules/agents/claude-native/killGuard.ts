@@ -18,6 +18,13 @@ const WRAPPERS: Record<string, string> = {
   timeout: 'ks',
   xargs: 'EIJLnPRSs',
 };
+/** Their long options with the value in the next word. */
+const LONG_WITH_VALUE = new Set(
+  (
+    '--user --group --host --prompt --chdir --chroot --role --type --close-from --command-timeout ' +
+    '--other-user --unset --signal --kill-after --max-args --max-procs --max-lines --arg-file --delimiter'
+  ).split(' '),
+);
 const SHELLS = new Set(['sh', 'bash', 'zsh']);
 
 /**
@@ -120,9 +127,6 @@ function valueFollows(option: string, withValue: string): boolean {
   return at > 0 && at === option.length - 1;
 }
 
-const known = (word: string | undefined) =>
-  ['pkill', 'pgrep'].includes(base(word)) || SHELLS.has(base(word)) || Object.hasOwn(WRAPPERS, base(word));
-
 /** The words from the program that really runs: past `VAR=x`, `then`, `sudo -u root`, `xargs -n 1`, … */
 function program(words: string[]): string[] {
   let i = 0;
@@ -134,11 +138,9 @@ function program(words: string[]): string[] {
     const name = base(words[i++]);
     for (; /^-/.test(words[i] ?? ''); i++) {
       const option = words[i] as string;
-      // `--user root` or `--login pkill`: the next word is a value unless it is a command known here.
-      const long = /^--[^=]+$/.test(option) && !known(words[i + 1]);
-      if (long || valueFollows(option, WRAPPERS[name] ?? '')) i++;
+      if (LONG_WITH_VALUE.has(option) || valueFollows(option, WRAPPERS[name] ?? '')) i++;
     }
-    if (name === 'timeout') i++;
+    if (name === 'timeout') i++; // its duration
     skip();
   }
   return words.slice(i);

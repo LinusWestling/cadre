@@ -87,6 +87,46 @@ describe('pkill with options after its pattern (macOS reads them as patterns)', 
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it.each([
+    'sudo',
+    'sudo -n',
+    'sudo -u root',
+    'sudo -uroot',
+    'sudo --user root',
+    'sudo --user=root',
+    'sudo --non-interactive',
+    'sudo -u root -n env A=1',
+    'env',
+    'env -i',
+    'env -u A',
+    'env -uA B=1',
+    'env --unset A',
+    'env --ignore-environment A=1',
+    'timeout 5',
+    'timeout 0.5s',
+    'timeout -k 1 5',
+    'timeout -s KILL 5',
+    'timeout --verbose 5',
+    'timeout --kill-after 1 5',
+    'timeout --kill-after=1 5',
+    'timeout --signal KILL 5',
+    'timeout --foreground --signal KILL 5',
+    'xargs',
+    'xargs -n 1',
+    'xargs -n1 -I {}',
+    'xargs -0',
+    'nohup',
+    'time -p',
+    'exec -a x',
+    'command',
+  ])('reads the command behind "%s"', (wrapper) => {
+    for (const tool of ['pkill', 'pgrep', '/usr/bin/pkill']) {
+      expect(mac(`${wrapper} ${tool} -f vite -n`)).toBeDefined();
+      expect(mac(`${wrapper} ${tool} -n -f vite`)).toBeUndefined();
+    }
+    expect(mac(`${wrapper} echo pkill vite -n`)).toBeUndefined();
+  });
+
   it('is fine on Linux, where options count anywhere', () => {
     expect(unsafeKill('pkill -f vite -n', 'linux')).toBeUndefined();
   });
