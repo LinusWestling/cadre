@@ -54,7 +54,7 @@ export function CrashReportSettings() {
   if (saved === undefined) return null;
   return (
     <SettingsGroup title="Crash reports">
-      <SettingsRow label={CRASH_REPORT_TITLE} hint={CRASH_REPORT_DETAIL} testId="crash-report-setting">
+      <SettingsRow label={CRASH_REPORT_TITLE} hint={CRASH_REPORT_DETAIL}>
         {saved === null ? (
           question.toggle
         ) : (

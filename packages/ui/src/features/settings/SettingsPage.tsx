@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
-import { CrashReportSettings, useCrashReportChoice } from '../../domains/settings/CrashReports.tsx';
+import { CrashReportSettings } from '../../domains/settings/CrashReports.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
@@ -21,12 +21,6 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   const { settings } = useOverlays();
   const { api } = useApp();
   const update = useUpdate();
-  // Privacy holds only the crash report switch, which a build without reporting does not have.
-  const reporting = useCrashReportChoice() !== undefined;
-  const groups = SETTINGS_GROUPS.map(({ label, sections }) => ({
-    label,
-    sections: sections.filter(([id]) => id !== 'privacy' || reporting),
-  }));
   const open = settings !== null;
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -77,7 +71,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
       <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
         <nav className="settings-nav-list" aria-label="Settings sections">
-          {groups.map(({ label, sections }) => (
+          {SETTINGS_GROUPS.map(({ label, sections }) => (
             <div className="settings-nav-group" key={label}>
               <h3>{label}</h3>
               {sections.map(([id, icon, name]) => (
@@ -111,7 +105,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
                 value={settings}
                 onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
               >
-                {groups.map(({ label, sections }) => (
+                {SETTINGS_GROUPS.map(({ label, sections }) => (
                   <optgroup key={label} label={label}>
                     {sections.map(([id, , name]) => (
                       <option key={id} value={id}>
