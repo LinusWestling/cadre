@@ -594,9 +594,10 @@ export class AcpSession implements BackendSession {
           const continued = !ended && this.#childEnded.delete(s.sessionId);
           // Continued after it had finished, or its result came late: it may be archived by now, and this
           // brings it back. One the user deleted gets a new session.
-          if (continued || (lost && ended)) {
+          // Asked on every `running`: a deletion under way keeps the old one, and the next one counts.
+          if (continued || st === 'running' || (lost && ended)) {
             const id = t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
-            if (id !== child.sessionId) child = this.#transcript(s.sessionId, id, t.sink.childSink(id));
+            if (id !== child.sessionId) child.moveTo(id, t.sink.childSink(id));
           }
           if (ended) {
             child.endTurn();

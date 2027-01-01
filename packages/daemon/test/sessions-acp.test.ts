@@ -509,6 +509,20 @@ describe('ACP sessions against the fixture agent', () => {
     await reg.prompt(s.id, 'sub-state idle', 'desktop');
     await waitIdle(reg, s.id);
     expect(reg.get(again?.id ?? '')?.state).toBe('done');
+
+    // Unloaded while it worked, deleted by the user, and then its reply comes: that is not lost.
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    await reg.close(again?.id ?? '');
+    await reg.prompt(s.id, 'sub-late', 'desktop');
+    await waitIdle(reg, s.id);
+    const last = reg.list({ parentId: s.id }).find((c) => c.title !== 'child-9');
+    expect(last?.state).toBe('done');
+    expect(reg.items(last?.id ?? '')).toContainEqual(
+      expect.objectContaining({ kind: 'agent', text: 'late reply' }),
+    );
   });
 
   it('a sub-agent first named during a turn is not left working', async () => {

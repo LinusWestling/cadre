@@ -387,6 +387,11 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(reg.get(outer)).toMatchObject({ archived: true, state: 'done' });
     await closing;
     for (const id of [inner, leaf]) expect(reg.get(id)).toBeUndefined();
+    // What goes on below a deleted one belongs to the chat.
+    const orphan = sink.childSink(outer);
+    await reg.close(outer);
+    const next = orphan.subSession('two', 'Two');
+    expect(reg.get(next)).toMatchObject({ parentId: s.id, state: 'running' });
   });
 
   it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {

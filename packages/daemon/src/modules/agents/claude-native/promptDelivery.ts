@@ -288,6 +288,18 @@ export class PromptDelivery {
     return true;
   }
 
+  /** The CLI is replaced on purpose: what its own queue still held is typed into the new one. */
+  restart(spawn: () => void): void {
+    this.dropQueuedInClaude(true);
+    const replay = this.#replay.splice(0);
+    try {
+      spawn();
+    } finally {
+      this.#replay.push(...replay);
+    }
+    if (replay.length) void this.#serialize(() => this.#prepare({ dropped: false }, false)).catch(() => {});
+  }
+
   /** A new or exited process: no earlier paste can be confirmed any more. */
   resetConfirms(): void {
     this.dropQueuedInClaude(false);
@@ -412,6 +424,8 @@ export class PromptDelivery {
         await this.#confirmSent(confirmed, clean, queuedInClaude, started, mayRepeat);
       }
       accepted = true;
+      // Send now was pressed while this was being typed.
+      if (queuedInClaude && held.interrupt === 'now' && held.delivery) this.sendNow(held.delivery.itemId);
       return queuedInClaude;
     } catch (e) {
       if (e instanceof RpcFailure) throw e;

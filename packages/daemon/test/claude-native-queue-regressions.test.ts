@@ -206,6 +206,26 @@ describe('Claude native sends during work', () => {
     await submit(r, 'second');
   });
 
+  it('remembers Send now pressed while the message is being typed', async () => {
+    const r = await rig();
+    await submit(r, 'first');
+    r.pty.emit(working());
+    r.pty.onWrite = (data) => {
+      if (data.includes('second')) r.session.sendNow('second');
+    };
+    void r.session
+      .prompt('second', 'desktop', { itemId: 'second', whileWorking: 'interrupt' })
+      .catch(() => {});
+    await until(() => r.pty.written.at(-1) === '\r');
+    await tick(100);
+    expect(escapes(r)).toEqual([]);
+    await r.session.onHook(
+      { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {}, tool_use_id: 't' },
+      signal(),
+    );
+    await until(() => escapes(r).length === 1);
+  });
+
   it('waits for the turn with queue mode and never sends Esc into a permission dialog', async () => {
     const r = await rig();
     await longTurn(r);
@@ -433,6 +453,23 @@ describe('Claude native sends during work', () => {
 });
 
 describe('Claude native restart', () => {
+  it('a message in Claude’s queue goes into the process that a mode switch starts', async () => {
+    const r = await rig();
+    await submit(r, 'first');
+    const sent = r.session.prompt('second', 'desktop', { itemId: 'second', whileWorking: 'interrupt' });
+    await until(() => r.pty.written.at(-1) === '\r');
+    await tick(150); // confirmed as queued: nothing is being typed any more
+    await r.session.setMode('plan');
+    const before = r.pty.written.length;
+    await r.session.onHook({ hook_event_name: 'Stop' }, signal());
+    await until(() => r.pty.killed);
+    r.pty.emit(tui());
+    await r.session.onHook({ hook_event_name: 'SessionStart', source: 'resume' }, signal());
+    await until(() => r.pty.written.slice(before).some((w) => w.includes('second')));
+    await submit(r, 'second');
+    await sent;
+  });
+
   it('a late SessionEnd from the replaced process does not hold messages for ever', async () => {
     const r = await rig();
     // Let the startup screen watcher see SessionStart's readiness and end.

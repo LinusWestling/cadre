@@ -206,6 +206,13 @@ async function prompt(params) {
     });
     return { stopReason: 'end_turn' };
   }
+  // "sub-late": the reply and the result of a sub-agent come after all.
+  if (cmd === 'sub-late') {
+    const text = { type: 'text', text: 'late reply' };
+    update('child-1', { sessionUpdate: 'agent_message_chunk', content: text });
+    update(s, { sessionUpdate: 'subagent_update', sessionId: 'child-1', state: { state: 'idle' } });
+    return { stopReason: 'end_turn' };
+  }
   // "sub-state running", "sub-state unknown" (its thread was unloaded), "sub-state" (only named, no state).
   if (cmd === 'sub-state') {
     update(s, {

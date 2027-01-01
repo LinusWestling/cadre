@@ -489,6 +489,8 @@ export class LiveSessionRegistry implements SessionRegistry {
     title: string,
     extra?: { agentType?: string; model?: string; effort?: string; named?: boolean },
   ): string {
+    // Deleted while its CLI went on: what it starts belongs to the chat above.
+    if (this.#store.get(parent.summary.id) !== parent) parent = this.#modeOwner(parent);
     const existing = this.#store
       .all()
       .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);

@@ -510,7 +510,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#screen.write('\x1bc');
     this.gate.ready = false;
     this.#setState('starting', statusLine);
-    this.#spawn();
+    this.#delivery.restart(() => this.#spawn());
   }
 
   /** The transcript names the model behind each reply: follows a `/model` typed in the terminal. */

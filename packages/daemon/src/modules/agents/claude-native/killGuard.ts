@@ -7,91 +7,126 @@
 const WITH_VALUE = 'FGPUdgtu';
 /** Shell words that can stand before a command. */
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{']);
-/** Commands that run the command in their arguments. */
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'timeout', 'xargs']);
+/** Commands that run the command in their arguments, with their options that take a value. */
+const WRAPPERS: Record<string, string> = {
+  sudo: 'CghpRrTtUu',
+  env: 'CPSu',
+  command: '',
+  exec: 'a',
+  nohup: '',
+  time: '',
+  timeout: 'ks',
+  xargs: 'EIJLnPRSs',
+};
 const SHELLS = new Set(['sh', 'bash', 'zsh']);
 
-/** One pass over the lines: this runs before every shell command, and some carry whole files. */
-function withoutHeredocs(line: string): string {
-  const out: string[] = [];
-  let tag: string | undefined;
-  for (const l of line.split('\n')) {
-    if (tag !== undefined) {
-      if (l.trim() === tag) tag = undefined;
-      continue;
-    }
-    out.push(l);
-    const m = /(?<!<)<<-?[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([^\s'"<>;&|()]+))/.exec(l);
-    tag = m?.[1] ?? m?.[2] ?? m?.[3];
-  }
-  return out.join('\n');
-}
-
 /**
- * The simple commands of a shell line as words, without redirections and comments. A `$(…)` inside double
- * quotes is a command too. Good enough for commands as agents write them, not a full shell parser.
+ * The simple commands of a shell text as words, without redirections, comments and heredoc bodies. What
+ * stands in `$(…)` or backticks is a command of its own. One pass: this runs before every shell command,
+ * and some carry whole files. Good enough for commands as agents write them, not a full shell parser.
  */
 function commands(text: string): string[][] {
-  const out: string[][] = [[]];
+  let words: string[] = [];
+  const out = [words];
   let word: string | undefined;
-  let fileNext = false;
+  /** What the next word is when it is not an argument. */
+  let role: 'file' | 'heredoc' | undefined;
+  let quoted = false;
+  const heredocs: string[] = [];
+  /** Commands around the substitution or subshell being read. */
+  const outer: { words: string[]; word: string | undefined; quoted: boolean; close: string }[] = [];
   const end = () => {
     if (word === undefined) return;
-    if (!fileNext) out.at(-1)?.push(word);
-    fileNext = false;
+    if (role === 'heredoc') heredocs.push(word);
+    else if (!role) words.push(word);
+    role = undefined;
     word = undefined;
   };
   const next = () => {
     end();
-    fileNext = false;
-    out.push([]);
+    role = undefined;
+    words = [];
+    out.push(words);
   };
-  /** Open `$(` in double quotes: how deep in parentheses each one started. */
-  const quoted: number[] = [];
-  let depth = 0;
-  let inQuotes = false;
+  const open = (close: string) => {
+    outer.push({ words, word: word ?? '', quoted, close });
+    word = undefined;
+    quoted = false;
+    next();
+  };
+  const close = () => {
+    end();
+    role = undefined;
+    const back = outer.pop();
+    if (back) ({ words, word, quoted } = back);
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i] as string;
-    if (inQuotes) {
-      word ??= '';
-      if (c === '"') inQuotes = false;
-      else if (c === '\\') word += text[++i] ?? '';
-      else if (c === '$' && text[i + 1] === '(') {
-        i++;
-        quoted.push(depth++);
-        inQuotes = false;
-        next();
-      } else word += c;
-    } else if (c === '"') {
-      word ??= '';
-      inQuotes = true;
-    } else if (c === "'") {
-      const close = text.indexOf("'", i + 1);
-      const to = close < 0 ? text.length : close;
-      word = (word ?? '') + text.slice(i + 1, to);
-      i = to;
-    } else if (c === '\\') {
+    if (c === '\\') {
       i++;
       if (text[i] !== '\n') word = (word ?? '') + (text[i] ?? '');
+    } else if (c === '$' && text[i + 1] === '(') {
+      i++;
+      open(')');
+    } else if (c === '`') {
+      if (outer.at(-1)?.close === '`') close();
+      else open('`');
+    } else if (c === '"') {
+      word ??= '';
+      quoted = !quoted;
+    } else if (quoted) word = (word ?? '') + c;
+    else if (c === "'") {
+      const to = text.indexOf("'", i + 1);
+      word = (word ?? '') + text.slice(i + 1, to < 0 ? text.length : to);
+      i = to < 0 ? text.length : to;
     } else if (c === '#' && word === undefined) {
-      while (i + 1 < text.length && text[i + 1] !== '\n') i++;
+      const to = text.indexOf('\n', i);
+      i = (to < 0 ? text.length : to) - 1;
     } else if (c === '>' || c === '<' || (c === '&' && text[i + 1] === '>')) {
       if (word !== undefined && /^\d+$/.test(word)) word = undefined; // the 2 of `2>`
       end();
-      while (/[<>&|]/.test(text[i + 1] ?? '')) i++;
-      fileNext = true;
-    } else if (/[;&|\n()`]/.test(c)) {
+      let op = c;
+      while (/[<>&|]/.test(text[i + 1] ?? '')) op += text[++i];
+      if (op === '<<' && text[i + 1] === '-') i++;
+      role = op === '<<' ? 'heredoc' : 'file';
+    } else if (c === '(') open(')');
+    else if (c === ')') {
+      if (outer.at(-1)?.close === ')') close();
+      else next();
+    } else if (c === '\n') {
       next();
-      if (c === '(') depth++;
-      else if (c === ')' && --depth === quoted.at(-1)) {
-        quoted.pop();
-        inQuotes = true; // back in the quotes around `$(…)`
+      for (const tag of heredocs.splice(0)) {
+        while (i < text.length) {
+          const to = text.indexOf('\n', i + 1);
+          const line = text.slice(i + 1, to < 0 ? text.length : to);
+          i = to < 0 ? text.length : to;
+          if (line.trim() === tag) break;
+        }
       }
-    } else if (/\s/.test(c)) end();
+    } else if (/[;&|]/.test(c)) next();
+    else if (/\s/.test(c)) end();
     else word = (word ?? '') + c;
   }
   end();
   return out;
+}
+
+const base = (word: string | undefined) => word?.split('/').at(-1) ?? '';
+
+/** The words from the program that really runs: past `VAR=x`, `then`, `sudo -u root`, `xargs -n 1`, … */
+function program(words: string[]): string[] {
+  let i = 0;
+  const skip = () => {
+    while (i < words.length && (KEYWORDS.has(words[i] as string) || /^\w+=/.test(words[i] as string))) i++;
+  };
+  skip();
+  while (Object.hasOwn(WRAPPERS, base(words[i]))) {
+    const name = base(words[i++]);
+    for (; /^-/.test(words[i] ?? ''); i++) if (WRAPPERS[name]?.includes(words[i]?.at(-1) ?? '')) i++;
+    if (name === 'timeout') i++;
+    skip();
+  }
+  return words.slice(i);
 }
 
 /** The first option that stands after a pattern, if any. */
@@ -107,9 +142,6 @@ function lateOption(args: string[]): string | undefined {
   return args.slice(i + 1).find((a) => /^-./.test(a));
 }
 
-const base = (word: string | undefined) => word?.split('/').at(-1) ?? '';
-const isKill = (word: string | undefined) => ['pkill', 'pgrep'].includes(base(word));
-
 /**
  * Why this command would hit unrelated processes, or undefined when it is fine. `pgrep` counts too: its
  * list is as wrong, and usually goes to `kill`.
@@ -120,24 +152,20 @@ export function unsafeKill(
 ): string | undefined {
   // Linux reads options anywhere. Windows has no pkill.
   if (platform !== 'darwin' || !/\bp(kill|grep)\b/.test(command)) return undefined;
-  for (const words of commands(withoutHeredocs(command))) {
-    let at = words.findIndex((w) => !KEYWORDS.has(w) && !/^\w+=/.test(w));
-    if (WRAPPERS.has(base(words[at])))
-      at = words.findIndex((w, i) => i > at && (isKill(w) || SHELLS.has(base(w))));
-    if (at < 0) continue;
-    const args = words.slice(at + 1);
-    if (SHELLS.has(base(words[at]))) {
-      const script = args[args.findIndex((a) => /^-[a-z]*c$/.test(a)) + 1];
-      const inner = script && script !== args[0] ? unsafeKill(script, platform) : undefined;
+  for (const words of commands(command)) {
+    const [path, ...args] = program(words);
+    const name = base(path);
+    if (SHELLS.has(name)) {
+      const at = args.findIndex((a) => /^-[a-z]*c$/.test(a));
+      const inner = at < 0 ? undefined : unsafeKill(args[at + 1] ?? '', platform);
       if (inner) return inner;
-      continue;
     }
-    const late = isKill(words[at]) ? lateOption(args) : undefined;
+    const late = name === 'pkill' || name === 'pgrep' ? lateOption(args) : undefined;
     if (late)
       return (
-        `Not run: on macOS ${base(words[at])} reads "${late}" after the pattern as one more pattern, and that ` +
+        `Not run: on macOS ${name} reads "${late}" after the pattern as one more pattern, and that ` +
         `matches unrelated processes, including every agent session. Put all options before the pattern ` +
-        `(${base(words[at])} -n -f "pattern"), or use the process id you started.`
+        `(${name} -n -f "pattern"), or use the process id you started.`
       );
   }
   return undefined;

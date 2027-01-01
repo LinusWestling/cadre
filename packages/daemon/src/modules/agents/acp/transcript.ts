@@ -37,8 +37,8 @@ const textOf = (b: AcpContentBlock | null | undefined): string =>
  * One instance per ACP session (the parent and each sub-agent child).
  */
 export class Transcript {
-  readonly sink: BackendSink;
-  readonly sessionId: string;
+  sink: BackendSink;
+  sessionId: string;
   readonly cwd: string;
   #agentMsg: { id: string; at: string; text: string } | null = null;
   #thought: { id: string; at: string; text: string } | null = null;
@@ -49,6 +49,16 @@ export class Transcript {
     this.sessionId = sessionId;
     this.cwd = cwd;
     this.sink = sink;
+  }
+
+  /** Go on in another session (the user deleted this one), with the reply that is still coming in. */
+  moveTo(sessionId: string, sink: BackendSink): void {
+    this.sessionId = sessionId;
+    this.sink = sink;
+    this.#thought = null;
+    this.#plan = null;
+    this.#tools.clear();
+    if (this.#agentMsg) sink.item('append', { kind: 'agent', ...this.#agentMsg, streaming: true });
   }
 
   /** End streaming items (turn ended or a user message arrives). */
