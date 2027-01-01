@@ -186,7 +186,7 @@ Every session gets the hub MCP server. Through it an agent can:
 - Or let the phone app reach this computer directly, through Tailscale or Cloudflare. All three start the same way:
   Settings → Remote & devices → Pair phone, pick the method, scan the QR and compare the words. Get
   push notifications: a request only the user can answer (or the parent agent did not answer within two minutes), and a session that is finished with everything it started. The computer stays awake while remote
-  access is on or a Connect phone is paired. Paired phones can be revoked. The iOS and Android apps are for
+  access is on or a Connect phone is paired. Paired phones can be revoked. There is no browser access. The phone app is for
   chatting with agents: start sessions, prompt them, answer approvals and watch
   usage. Chats you opened stay in memory, so going back to one shows it at once and loads only what is new. The
   phone closes its connection while the app is not on screen and catches up on return. Files an agent links open there too. Review, dev servers,
