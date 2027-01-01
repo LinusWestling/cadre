@@ -493,6 +493,22 @@ describe('ACP sessions against the fixture agent', () => {
     await reg.prompt(s.id, 'sub-state unknown', 'desktop');
     await waitIdle(reg, s.id);
     expect(reg.get(child)?.state).toBe('stopped');
+    await reg.archive(child, true);
+    // Its result came after all: that counts, also when it was put away meanwhile.
+    await reg.prompt(s.id, 'sub-state idle', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ state: 'done', statusLine: undefined });
+    expect(reg.get(child)?.archived).toBeUndefined();
+
+    // Deleted by the user, then continued: a new session that also ends.
+    await reg.close(child);
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    const again = reg.list({ parentId: s.id }).find((c) => c.state === 'running');
+    expect(again).toBeDefined();
+    await reg.prompt(s.id, 'sub-state idle', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(again?.id ?? '')?.state).toBe('done');
   });
 
   it('a sub-agent first named during a turn is not left working', async () => {

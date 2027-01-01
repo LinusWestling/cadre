@@ -129,7 +129,9 @@ export class SubagentSessions {
     if (child.live) return;
     child.live = true;
     // The registry takes it out of the archive and marks it running (its sink ignores an archived session).
-    this.#sink.subSession(agentId, child.title);
+    const id = this.#sink.subSession(agentId, child.title);
+    // The user deleted it: it goes on in a new one.
+    if (id !== child.id) Object.assign(child, { id, sink: this.#sink.childSink(id) });
     child.sink.state('running');
     const file =
       child.tail?.path ?? (transcriptPath ? subagentFile(subagentDirFor(transcriptPath), agentId) : null);

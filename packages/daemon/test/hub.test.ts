@@ -930,7 +930,7 @@ describe('hub MCP server through the stdio shim', () => {
   });
 
   describe('CLI sub-agents', () => {
-    const emit = (r: Rig, id: string, state: 'running' | 'idle' | 'done') => {
+    const emit = (r: Rig, id: string, state: 'running' | 'idle' | 'done' | 'starting') => {
       r.sessions.setState(id, state);
       r.ctx.bus.emit('session.updated', r.sessions.get(id) as SessionSummary);
     };
@@ -964,6 +964,15 @@ describe('hub MCP server through the stdio shim', () => {
       // The last one below it ends while the chat is idle: no later turn is needed to put it away.
       emit(r, inner.id, 'done');
       await eventually(() => r.sessions.get(outer.id)?.archived === true);
+    });
+    it('a finished one the CLI names while it starts is archived once it is up', async () => {
+      const r = await rig();
+      const parent = await r.session({});
+      emit(r, parent.id, 'starting');
+      const sub = await r.session({ parentId: parent.id, origin: 'subagent' });
+      emit(r, sub.id, 'done');
+      emit(r, parent.id, 'idle');
+      await eventually(() => r.sessions.get(sub.id)?.archived === true);
     });
     it('autoArchive off leaves them in the tree', async () => {
       const r = await rig();

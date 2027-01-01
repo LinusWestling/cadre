@@ -377,6 +377,16 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     expect(reg.get(inner)).toMatchObject({ state: 'waiting' });
     expect(reg.get(outer)).toMatchObject({ state: 'done' });
     for (const id of [outer, inner]) expect(reg.get(id)?.archived).toBeUndefined();
+
+    // Being deleted: what its CLI still reports about it brings nothing back.
+    const leaf = sink.childSink(inner).subSession('four', 'Four');
+    await reg.archive(outer, true);
+    const closing = reg.close(inner);
+    sink.childSink(outer).subSession('two', 'Two');
+    sink.childSink(inner).subSession('four', 'Four');
+    expect(reg.get(outer)).toMatchObject({ archived: true, state: 'done' });
+    await closing;
+    for (const id of [inner, leaf]) expect(reg.get(id)).toBeUndefined();
   });
 
   it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {

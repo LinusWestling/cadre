@@ -280,7 +280,7 @@ export class HubReports {
 
   /**
    * CLI sub-agents (origin 'subagent') have no process of their own and stay `done` in the tree
-   * forever. When their parent's turn ends (running -> idle) the finished ones are archived,
+   * forever. When their parent's turn or start ends the finished ones are archived,
    * behind the same `hub.autoArchive` setting as hub children. A sub-agent that finishes after
    * its parent went idle is archived right away.
    */
@@ -295,7 +295,7 @@ export class HubReports {
       while (chat?.origin === 'subagent')
         chat = chat.parentId ? this.#d.sessions.get(chat.parentId) : undefined;
       if (chat?.state === 'idle' && DONE_STATES.includes(s.state)) parentId = chat.id;
-    } else if (s.state === 'idle' && (prev === 'running' || prev === 'waiting')) {
+    } else if (s.state === 'idle' && (prev === 'starting' || prev === 'running' || prev === 'waiting')) {
       parentId = s.id;
     }
     if (!parentId) return;

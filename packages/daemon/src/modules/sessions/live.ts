@@ -493,9 +493,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       .all()
       .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);
     // The session is being put away: what its CLI still reports goes straight to the archive with it.
-    const owner = this.#modeOwner(parent);
-    const putAway = parent.closing || owner.closing || !!owner.summary.archived;
-    if (existing && (putAway || extra?.named)) return existing.summary.id;
+    const putAway = this.#beingClosed(parent) || !!this.#modeOwner(parent).summary.archived;
+    if (existing && (putAway || existing.closing || extra?.named)) return existing.summary.id;
     // It works below a finished sub-agent that was put away alone: that one is back too, or its tree stays hidden.
     if (!putAway && !extra?.named) this.#reopen(parent);
     if (existing) {
@@ -534,6 +533,13 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#deps.bus.emit('session.created', e.summary);
     this.#store.save(e);
     return summary.id;
+  }
+
+  /** It, or a session above it up to the one whose CLI runs it, is being closed. */
+  #beingClosed(e: Entry): boolean {
+    if (e.closing) return true;
+    const above = e.childExternalId && e.summary.parentId && this.#store.get(e.summary.parentId);
+    return !!above && this.#beingClosed(above);
   }
 
   #unarchive(e: Entry): boolean {

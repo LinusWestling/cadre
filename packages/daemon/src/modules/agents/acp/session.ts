@@ -66,6 +66,8 @@ export class AcpSession implements BackendSession {
   #childCancel = new Set<string>();
   /** Sub-agents not known to work: they ended, or the CLI only named them (after a resume). */
   readonly #childEnded = new Set<string>();
+  /** Sub-agents unloaded while they worked: a result can still follow. */
+  readonly #childLost = new Set<string>();
   #permissions = new AcpPermissions();
   #config: SessionConfig;
   #queue: Turn[] = [];
@@ -588,12 +590,18 @@ export class AcpSession implements BackendSession {
             unknown: 'stopped',
           };
           const next = map[st] ?? 'running';
+          const lost = this.#childLost.delete(s.sessionId);
+          const continued = !ended && this.#childEnded.delete(s.sessionId);
+          // Continued after it had finished, or its result came late: it may be archived by now, and this
+          // brings it back. One the user deleted gets a new session.
+          if (continued || (lost && ended)) {
+            const id = t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+            if (id !== child.sessionId) child = this.#transcript(s.sessionId, id, t.sink.childSink(id));
+          }
           if (ended) {
             child.endTurn();
             this.#childEnded.add(s.sessionId);
-          } else if (this.#childEnded.delete(s.sessionId)) {
-            // Continued after it had finished: it may be archived by now, and this brings it back.
-            t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+            if (st === 'unknown') this.#childLost.add(s.sessionId);
           }
           const err = s.state.stopReason === 'error';
           child.sink.state(
