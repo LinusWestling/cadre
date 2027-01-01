@@ -392,6 +392,10 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
     await reg.close(outer);
     const next = orphan.subSession('two', 'Two');
     expect(reg.get(next)).toMatchObject({ parentId: s.id, state: 'running' });
+    // The one above it goes on too: the same sub-agent is not listed twice.
+    const replaced = sink.subSession('one', 'One');
+    expect(replaced).not.toBe(outer);
+    expect(sink.childSink(replaced).subSession('two', 'Two')).toBe(next);
   });
 
   it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {

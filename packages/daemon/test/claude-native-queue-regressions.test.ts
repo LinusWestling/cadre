@@ -26,6 +26,8 @@ interface Rig {
   pty: FakePty;
   sinkLog: ReturnType<typeof recordingSink>['log'];
   terminals: TerminalService;
+  /** The next process cannot start. */
+  spawnFails: boolean;
 }
 
 const rigs: Rig[] = [];
@@ -44,7 +46,10 @@ async function rig(queueMs = 3000): Promise<Rig> {
     dataDir: tempDirSync(),
     baseUrl: () => 'http://127.0.0.1:1',
     resolveLaunch: () => ({ command: 'claude', args: [], mock: true }),
-    spawn: () => pty,
+    spawn: () => {
+      if (rigs.some((x) => x.pty === pty && x.spawnFails)) throw new Error('no pty');
+      return pty;
+    },
     timing: {
       settleMs: 5,
       confirmMs: 100,
@@ -65,7 +70,7 @@ async function rig(queueMs = 3000): Promise<Rig> {
     { hook_event_name: 'SessionStart', session_id: 'claude-1', source: 'startup' },
     signal(),
   );
-  const r: Rig = { session, pty, sinkLog, terminals };
+  const r: Rig = { session, pty, sinkLog, terminals, spawnFails: false };
   rigs.push(r);
   return r;
 }
@@ -468,6 +473,44 @@ describe('Claude native restart', () => {
     await until(() => r.pty.written.slice(before).some((w) => w.includes('second')));
     await submit(r, 'second');
     await sent;
+  });
+
+  it('does not type a phone’s queued message into the new process once the phone lost its access', async () => {
+    const r = await rig();
+    await submit(r, 'first');
+    let access: false | 'full' = 'full';
+    const sent = r.session.prompt('from the phone', 'device', {
+      itemId: 'phone',
+      whileWorking: 'queue',
+      canDeliver: () => access,
+    });
+    await until(() => r.pty.written.at(-1) === '\r');
+    await tick(150);
+    access = false;
+    await r.session.setMode('plan');
+    const before = r.pty.written.length;
+    const refused = expect(sent).rejects.toMatchObject({ cancelled: true });
+    await r.session.onHook({ hook_event_name: 'Stop' }, signal());
+    await until(() => r.pty.killed);
+    r.pty.emit(tui());
+    await r.session.onHook({ hook_event_name: 'SessionStart', source: 'resume' }, signal());
+    await refused;
+    await tick(100);
+    expect(r.pty.written.slice(before)).toEqual([]);
+  });
+
+  it('a message in Claude’s queue fails visibly when the new process cannot start', async () => {
+    const r = await rig();
+    await submit(r, 'first');
+    const sent = r.session.prompt('second', 'desktop', { itemId: 'second', whileWorking: 'queue' });
+    const refused = expect(sent).rejects.toThrow('no pty');
+    await until(() => r.pty.written.at(-1) === '\r');
+    await tick(150);
+    r.spawnFails = true;
+    const switched = expect(r.session.setModel('haiku')).rejects.toThrow('no pty');
+    await r.session.onHook({ hook_event_name: 'Stop' }, signal());
+    await switched;
+    await refused;
   });
 
   it('a late SessionEnd from the replaced process does not hold messages for ever', async () => {

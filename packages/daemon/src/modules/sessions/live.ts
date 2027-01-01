@@ -491,11 +491,13 @@ export class LiveSessionRegistry implements SessionRegistry {
   ): string {
     // Deleted while its CLI went on: what it starts belongs to the chat above.
     if (this.#store.get(parent.summary.id) !== parent) parent = this.#modeOwner(parent);
+    // At any depth: it can stand under the chat since the one above it was deleted.
+    const cli = this.#modeOwner(parent);
     const existing = this.#store
       .all()
-      .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);
+      .find((x) => x.childExternalId === childExternalId && this.#modeOwner(x) === cli);
     // The session is being put away: what its CLI still reports goes straight to the archive with it.
-    const putAway = this.#beingClosed(parent) || !!this.#modeOwner(parent).summary.archived;
+    const putAway = this.#beingClosed(parent) || !!cli.summary.archived;
     if (existing && (putAway || existing.closing || extra?.named)) return existing.summary.id;
     // It works below a finished sub-agent that was put away alone: that one is back too, or its tree stays hidden.
     if (!putAway && !extra?.named) this.#reopen(parent);

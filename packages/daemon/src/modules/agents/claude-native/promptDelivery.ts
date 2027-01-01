@@ -52,7 +52,23 @@ interface Held {
   dropped: boolean;
   /** Wants the running turn stopped first: by the follow-up setting, or by Send now. */
   interrupt?: 'setting' | 'now';
+  canDeliver?: PromptHooks['canDeliver'];
   delivery?: TrackedPrompt;
+}
+
+/** `canDeliver` is read before every step that could interrupt or type: a phone can lose its access meanwhile. */
+function hold(canDeliver: PromptHooks['canDeliver'], delivery: TrackedPrompt | undefined): Held {
+  let stopped = false;
+  return {
+    get dropped() {
+      return stopped || canDeliver?.() === false;
+    },
+    set dropped(value) {
+      stopped = value;
+    },
+    canDeliver,
+    ...(delivery ? { delivery } : {}),
+  };
 }
 
 interface TrackedPrompt {
@@ -67,6 +83,8 @@ interface Confirm {
   resolve: () => void;
   /** Typed during a turn: Claude holds it in its own queue and submits it later. */
   queuedInClaude: boolean;
+  /** Asked again when Claude's queue is lost and this is typed anew. */
+  canDeliver?: PromptHooks['canDeliver'];
   delivery?: TrackedPrompt;
 }
 
@@ -144,24 +162,14 @@ export class PromptDelivery {
           reject,
         }
       : undefined;
-    let stopped = false;
-    const held: Held = {
-      // Read before every step that could interrupt or type: a phone can lose its access while this waits.
-      get dropped() {
-        return stopped || hooks?.canDeliver?.() === false;
-      },
-      set dropped(value) {
-        stopped = value;
-      },
-      delivery,
-      interrupt:
-        hooks?.whileWorking === 'interrupt' &&
-        this.#host.state() === 'running' &&
-        !this.#interrupting &&
-        !isSideQuestion(clean)
-          ? 'setting'
-          : undefined,
-    };
+    const held = hold(hooks?.canDeliver, delivery);
+    if (
+      hooks?.whileWorking === 'interrupt' &&
+      this.#host.state() === 'running' &&
+      !this.#interrupting &&
+      !isSideQuestion(clean)
+    )
+      held.interrupt = 'setting';
     this.#held.add(held);
     void this.#serialize(async () => {
       try {
@@ -252,7 +260,7 @@ export class PromptDelivery {
       // Restore prompts that Claude dropped before advancing past them in the queue.
       const replay = this.#replay.shift();
       if (replay) {
-        const input: Held = { dropped: false, ...(replay.delivery ? { delivery: replay.delivery } : {}) };
+        const input = hold(replay.canDeliver, replay.delivery);
         this.#held.add(input);
         try {
           await this.#inject(replay.text, replay.from, input, replay.delivery?.sent);
@@ -294,9 +302,11 @@ export class PromptDelivery {
     const replay = this.#replay.splice(0);
     try {
       spawn();
-    } finally {
-      this.#replay.push(...replay);
+    } catch (error) {
+      for (const c of replay) c.delivery?.reject(error);
+      throw error;
     }
+    this.#replay.push(...replay);
     if (replay.length) void this.#serialize(() => this.#prepare({ dropped: false }, false)).catch(() => {});
   }
 
@@ -392,6 +402,7 @@ export class PromptDelivery {
           from,
           resolve,
           queuedInClaude,
+          canDeliver: held.canDeliver,
           delivery: queuedInClaude ? held.delivery : undefined,
         };
         this.#confirms.add(confirm);

@@ -34,7 +34,7 @@ function commands(text: string): string[][] {
   let quoted = false;
   const heredocs: string[] = [];
   /** Commands around the substitution or subshell being read. */
-  const outer: { words: string[]; word: string | undefined; quoted: boolean; close: string }[] = [];
+  const outer: { words: string[]; word: string; role: typeof role; quoted: boolean; close: string }[] = [];
   const end = () => {
     if (word === undefined) return;
     if (role === 'heredoc') heredocs.push(word);
@@ -49,7 +49,7 @@ function commands(text: string): string[][] {
     out.push(words);
   };
   const open = (close: string) => {
-    outer.push({ words, word: word ?? '', quoted, close });
+    outer.push({ words, word: word ?? '', role, quoted, close });
     word = undefined;
     quoted = false;
     next();
@@ -58,7 +58,7 @@ function commands(text: string): string[][] {
     end();
     role = undefined;
     const back = outer.pop();
-    if (back) ({ words, word, quoted } = back);
+    if (back) ({ words, word, role, quoted } = back);
   };
   for (let i = 0; i < text.length; i++) {
     const c = text[i] as string;
@@ -113,6 +113,13 @@ function commands(text: string): string[][] {
 
 const base = (word: string | undefined) => word?.split('/').at(-1) ?? '';
 
+/** `-fu me`: the value of the option is the next word. In `-ume` it is in the same one. */
+function valueFollows(option: string, withValue: string): boolean {
+  if (option.startsWith('--')) return false;
+  const at = [...option].findIndex((c, n) => n > 0 && withValue.includes(c));
+  return at > 0 && at === option.length - 1;
+}
+
 /** The words from the program that really runs: past `VAR=x`, `then`, `sudo -u root`, `xargs -n 1`, … */
 function program(words: string[]): string[] {
   let i = 0;
@@ -122,7 +129,7 @@ function program(words: string[]): string[] {
   skip();
   while (Object.hasOwn(WRAPPERS, base(words[i]))) {
     const name = base(words[i++]);
-    for (; /^-/.test(words[i] ?? ''); i++) if (WRAPPERS[name]?.includes(words[i]?.at(-1) ?? '')) i++;
+    for (; /^-/.test(words[i] ?? ''); i++) if (valueFollows(words[i] as string, WRAPPERS[name] ?? '')) i++;
     if (name === 'timeout') i++;
     skip();
   }
@@ -136,8 +143,7 @@ function lateOption(args: string[]): string | undefined {
     const a = args[i] as string;
     if (a === '--') return undefined; // what follows is meant as patterns
     if (!/^-./.test(a)) break;
-    const at = [...a].findIndex((c, n) => n > 0 && WITH_VALUE.includes(c));
-    if (at === a.length - 1) i++; // its value is the next word
+    if (valueFollows(a, WITH_VALUE)) i++;
   }
   return args.slice(i + 1).find((a) => /^-./.test(a));
 }
