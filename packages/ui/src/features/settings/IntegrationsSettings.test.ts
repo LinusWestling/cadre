@@ -2,7 +2,7 @@ import type { Connector } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { IntegrationsSettings, usedBy } from './IntegrationsSettings.tsx';
+import { IntegrationsSettings, integrationSaved, usedBy } from './IntegrationsSettings.tsx';
 
 const testDraft = vi.fn();
 const observe = vi.fn();
@@ -15,7 +15,12 @@ const files: Connector = {
   env: [],
   headers: [],
 };
-const state = { connectors: [files] as Connector[] | undefined, detail: undefined as string | undefined };
+const state = {
+  connectors: [files] as Connector[] | undefined,
+  detail: undefined as string | undefined,
+  error: undefined as Error | undefined,
+  loading: false,
+};
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   useEffect: (mount: () => void) => mount(),
@@ -29,14 +34,14 @@ vi.mock('../../domains/connectors/IntegrationSetup.tsx', () => ({
   IntegrationSetup: ({ name }: { name?: string }) => `setup:${name}`,
 }));
 vi.mock('../../domains/connectors/data.ts', () => ({
-  useConnectors: () => ({ connectors: state.connectors, error: null, loading: false }),
+  useConnectors: () => ({ connectors: state.connectors, error: state.error, loading: state.loading }),
   useConnectorSwitches: () => ({ on: (c: Connector) => c.enabled, flip: () => {} }),
   useConnectorChecks: () => ({ checks: new Map(), testDraft, observe, record: () => {} }),
 }));
 const render = () => renderToStaticMarkup(createElement(IntegrationsSettings));
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(state, { connectors: [files], detail: undefined });
+  Object.assign(state, { connectors: [files], detail: undefined, error: undefined, loading: false });
 });
 
 it('lists what is connected and who uses it, without starting its command', () => {
@@ -75,4 +80,20 @@ it('names one automation and counts the rest', () => {
   ];
   expect(usedBy(jobs, 'files')).toBe('Used by One and 1 more');
   expect(usedBy(jobs, 'other')).toBeUndefined();
+});
+
+it('waits for a successful connector list before enabling import', () => {
+  const importButton = () => render().match(/(<button[^>]*>)\s*<svg[^>]*>.*?<\/svg> Import<\/button>/s)?.[1];
+  expect(importButton()).toBe('<button type="button" class="btn sm">');
+  state.loading = true;
+  expect(importButton()).toContain('disabled=""');
+  state.loading = false;
+  state.error = new Error('Can’t read connectors.json');
+  expect(importButton()).toContain('disabled=""');
+  expect(render()).toContain('Retry');
+});
+
+it('says saved when the connector stays off', () => {
+  expect(integrationSaved('Files', false)).toBe('Files saved.');
+  expect(integrationSaved('Files', true)).toContain('available in new sessions');
 });

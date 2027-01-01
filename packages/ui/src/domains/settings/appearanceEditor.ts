@@ -3,7 +3,7 @@ import type { AppearancePatch } from '../../state/appearance.ts';
 export interface Draft {
   patch: AppearancePatch;
   pending?: AppearancePatch;
-  result?: 'failed' | 'saved';
+  result?: 'failed';
 }
 
 export const cleanDraft: Draft = { patch: {} };
@@ -27,7 +27,7 @@ export function editDraft(draft: Draft, action: Action): Draft {
     case 'submit':
       return { pending: draft.patch, patch: {} };
     case 'saved':
-      return { patch: draft.patch, result: 'saved' };
+      return { patch: draft.patch };
     case 'failed':
       return { patch: draftChanges(draft), result: 'failed' };
     default:
@@ -45,7 +45,7 @@ export async function saveDraft(
     await commit(patch);
   } catch {
     dispatch('failed');
-    throw new Error('Could not save appearance. Please try again.');
+    throw new Error('Couldn’t save appearance.');
   }
   dispatch('saved');
 }

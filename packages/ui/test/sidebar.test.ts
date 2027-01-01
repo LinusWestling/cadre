@@ -78,6 +78,14 @@ it.skipIf(!chrome)(
       expect.soft(result.slashVisibility).toBe('hidden');
       expect.soft(result.slashFollowsResize).toBe(true);
       expect.soft(result.slashResizeStopped).toBe(true);
+      expect.soft(result.removal).toEqual({
+        steps: [
+          { left: ['b', 'c'], focus: 'b', errors: 0 },
+          { left: ['b', 'c'], focus: 'b', errors: 1 },
+          { left: ['b'], focus: 'add', errors: 1 },
+        ],
+        opened: [],
+      });
     } finally {
       await rm(dir, { recursive: true, maxRetries: 3 });
     }

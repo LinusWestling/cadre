@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_REPOS, repoPill } from './repoPill.ts';
+import { repoPill } from './repoPill.ts';
 
 const repo = { label: 'fitzap', path: '/dev/fitzap' };
 
@@ -8,8 +8,9 @@ describe('repoPill', () => {
     expect(repoPill('agent', repo, false)).toMatchObject({ text: 'fitzap', locked: true });
     expect(repoPill('agent', repo, false).title).toContain('/dev/fitzap');
   });
-  it('says All repos on the Agent tab only while no repository is open', () => {
-    expect(repoPill('agent', null, true)).toMatchObject({ text: ALL_REPOS, locked: true });
+  it('shows no selection or stays blank while restoring', () => {
+    expect(repoPill('agent', null, false)).toEqual({ text: 'Not selected', locked: true, title: undefined });
+    expect(repoPill('agent', null, true)).toMatchObject({ text: ' ', locked: true });
   });
   it('is the repository switcher on Code review and Preview', () => {
     expect(repoPill('review', repo, false)).toEqual({ text: 'fitzap', locked: false, title: '/dev/fitzap' });

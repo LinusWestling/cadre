@@ -132,7 +132,7 @@ describe('picking a pairing method', () => {
     const connect: ConnectStatus = { state: 'on', link: 'ready', needsPlan: false, phones: 4, maxPhones: 5 };
     expect(connectBlocked(connect)).toBeUndefined();
     expect(connectBlocked({ ...connect, state: 'off', phones: 0 })).toBeUndefined();
-    expect(connectBlocked({ ...connect, phones: 5 })).toContain('Up to 5 phones');
+    expect(connectBlocked({ ...connect, phones: 5 })).toContain('5 phones');
     expect(connectBlocked({ ...connect, state: 'no-storage' })).toContain('password store');
   });
 });

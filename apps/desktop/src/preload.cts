@@ -39,7 +39,8 @@ const bridge = {
   }),
   readAppearance: (): string | null => ipcRenderer.sendSync('desktop:readAppearance'),
   saveAppearance: (json: string): Promise<void> => ipcRenderer.invoke('desktop:saveAppearance', json),
-  pickFolder: (): Promise<string | null> => ipcRenderer.invoke('desktop:pickFolder'),
+  pickFolder: (purpose?: 'worktrees'): Promise<string | null> =>
+    ipcRenderer.invoke('desktop:pickFolder', purpose),
   /** The real quit. Call it only after the UI's own confirm; main asks the UI first via `onMenu({action:'quit'})`. */
   quit: (): void => ipcRenderer.send('desktop:quit'),
   openPath: (p: string): Promise<void> => ipcRenderer.invoke('desktop:openPath', p),

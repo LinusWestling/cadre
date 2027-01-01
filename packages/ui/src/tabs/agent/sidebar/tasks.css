@@ -60,13 +60,23 @@
 }
 .tl-row {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  min-width: 0;
   min-height: 40px;
   padding: var(--s2);
   border-radius: var(--r1);
   text-align: left;
+}
+.tl-row-wrap {
+  display: flex;
+  align-items: center;
+  border-radius: var(--r1);
+}
+.tl-row-wrap > .btn {
+  flex: none;
+  margin-right: var(--s1);
 }
 .tl-row .grow {
   min-width: 0;
@@ -75,7 +85,8 @@
   display: block;
 }
 .tl-back:hover,
-.tl-row:hover,
+.tl-row-wrap:hover,
+.tl-row-wrap:focus-within,
 .tl-item:hover,
 .tl-item:focus-within,
 .tl-text:not(:disabled):hover {
@@ -154,7 +165,7 @@
   margin: 5px var(--s1) 0 0;
 }
 @media (hover: hover) {
-  .tl-item:not(:hover):not(:focus-within) > .btn {
+  :is(.tl-item, .tl-row-wrap):not(:hover):not(:focus-within) > .btn {
     opacity: 0;
   }
 }

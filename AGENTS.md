@@ -188,7 +188,8 @@ in the app's Preview tab before anything else:
 - Run `npm run check:boundaries` before finishing. Never add to `scripts/boundaries-allowlist.json`; fix the import
   instead (the list only shrinks: stale entries fail too).
 - Branch from `origin/beta` and open the pull request against `beta` (D140). Every merge there releases the next
-  `X.Y.Z-beta.N` of Cadre Beta. Never open or merge a pull request into `main` unless the owner asks for exactly
+  `X.Y.Z-beta.N` of Cadre Beta. Both branches refuse direct pushes and need the owner's approval: never approve,
+  bypass or merge for them. Never open or merge a pull request into `main` unless the owner asks for exactly
   that in this conversation: it releases the official app. It accepts only `beta`, or `hotfix/...` for an urgent fix,
   which is then merged back into `beta`. `Version: X.Y.Z` in the description sets the version (D43).
 - CI (`.github/workflows/ci.yml`) builds shared first, then requires lint (including formatting), typecheck,

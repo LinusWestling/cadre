@@ -286,11 +286,7 @@ async function probeHttp(c: StoredConnector, timeoutMs: number): Promise<Connect
   if (!first.ok) return turnedAway(c, first);
   const init = await reply(first, 1);
   if (!init?.result)
-    return bad(
-      'not_mcp',
-      'That address did not answer as an MCP server.',
-      'Check the address: it usually ends in /mcp. An older server may need “older server (SSE)”.',
-    );
+    return bad('not_mcp', 'That address did not answer as an MCP server.', 'Check the server address.');
   const session = first.headers.get('mcp-session-id');
   const extra = { 'mcp-protocol-version': PROTOCOL, ...(session ? { 'mcp-session-id': session } : {}) };
   let tools: string[] = [];
@@ -321,7 +317,7 @@ async function probeSse(c: StoredConnector, timeoutMs: number): Promise<Connecto
       return bad(
         'not_mcp',
         'That address did not answer as an older (SSE) server.',
-        'Most servers today are not SSE: turn “older server (SSE)” off and test again.',
+        'Check the server address.',
       );
     return { ok: true, kind: 'ok', message: 'Connected.', tools: null };
   } finally {

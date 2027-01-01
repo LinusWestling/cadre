@@ -7,22 +7,22 @@ describe('prompt editor', () => {
   const disabled = { ...original, enabled: false };
   const edited = { ...original, text: 'Ask about tracking.' };
 
-  it('can save an edit, toggle or full restore, and skips unchanged drafts', () => {
-    expect(promptEdit(original, original, edited).canSave).toBe(true);
-    expect(promptEdit(original, original, disabled).canSave).toBe(true);
-    expect(promptEdit(disabled, disabled, original).canSave).toBe(true);
-    expect(promptEdit(original, original, original)).toEqual({ problem: '', canSave: false });
+  it('saves text edits and can restore default text while the prompt is disabled', () => {
+    expect(promptEdit(original, original, edited.text).canSave).toBe(true);
+    const disabledCustom = { ...edited, enabled: false };
+    expect(promptEdit(disabledCustom, disabledCustom, original.text).canSave).toBe(true);
+    expect(promptEdit(disabled, disabled, disabled.text)).toEqual({ problem: '', canSave: false });
   });
 
   it('explains why stale drafts and invalid text cannot be saved', () => {
     for (const saved of [disabled, edited]) {
-      expect(promptEdit(original, saved, { ...edited, text: 'A new draft' })).toMatchObject({
+      expect(promptEdit(original, saved, 'A new draft')).toMatchObject({
         canSave: false,
         problem: expect.stringContaining('changed'),
       });
     }
     for (const text of [' \n', 'x'.repeat(PROMPT_TEXT_MAX + 1), 'hello\0world']) {
-      expect(promptEdit(original, original, { ...original, text })).toMatchObject({
+      expect(promptEdit(original, original, text)).toMatchObject({
         canSave: false,
         problem: expect.stringMatching(/./),
       });

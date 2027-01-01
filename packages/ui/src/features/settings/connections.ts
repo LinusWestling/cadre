@@ -20,9 +20,8 @@ export interface Way {
   action?: 'connect' | 'add-key';
   /** There is a key to remove. */
   removable?: boolean;
+  refused?: boolean;
 }
-
-const REFUSED = 'Not accepted';
 
 const onKey = (info: AgentBackendInfo | undefined) =>
   !!info?.installed && info.login.status === 'signed-in' && info.login.method === 'api-key';
@@ -68,8 +67,11 @@ function keyWay(backend: BackendId | undefined, info: AgentBackendInfo | undefin
   if (!info) return { ...way, text: 'Not checked' };
   if (!info.installed && own) return { ...way, text: 'Not installed', action: 'connect' };
   // A key from the shell the app was started in is not ours to remove.
-  if (onKey(info)) return { ...way, active: true, text: saved ? 'In use' : 'In use, from your environment' };
-  if (saved) return { ...way, text: /signed-out|expired/.test(info.login.status) ? REFUSED : 'Saved' };
+  if (onKey(info)) return { ...way, active: true, text: saved ? 'In use' : 'From your environment' };
+  if (saved) {
+    const refused = info.login.status === 'signed-out' || info.login.status === 'expired';
+    return { ...way, refused, text: refused ? 'Not accepted' : 'Saved' };
+  }
   return info.installed ? { ...way, text: 'Not set', action: 'add-key' } : { ...way, text: 'Not set' };
 }
 
@@ -86,5 +88,5 @@ export function connectionWays(
 export function connectionLabel([account, key]: readonly [Way, Way]): string {
   const active = [account.active && account.text, key.active && 'API key'].filter(Boolean);
   if (active.length) return active.join(' · ');
-  return key.text === REFUSED ? 'API key not accepted' : account.text;
+  return key.refused ? 'API key not accepted' : account.text;
 }

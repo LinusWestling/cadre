@@ -1,7 +1,5 @@
 import type { TabId } from './app.tsx';
 
-export const ALL_REPOS = 'All repos';
-
 export interface RepoPill {
   text: string;
   /** Shown but not a switcher: the Agent tab spans every repository, a new session picks its own. */
@@ -11,8 +9,8 @@ export interface RepoPill {
 
 /**
  * The top bar's repository pill. On the Agent tab it is locked (a session's repository is chosen by opening that
- * session, a new one picks it in the composer) and names the repository or folder the open session works in, so
- * it is always visible; "All repos" only while there is none. On Code review and Preview it is the switcher.
+ * session, a new one picks it in the composer) and names the repository or folder the open session works in, or
+ * says that none is selected. On Code review and Preview it is the switcher. Blank while that is `restoring`.
  */
 export function repoPill(
   tab: TabId,
@@ -21,11 +19,9 @@ export function repoPill(
 ): RepoPill {
   if (tab === 'agent') {
     return {
-      text: repo?.label ?? ALL_REPOS,
+      text: repo?.label ?? (restoring ? ' ' : 'Not selected'),
       locked: true,
-      title: repo
-        ? `${repo.path} · open a session of another repository to switch`
-        : 'Sessions from every repository. Pick a new session’s repository in its composer.',
+      title: repo ? `${repo.path} · open a session of another repository to switch` : undefined,
     };
   }
   return {

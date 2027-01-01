@@ -1,3 +1,4 @@
+import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { RollingNumber } from '../../design/RollingNumber.tsx';
 import { useRemoteStatus } from '../../domains/remote/data.ts';
@@ -25,7 +26,7 @@ export function RemotePill() {
       onClick={() => openRemote()}
       data-testid="remote-pill"
     >
-      <span className={`dot ${dot}`} />
+      <Dot tone={dot} />
       <Icon name="phone" size="s" />
       {s.state === 'on' && s.connectedDevices > 0 && (
         <span className="n">

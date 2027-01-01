@@ -1,9 +1,12 @@
 import { APP_NAME, HUB_LIMITS, PROVIDER_IDS, PROVIDERS } from '@aieditor/shared';
 import { useState } from 'react';
+import { useAction } from '../../api/action.ts';
 import { Toggle } from '../../design/controls.tsx';
-import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
+import { Disclosure, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { useSettings } from '../../domains/settings/data.ts';
+import { desktop } from '../../state/desktop.ts';
 import { type LimitField, limitOptions } from './limitOptions.ts';
+import { SettingsReadStatus } from './SettingsReadStatus.tsx';
 
 function NumberLimit({
   label,
@@ -17,11 +20,10 @@ function NumberLimit({
   save: (value: number | null) => Promise<boolean>;
 }) {
   return (
-    <label className="row wrap">
-      <span className="sm grow">{label}</span>
+    <SettingsRow label={label} control>
       <input
         key={value}
-        className="in settings-limit"
+        className="in"
         type="number"
         min={1}
         max={max}
@@ -42,23 +44,23 @@ function NumberLimit({
           if (next !== (value ?? null) && !(await save(next))) field.value = value?.toString() ?? '';
         }}
       />
-    </label>
+    </SettingsRow>
   );
 }
 
 export function LimitsSettings() {
-  const { settings, patch } = useSettings();
-  const [recovery, setRecovery] = useState(false);
+  const { settings, error: settingsError, reload: reloadSettings, patch } = useSettings();
   const [providers, setProviders] = useState(false);
   const [children, setChildren] = useState(false);
-  if (!settings) return <div className="t3">Loading…</div>;
+  const [saveArchive, savingArchive] = useAction((autoArchive: boolean) => patch({ hub: { autoArchive } }));
+  const [saveFolder, savingFolder] = useAction(async (choose: boolean) => {
+    const worktreeRoot = choose ? await desktop?.pickFolder('worktrees') : 'sibling';
+    if (worktreeRoot && worktreeRoot !== settings?.worktreeRoot) await patch({ worktreeRoot });
+  });
+  if (!settings) return <SettingsReadStatus error={settingsError} reload={reloadSettings} />;
 
-  const selectLimit = (field: LimitField, label: string, hint: string, testId?: string) => (
-    <label className="settings-row">
-      <span className="stack grow gap-1">
-        <b>{label}</b>
-        <span className="t3 xs">{hint}</span>
-      </span>
+  const selectLimit = (field: LimitField, label: string, hint: string | undefined, testId?: string) => (
+    <SettingsRow label={label} hint={hint} control>
       <select
         className="in"
         aria-label={label}
@@ -72,46 +74,77 @@ export function LimitsSettings() {
           </option>
         ))}
       </select>
-    </label>
+    </SettingsRow>
   );
 
   return (
     <>
       <SettingsGroup title="Usage & recovery">
-        <div className="settings-row" data-testid="auto-resume-parents">
-          <div className="stack grow gap-1">
-            <b>Resume after a limit reset</b>
-            <span className="t3 xs">
-              Parent sessions resume two minutes after reset while {APP_NAME} is open.
-            </span>
-          </div>
+        <SettingsRow
+          label="Resume after a limit reset"
+          hint={`Not sub-agents. ${APP_NAME} has to be open.`}
+          testId="auto-resume-parents"
+        >
           <Toggle
             on={settings.autoResumeParents}
             onChange={(on) => void patch({ autoResumeParents: on })}
             label="Resume after a limit reset"
           />
-        </div>
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Process memory">
-        {selectLimit('idleSleepMin', 'Close idle agents', 'Keep the chat available.', 'idle-sleep')}
-        {selectLimit('memoryLimitMb', 'Memory limit per agent', 'Includes child processes.', 'memory-limit')}
+        {selectLimit('idleSleepMin', 'Close idle agents', undefined, 'idle-sleep')}
+        {selectLimit(
+          'memoryLimitMb',
+          'Memory limit per agent',
+          'Closes idle agents above this limit. May warn working agents at twice the limit.',
+          'memory-limit',
+        )}
         {selectLimit(
           'memoryStopMb',
-          'Stop a working agent',
-          'Restart with the same conversation.',
+          'Restart working agents',
+          'Critical memory pressure can restart agents unless all three limits are off.',
           'memory-stop',
         )}
-        <Disclosure label="How memory recovery works" open={recovery} onToggle={() => setRecovery(!recovery)}>
-          <p className="m0 t3 xs">
-            After three stops within an hour the agent waits for you. System memory pressure can restart the
-            largest working agent even if you choose Never.
-          </p>
-          <p className="m0 t3 xs">
-            When an idle agent closes, your next message resumes the chat. An idle agent over its memory limit
-            restarts. At twice that limit, {APP_NAME} asks a working agent to free memory and stops processes
-            it left behind.
-          </p>
-        </Disclosure>
+      </SettingsGroup>
+      <SettingsGroup title="Worktrees">
+        <SettingsRow
+          label="Location"
+          hint={
+            settings.worktreeRoot === 'sibling' ? (
+              'Beside each repository'
+            ) : (
+              <span className="stack">
+                <span className="ell" title={settings.worktreeRoot}>
+                  {settings.worktreeRoot}
+                </span>
+              </span>
+            )
+          }
+        >
+          {desktop?.pickFolder && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={savingFolder}
+              aria-label="Choose worktree folder"
+              onClick={() => void saveFolder(true)}
+            >
+              Choose
+            </button>
+          )}
+          {settings.worktreeRoot !== 'sibling' && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={savingFolder}
+              aria-label="Reset worktree folder"
+              onClick={() => void saveFolder(false)}
+            >
+              Reset
+            </button>
+          )}
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Concurrency">
         <Disclosure
@@ -128,11 +161,17 @@ export function LimitsSettings() {
               save={(value) => patch({ providerConcurrency: { [provider]: value } })}
             />
           ))}
-          <p className="m0 t3 xs">
-            Each cap counts sessions and sub-agents across its provider’s backends. Blank means unlimited.
-          </p>
+          <p className="m0 t3 xs">Includes sub-agents and all connection types.</p>
         </Disclosure>
         <Disclosure label="Sub-agent limits" open={children} onToggle={() => setChildren(!children)}>
+          <SettingsRow label="Archive finished sub-agents" hint="Also asks the parent about idle ones.">
+            <Toggle
+              label="Archive finished sub-agents"
+              on={settings.hub.autoArchive}
+              disabled={savingArchive}
+              onChange={(on) => void saveArchive(on)}
+            />
+          </SettingsRow>
           {(
             [
               ['maxActive', 'Across all sessions'],
@@ -150,7 +189,7 @@ export function LimitsSettings() {
             />
           ))}
           <p className="m0 t3 xs">
-            Active work can finish after you lower a cap. Archive finished sessions to free slots.
+            Lowering a cap lets active work finish. Archiving finished sub-agents can free slots.
           </p>
         </Disclosure>
       </SettingsGroup>

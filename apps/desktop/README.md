@@ -93,7 +93,7 @@ Tailscale's port 443: turn remote access on in one of them.
 
 The Electron main process owns the choice in `crash-reports` under its app data folder and reads it before
 starting the daemon. The first-run step and the prompt for existing users start with the switch on and save
-only when the person presses Continue. Settings → Help can change that choice. Opt-out takes effect at once,
+only when the person presses Continue. Settings → Privacy can change that choice. Opt-out takes effect at once,
 including cancellation of in-flight requests. Nothing is queued on disk, retried or flushed on quit.
 
 Main sends the allowlisted error envelopes directly to Sentry. The renderer and daemon forward bounded

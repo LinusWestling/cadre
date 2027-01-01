@@ -1,7 +1,7 @@
-import { APP_NAME, type ConnectStatus, type RemoteProviderId, type RemoteStatus } from '@aieditor/shared';
+import { APP_NAME, type ConnectStatus, type RemoteProviderId } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
-import { Icon } from '../../design/Icon.tsx';
+import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useConnect, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useApp } from '../../state/app.tsx';
@@ -46,30 +46,41 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
 
   const blocked = connectBlocked(connect.data);
   return (
-    <div className="stack rmethods" data-testid="pair-methods" aria-busy={busy}>
-      {connect.data && (
-        <Method
-          name={`${APP_NAME} Connect`}
-          note={turningOn ? 'Turning on…' : (blocked ?? 'Pair with one QR. Works from anywhere.')}
-          disabled={busy || !!blocked}
-          onClick={() => void startRelay()}
-          testId="pair-connect"
-        />
-      )}
-      <Method
-        name="Tailscale"
-        note={on(status, 'tailscale') ?? 'Your private network'}
-        disabled={busy}
-        onClick={() => void startOwn('tailscale')}
-        testId="pair-tailscale"
-      />
-      <Method
-        name="Cloudflare"
-        note={on(status, 'cloudflare') ?? 'Your own domain'}
-        disabled={busy}
-        onClick={() => void startOwn('cloudflare')}
-        testId="pair-cloudflare"
-      />
+    <div data-testid="pair-methods" aria-busy={busy}>
+      <SettingsGroup title="Connection method">
+        {connect.data && (
+          <SettingsRow label={`${APP_NAME} Connect`} hint={blocked ?? 'Managed relay'}>
+            <button
+              type="button"
+              className="btn sm pri"
+              disabled={busy || !!blocked}
+              onClick={() => void startRelay()}
+              data-testid="pair-connect"
+              aria-label={`Select ${APP_NAME} Connect`}
+            >
+              {turningOn ? 'Starting…' : 'Select'}
+            </button>
+          </SettingsRow>
+        )}
+        {(['tailscale', 'cloudflare'] as const).map((provider) => (
+          <SettingsRow
+            key={provider}
+            label={providerNames[provider]}
+            hint={provider === 'tailscale' ? 'Private network' : 'Your own domain'}
+          >
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() => void startOwn(provider)}
+              data-testid={`pair-${provider}`}
+              aria-label={`Select ${providerNames[provider]}`}
+            >
+              Select
+            </button>
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
       {replace && (
         <ConfirmModal
           title={`Switch to ${providerNames[replace.to]}?`}
@@ -103,38 +114,5 @@ export function PairConnect({
       {status?.needsPlan && <Subscription needed />}
       <PairPanel route="connect" state={status?.pairing} onBack={onBack} onDone={onDone} />
     </div>
-  );
-}
-
-const on = (status: RemoteStatus, id: RemoteProviderId) =>
-  status.provider === id && status.state === 'on' ? 'On' : undefined;
-
-function Method({
-  name,
-  note,
-  disabled,
-  onClick,
-  testId,
-}: {
-  name: string;
-  note: string;
-  disabled: boolean;
-  onClick: () => void;
-  testId: string;
-}) {
-  return (
-    <button
-      type="button"
-      className="choice rmethod"
-      disabled={disabled}
-      onClick={onClick}
-      data-testid={testId}
-    >
-      <span className="choice-txt">
-        <span className="choice-lbl">{name}</span>
-        <span className="choice-desc">{note}</span>
-      </span>
-      <Icon name="cr" size="s" />
-    </button>
   );
 }

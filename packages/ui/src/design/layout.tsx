@@ -54,6 +54,36 @@ export function SettingsGroup({
   );
 }
 
+/** One setting: its name, a `hint` only when the name is not enough, and its control (`children`) on the right. */
+export function SettingsRow({
+  label,
+  hint,
+  icon,
+  children,
+  control = false,
+  testId,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  icon?: ReactNode;
+  children?: ReactNode;
+  /** The row is the `<label>` of its one native field (select, input). Not for a Toggle, which has its own. */
+  control?: boolean;
+  testId?: string | undefined;
+}) {
+  const Tag = control ? 'label' : 'div';
+  return (
+    <Tag className="settings-row" data-testid={testId}>
+      {icon}
+      <span className="stack grow gap-1">
+        <b>{label}</b>
+        {hint && <span className="t3 xs">{hint}</span>}
+      </span>
+      {children}
+    </Tag>
+  );
+}
+
 /** One collapsible group: label, a short count, and a body that can retain editable state while closed. */
 export function Disclosure({
   label,

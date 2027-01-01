@@ -210,7 +210,7 @@ export function Shell() {
       ) : (
         <TerminalDrawer />
       )}
-      {api.role === 'desktop' && <RemoteOverlay />}
+      {api.role === 'desktop' && settingsPage !== 'remote' && <RemoteOverlay />}
       {settings?.onboarded === true && <CrashReportPrompt />}
       <UpdatePrompt />
       <QuitModal />

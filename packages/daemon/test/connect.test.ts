@@ -83,8 +83,16 @@ it.each(['desktop', 'self'])('pairs, filters and durably revokes (%s)', async (b
   try {
     const pairing = await eventually(() => frames.find((f) => f.type === 'pairing'));
     expect(devices.list()).toHaveLength(0);
-    expect(devices.pendingList()[0]?.words).toEqual(pairing.words);
+    expect(await local('pairing.list')).toMatchObject({
+      ok: true,
+      result: [{ words: pairing.words, connect: true }],
+    });
+    expect(await local('pairing.list', {}, device)).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
     await devices.confirm(String(pairing.pairingId), true);
+    expect(await local('pairing.list')).toMatchObject({ ok: true, result: [] });
     const welcome = await eventually(() => frames.find((f) => f.type === 'welcome'));
     expect(welcome.role).toBe('device');
     expect(devices.access(String(welcome.deviceId))).toEqual({ access: 'full', locked: false });

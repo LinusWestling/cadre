@@ -1,4 +1,4 @@
-import { APP_NAME, type RecentRepo, type RepoInfo, type ThemePref } from '@aieditor/shared';
+import { APP_NAME, type RecentRepo, type RepoInfo } from '@aieditor/shared';
 import {
   createContext,
   type ReactNode,
@@ -35,8 +35,8 @@ interface AppState {
   setRepo: (r: RepoInfo | null) => void;
   /** Another checkout of `repo` that Code review and Preview show: the open chat's own, or one picked there. */
   checkout: Checkout | null;
-  /** Where the open chat works (null: no chat). Code review and Preview go there with it. */
-  chatPath: string | null;
+  /** Where the open chat works (null: no chat, undefined: not known yet). Code review and Preview go there with it. */
+  chatPath: string | null | undefined;
   followChat: (path: string | null) => void;
   /** Point Code review at a checkout by hand; one of another repository opens that repository. */
   showCheckout: (r: RepoInfo, base?: string) => void;
@@ -46,8 +46,6 @@ interface AppState {
   labelOf: (r: Labelled) => string;
   tab: TabId;
   setTab: (t: TabId) => void;
-  theme: ThemePref;
-  setTheme: (t: ThemePref) => void;
   appearance: Appearance;
   commitAppearance: (next: AppearancePatch) => Promise<void>;
   /** `action` adds one button to the toast (e.g. "Open chat"); pressing it also closes the toast. */
@@ -70,7 +68,7 @@ export function AppProvider({
   const [conn, setConn] = useState<ConnState>(api.state);
   const [repo, setRepoState] = useState<RepoInfo | null>(null);
   const [checkout, setCheckout] = useState<Checkout | null>(null);
-  const [chatPath, setChatPath] = useState<string | null>(null);
+  const [chatPath, setChatPath] = useState<string | null>();
   const [restoring, setRestoring] = useState(true);
   const [tab, setTabState] = useState<TabId>(() => {
     const t = localStorage.getItem(LAST_TAB);
@@ -177,12 +175,6 @@ export function AppProvider({
   }, []);
 
   const labelOf = useCallback((r: Labelled) => repoLabel(r, repos), [repos]);
-  const setTheme = useCallback(
-    (theme: ThemePref) => {
-      void commitAppearance({ theme }).catch(() => toast('Could not save the colour scheme.', 'error'));
-    },
-    [commitAppearance, toast],
-  );
   const value: AppState = {
     api,
     conn,
@@ -197,8 +189,6 @@ export function AppProvider({
     labelOf,
     tab,
     setTab,
-    theme: appearance.theme,
-    setTheme,
     appearance,
     commitAppearance,
     toast,
