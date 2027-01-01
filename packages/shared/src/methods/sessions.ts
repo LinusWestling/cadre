@@ -132,6 +132,8 @@ export const sessionMethods = {
       .object({
         repoId,
         provider: providerId,
+        /** Ignored. A window still open from before integrations stopped being a choice sends it. */
+        connectorScope: z.unknown().optional(),
         backend: backendId.optional(),
         mode: approvalMode.optional(),
         /** `main` checkout, a `new` worktree, or an existing worktree path. */
