@@ -1,7 +1,15 @@
 /* QuestionCard (Claude's AskUserQuestion). Imported by the component, so it needs no agent.css. */
 .qcard-q{font-weight:500;font-size:var(--t-md);line-height:1.45;overflow-wrap:anywhere}
-fieldset.seg.qcard-tabs{align-self:flex-start;flex-wrap:wrap;max-width:100%}
-.qcard-other{margin-left:calc(16px + var(--s2) + var(--s3))}
 
 .session-limit-input{width:5rem}
 .session-limit-overrides{flex:none;padding:var(--s2) var(--s3)}
+
+.guided .qcard-q{font-family:var(--skin-heading,var(--font));font-size:var(--t-lg);font-weight:600}
+.guided .choice-lbl{display:flex;align-items:center;gap:var(--s1h);flex-wrap:wrap}
+.guided .choice-lbl .chip{max-width:100%;height:auto;min-height:var(--ctl-sm);white-space:normal}
+.guided-progress{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.guided .guided-step{display:flex;align-items:center;width:100%;gap:var(--s2);border-top:1px solid var(--line);padding:var(--s2) var(--s3);min-height:var(--ctl);overflow-wrap:anywhere;font-size:var(--t-md)}
+.guided-step>:first-child{max-width:35%}
+.guided-answer{flex:1;min-width:0;font-weight:500;white-space:pre-wrap}
+.guided-step:hover:enabled{background:var(--hover)}
+.guided .guided-step:focus-visible,.guided .qcard-q:focus-visible{outline-offset:-2px}

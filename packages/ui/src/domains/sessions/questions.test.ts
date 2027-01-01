@@ -2,6 +2,7 @@ import type { AskQuestion } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import {
   answerOf,
+  answerSummary,
   buildAnswers,
   displayLabel,
   emptyDraft,
@@ -66,6 +67,21 @@ describe('AskUserQuestion drafts', () => {
     ds[1] = pickOption(feats, ds[1] ?? emptyDraft(), 'Calendars');
     expect(nextOpen(qs, ds, 0)).toBe(-1);
     expect(buildAnswers(qs, ds)).toEqual({ 'Which library?': 'dayjs', 'Which features?': 'Calendars' });
+  });
+
+  it('reviews earlier answers without changing later picks or stripping custom text', () => {
+    const drafts = [
+      pickOption(lib, emptyDraft(), 'date-fns (Recommended)'),
+      typeOther(feats, pickOption(feats, emptyDraft(), 'Locales'), 'ISO (Recommended)'),
+    ];
+    expect(answerSummary(lib, drafts[0] ?? emptyDraft())).toBe('date-fns');
+    expect(answerOf(lib, drafts[0] ?? emptyDraft())).toBe('date-fns (Recommended)');
+    drafts[0] = typeOther(lib, drafts[0] ?? emptyDraft(), 'luxon');
+    expect(answerSummary(feats, drafts[1] ?? emptyDraft())).toBe('Locales, ISO (Recommended)');
+    expect(buildAnswers([lib, feats], drafts)).toEqual({
+      'Which library?': 'luxon',
+      'Which features?': 'Locales, ISO (Recommended)',
+    });
   });
 
   it('recommended marker, display label and tab names', () => {
