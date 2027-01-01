@@ -88,6 +88,9 @@ function Colours({ value, edit, quick }: Controls) {
           </select>
         </SettingsRow>
       )}
+      <div className="look-label">
+        <b>Accent</b>
+      </div>
       <AccentSwatches value={value} edit={edit} />
       {!quick && (
         <HueSlider
@@ -126,7 +129,13 @@ function Material({ value, edit, quick }: Controls) {
         ))}
       </div>
       {!quick && (
-        <SettingsRow label={styles[value.skin][1]} control>
+        <>
+          <div className="look-label">
+            <label htmlFor={id}>{styles[value.skin][1]}</label>
+            <output htmlFor={id} className="sm t2 mono" aria-hidden="true">
+              {level}%
+            </output>
+          </div>
           <input
             id={id}
             className="look-level"
@@ -137,10 +146,7 @@ function Material({ value, edit, quick }: Controls) {
             aria-valuetext={`${level}%`}
             onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
           />
-          <output htmlFor={id} className="sm t2 mono" aria-hidden="true">
-            {level}%
-          </output>
-        </SettingsRow>
+        </>
       )}
     </>
   );
