@@ -88,12 +88,17 @@ const slides = {
     'Only the zero-visit check is staged. The weekly comparison is still in the working tree.',
   ],
   integrations: ['Shared MCP', 'Discover and configure MCP servers for your agents.'],
-  automations: ['Automations', 'Schedule a brief with the right context, then decide when to send it.'],
+  automations: ['Automations', 'Run a monthly product insights review with PostHog.'],
   github: ['GitHub triage', 'Review open GitHub issues each morning and draft next steps.'],
   sentry: ['Sentry errors', 'Check unresolved production issues every six hours and surface regressions.'],
 };
 // Detail images open at the matching chapter without interrupting the main tour.
 const chapter = { staged: 'review', github: 'automations', sentry: 'automations' };
+const automationAlt = {
+  automations: 'Automation editor showing Monthly product insights with PostHog and a monthly schedule',
+  github: 'Automation editor showing Triage GitHub issues with a daily schedule',
+  sentry: 'Automation editor showing Review production errors with Sentry every six hours',
+};
 const keys = Object.keys(slides).filter((key) => !Object.hasOwn(chapter, key));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const dialog = $('dialog'),
@@ -130,7 +135,7 @@ function seek(ms) {
   const [title, description] = slides[key];
   const image = $('.shots img');
   image.src = '/' + key + '.png';
-  image.alt = title + ' — Cadre UI with sample project data';
+  image.alt = automationAlt[key] ?? `${title} — Cadre UI with sample project data`;
   $('.tourbar strong').textContent = i + 1 + ' / ' + keys.length + '   ' + title;
   $('dialog p').textContent = description;
   range.setAttribute('aria-valuetext', title);
@@ -211,9 +216,9 @@ for (const item of all('[data-example]')) {
     const key = item.dataset.example;
     const img = art.querySelector('img');
     art.dataset.see = key;
-    art.setAttribute('aria-label', 'View ' + slides[key][0] + ' template');
-    img.alt = slides[key][1];
-    img.src = '/' + key + '.png';
+    art.setAttribute('aria-label', `Enlarge the ${slides[key][0]} screenshot`);
+    img.alt = automationAlt[key];
+    img.src = `/${key}.png`;
     if (!reduce.matches) img.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 280 });
   });
 }

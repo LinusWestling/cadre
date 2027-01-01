@@ -62,22 +62,22 @@
         </ul>
         <p>Import creates a draft. It leaves the original files alone. A later change in the original CLI won’t update the copy in Cadre. Standalone terminal sessions still use their own configuration.</p>
         <figure>
-          <a href="/integrations.png"><img src="/integrations.png" width="2560" height="1700" alt="Cadre Integrations catalog showing available connections" /></a>
-          <figcaption>Check Installed before adding another copy. If the endpoint is already there, inspect its settings first.</figcaption>
+          <a href="/integrations.png"><img src="/integrations.png" width="2560" height="1700" alt="Cadre Integrations settings showing enabled servers and available connections" /></a>
+          <figcaption>Check your existing integrations before adding another copy. If the endpoint is already there, inspect its settings first.</figcaption>
         </figure>
         <h2>Review the connection before saving</h2>
         <p>For a remote issue tracker, compare the hostname and path with the service’s setup instructions. Cadre leaves sensitive values out of discovered drafts. Supply missing credentials directly in the connection settings, using a read-only account when the work only needs search.</p>
         <p>For a local server, check the executable and arguments before testing. Discovery alone runs no command. <strong>Test connection</strong> can start the configured process or contact the remote server. Confirm the destination, test it and save.</p>
         <h2>Try one narrow task</h2>
         <ol>
-          <li>In <strong>Installed</strong>, open the standalone connection. Enable <strong>Chats</strong> and leave <strong>Automations</strong> off for this example.</li>
-          <li>Start a new Claude Code chat. Select the tracker connection for this chat. Ask for the title and status of a known issue, with no edits or comments.</li>
+          <li>In <strong>Settings → Integrations</strong>, turn on the tracker connection. New chats and automation runs get the enabled servers.</li>
+          <li>Start a new Claude Code chat. Ask for the title and status of a known issue, with no edits or comments.</li>
           <li>Open a new Codex chat with the same connection. Compare the issue number, title and status against the source. Check which tool each chat actually used.</li>
         </ol>
         <h2>Why a tool can still be missing</h2>
-        <p><strong>Only an old chat fails.</strong> Existing processes keep their launch settings. Restart the session or create a fresh one. An explicit selection of zero servers also overrides the default.</p>
+        <p><strong>Only an old chat fails.</strong> Existing processes keep their launch settings. Restart the session or create a fresh one.</p>
         <p><strong>Only one provider fails.</strong> Check its support for the server transport and finish any provider-specific sign-in. A successful connection test does not guarantee that each account can read the same private issue.</p>
-        <p><strong>Automations use the same servers.</strong> Name one in the prompt or pick it in the prompt box, and each run starts with it. A run can use every server that is on.</p>
+        <p><strong>Automations use the same servers.</strong> A run can use every server that is on. Name one in the prompt or pick it in the prompt box to tell the agent where to start.</p>
         <p class="next">Next · <a href="/features/mobile/">Follow Claude Code and Codex from your iPhone</a></p>
       </article>
     </main>

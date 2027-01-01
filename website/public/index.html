@@ -345,10 +345,9 @@
           <span class="kicker">Shared MCP</span>
           <h2>One MCP setup <em>across providers.</em></h2>
           <p>
-            Connect an MCP server in Cadre or <a href="/integrations/shared-mcp/">import an existing configuration</a>. Choose which tools to bring
-            into each new chat, even when you change providers.
+            Connect an MCP server in Cadre or <a href="/integrations/shared-mcp/">import an existing configuration</a>. New chats get the integrations you’ve turned on, even when you change providers.
           </p>
-          <p>Automations can use the same tools. Name one in the prompt and each run starts with it.</p>
+          <p>Automations get the same enabled integrations. Pick one in the prompt box to tell the agent where to start.</p>
           <button type="button" class="more" data-see="integrations">
             Explore the integration catalog <svg aria-hidden="true"><use href="#arrow" /></svg>
           </button>
@@ -359,8 +358,8 @@
           <span class="kicker">Automations</span>
           <h2>Schedule the <em>next review.</em></h2>
           <p>
-            Choose a repository, an agent and a schedule. Cadre prepares the next request with the tools you
-            selected. Review the draft, edit it and send it when you’re ready.
+            Choose a repository, an agent and a schedule. When the automation is due, Cadre starts a new chat
+            and sends the prompt. Open the run to see its results or respond to an approval request.
           </p>
         </div>
         <div class="jobs">
@@ -370,8 +369,8 @@
                 <svg aria-hidden="true"><use href="/marks.svg#posthog" /></svg>PostHog<span>Monthly</span>
               </summary>
               <p>
-                At the start of each month, get a draft with PostHog connected. Send it to compare activation
-                and checkout completion and find the biggest drop.
+                At the start of each month, have an agent use PostHog to compare activation and checkout
+                completion and find the biggest drop.
               </p>
             </details>
             <details name="jobs" data-example="github">
@@ -379,8 +378,7 @@
                 <svg aria-hidden="true"><use href="/marks.svg#github" /></svg>GitHub<span>Daily</span>
               </summary>
               <p>
-                Bring open issues into a morning triage draft. Ask your agent to group duplicates and suggest
-                the next step for each issue.
+                Each morning, have an agent group duplicate GitHub issues and suggest the next step for each group.
               </p>
             </details>
             <details name="jobs" data-example="sentry">
@@ -388,8 +386,8 @@
                 <svg aria-hidden="true"><use href="/marks.svg#sentry" /></svg>Sentry<span>Every 6 hours</span>
               </summary>
               <p>
-                Check for unresolved errors every six hours. When findings arrive, send the draft to trace a
-                regression back to the code.
+                Every six hours, have an agent group unresolved Sentry errors and identify the code paths behind
+                regressions.
               </p>
             </details>
           </div>
@@ -402,7 +400,7 @@
               src="/automations.png"
               width="2560"
               height="1700"
-              alt="PostHog automation template with a monthly schedule and manual send"
+              alt="Automation editor showing Monthly product insights with PostHog and a monthly schedule"
               loading="lazy"
             />
           </button>
