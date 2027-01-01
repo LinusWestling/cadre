@@ -30,6 +30,8 @@ export class MainTranscript {
   #missedTurns = 0;
   #broken = false;
   #agentTextThisTurn = false;
+  #turnAt = 0;
+  #replied = false;
   /** Replies shown from Stop's last_assistant_message, by text → item id, until the transcript has them. */
   readonly #fallbackTexts = new Map<string, string>();
   /** Replies shown from Stop that the transcript has not confirmed yet (this turn). */
@@ -45,6 +47,8 @@ export class MainTranscript {
       // Only replies written since this launch (a resume re-reads older ones).
       if (e.model && Date.parse(e.at) >= this.#launchedAt) o.noteModel(e.model);
       if (e.kind === 'agent') {
+        // By its time: the last turn's reply can be written after this turn began.
+        if (Date.parse(e.at) >= this.#turnAt) this.#replied = true;
         if (e.shortened) {
           sink.item('append', e.model ? { ...e, model: modelAlias(e.model) } : e);
           return;
@@ -78,6 +82,11 @@ export class MainTranscript {
     return this.#broken;
   }
 
+  /** A reply written since the last UserPromptSubmit was read. */
+  get replied(): boolean {
+    return this.#replied;
+  }
+
   follow(file: string): void {
     this.#tail.follow(file);
   }
@@ -96,6 +105,8 @@ export class MainTranscript {
     if (this.#unmatchedFallbacks > 0) this.#missedTurns += 1;
     this.#unmatchedFallbacks = 0;
     this.#agentTextThisTurn = false;
+    this.#turnAt = Date.now();
+    this.#replied = false;
     // Not cleared: a queued prompt is submitted right after Stop, before the transcript has caught up
     // with the reply Stop showed; clearing here made that late line a second copy after the prompt.
     this.#check(false);

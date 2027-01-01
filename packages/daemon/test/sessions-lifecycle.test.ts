@@ -354,6 +354,50 @@ describe('session lifecycle: starts racing shutdown, archive and close', () => {
       expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
   });
 
+  it('a nested sub-agent that works again brings back the archived one above it', async () => {
+    const { reg, fb, create } = await rig();
+    const s = await create();
+    await reg.waitFor(s.id, ['idle'], { timeoutMs: 2000 });
+    const sink = fb.lives[0]?.sink;
+    if (!sink) throw new Error('not started');
+    const outer = sink.subSession('one', 'One');
+    const inner = sink.childSink(outer).subSession('two', 'Two');
+    sink.childSink(inner).state('done');
+    sink.childSink(outer).state('done');
+    await reg.archive(outer, true);
+    // Only named: both stay put away, and so does one the app never saw.
+    sink.subSession('one', 'One', { named: true });
+    sink.childSink(outer).subSession('two', 'Two', { named: true });
+    const unseen = sink.childSink(outer).subSession('three', 'Three', { named: true });
+    for (const id of [outer, inner, unseen])
+      expect(reg.get(id)).toMatchObject({ archived: true, state: 'done' });
+
+    sink.childSink(outer).subSession('two', 'Two');
+    sink.childSink(inner).state('waiting');
+    expect(reg.get(inner)).toMatchObject({ state: 'waiting' });
+    expect(reg.get(outer)).toMatchObject({ state: 'done' });
+    for (const id of [outer, inner]) expect(reg.get(id)?.archived).toBeUndefined();
+
+    // Being deleted: what its CLI still reports about it brings nothing back.
+    const leaf = sink.childSink(inner).subSession('four', 'Four');
+    await reg.archive(outer, true);
+    const closing = reg.close(inner);
+    sink.childSink(outer).subSession('two', 'Two');
+    sink.childSink(inner).subSession('four', 'Four');
+    expect(reg.get(outer)).toMatchObject({ archived: true, state: 'done' });
+    await closing;
+    for (const id of [inner, leaf]) expect(reg.get(id)).toBeUndefined();
+    // What goes on below a deleted one belongs to the chat.
+    const orphan = sink.childSink(outer);
+    await reg.close(outer);
+    const next = orphan.subSession('two', 'Two');
+    expect(reg.get(next)).toMatchObject({ parentId: s.id, state: 'running' });
+    // The one above it goes on too: the same sub-agent is not listed twice.
+    const replaced = sink.subSession('one', 'One');
+    expect(replaced).not.toBe(outer);
+    expect(sink.childSink(replaced).subSession('two', 'Two')).toBe(next);
+  });
+
   it('keeps the start of a wait through later status updates and clears it when work resumes', async () => {
     const { reg, fb, create } = await rig();
     const s = await create();

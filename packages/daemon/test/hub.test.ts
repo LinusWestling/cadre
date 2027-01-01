@@ -208,6 +208,7 @@ describe('hub MCP server through the stdio shim', () => {
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('dev_preview') });
     expect(init.result).toMatchObject({ instructions: expect.stringContaining('(preview:/absolute/path/') });
     const { instructions } = init.result as { instructions: string };
+    expect(instructions).toContain('put pkill options before the pattern');
     expect(instructions).toContain('an HTML page, image, PDF, Markdown or plain text file, save it');
     expect(guide.data.guide).toContain('The phone opens HTML, images, PDF, Markdown, JSON, .txt and .log.');
     for (const text of [instructions, guide.data.guide]) {
@@ -929,7 +930,7 @@ describe('hub MCP server through the stdio shim', () => {
   });
 
   describe('CLI sub-agents', () => {
-    const emit = (r: Rig, id: string, state: 'running' | 'idle' | 'done') => {
+    const emit = (r: Rig, id: string, state: 'running' | 'idle' | 'done' | 'starting') => {
       r.sessions.setState(id, state);
       r.ctx.bus.emit('session.updated', r.sessions.get(id) as SessionSummary);
     };
@@ -946,6 +947,32 @@ describe('hub MCP server through the stdio shim', () => {
       await eventually(() => r.sessions.get(done.id)?.archived === true);
       expect(r.sessions.get(live.id)?.archived).toBeFalsy();
       expect(r.sessions.get(parent.id)?.archived).toBeFalsy();
+    });
+    it('a finished sub-agent stays while one below it works', async () => {
+      const r = await rig();
+      const parent = await r.session({});
+      const outer = await r.session({ parentId: parent.id, origin: 'subagent' });
+      const inner = await r.session({ parentId: outer.id, origin: 'subagent' });
+      const other = await r.session({ parentId: parent.id, origin: 'subagent' });
+      emit(r, parent.id, 'running');
+      emit(r, inner.id, 'running');
+      emit(r, outer.id, 'done');
+      emit(r, other.id, 'done');
+      emit(r, parent.id, 'idle');
+      await eventually(() => r.sessions.get(other.id)?.archived === true);
+      expect(r.sessions.get(outer.id)?.archived).toBeFalsy();
+      // The last one below it ends while the chat is idle: no later turn is needed to put it away.
+      emit(r, inner.id, 'done');
+      await eventually(() => r.sessions.get(outer.id)?.archived === true);
+    });
+    it('a finished one the CLI names while it starts is archived once it is up', async () => {
+      const r = await rig();
+      const parent = await r.session({});
+      emit(r, parent.id, 'starting');
+      const sub = await r.session({ parentId: parent.id, origin: 'subagent' });
+      emit(r, sub.id, 'done');
+      emit(r, parent.id, 'idle');
+      await eventually(() => r.sessions.get(sub.id)?.archived === true);
     });
     it('autoArchive off leaves them in the tree', async () => {
       const r = await rig();

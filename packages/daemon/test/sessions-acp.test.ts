@@ -459,6 +459,116 @@ describe('ACP sessions against the fixture agent', () => {
     expect(reg.list()).toEqual([]);
   });
 
+  it('a resumed CLI naming its finished sub-agents does not set them to work', async () => {
+    const env = { FIXTURE_RESUME_SUBS: 'child-1,child-9' };
+    const { reg: first, dataDir } = await make(env);
+    const s = await first.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(first, s.id);
+    await first.prompt(s.id, 'sub', 'desktop');
+    await waitIdle(first, s.id);
+    const child = first.list({ parentId: s.id })[0]?.id ?? '';
+    await first.waitFor(child, ['done'], { timeoutMs: 3000 });
+    await first.archive(child, true);
+
+    await first.stopAll();
+    const { reg } = await make(env, dataDir);
+    await reg.prompt(s.id, 'hello', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ archived: true, state: 'done' });
+    // One this app never saw has nothing running either.
+    expect(reg.list({ parentId: s.id }).find((c) => c.title === 'child-9')?.state).toBe('done');
+
+    // It really goes on: back in the list and working.
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.archived).toBeUndefined();
+    expect(reg.get(child)?.state).toBe('running');
+    // Its thread was unloaded while it worked: nothing more comes from it.
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.state).toBe('stopped');
+    await reg.archive(child, true);
+    // Its result came after all: that counts, also when it was put away meanwhile.
+    await reg.prompt(s.id, 'sub-state idle', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ state: 'done', statusLine: undefined });
+    expect(reg.get(child)?.archived).toBeUndefined();
+
+    // Deleted by the user, then continued: a new session that also ends.
+    await reg.close(child);
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    const again = reg.list({ parentId: s.id }).find((c) => c.state === 'running');
+    expect(again).toBeDefined();
+    await reg.prompt(s.id, 'sub-state idle', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(again?.id ?? '')?.state).toBe('done');
+
+    // Unloaded while it worked, deleted by the user, and then its reply comes: that is not lost.
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    await reg.close(again?.id ?? '');
+    await reg.prompt(s.id, 'sub-late', 'desktop');
+    await waitIdle(reg, s.id);
+    const last = reg.list({ parentId: s.id }).find((c) => c.title !== 'child-9');
+    expect(last?.state).toBe('done');
+    expect(reg.items(last?.id ?? '')).toContainEqual(
+      expect.objectContaining({ kind: 'agent', text: 'late reply' }),
+    );
+  });
+
+  it('a sub-agent first named during a turn is not left working', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub-state', 'desktop');
+    await waitIdle(reg, s.id);
+    const child = () => reg.list({ parentId: s.id })[0];
+    expect(child()?.state).toBe('done');
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(child()?.state).toBe('done');
+    await reg.prompt(s.id, 'sub-state running', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(child()?.state).toBe('running');
+  });
+
+  it('a finished sub-agent stays finished when its thread is unloaded', async () => {
+    const { reg } = await make();
+    const s = await reg.create({
+      repoId: 'r',
+      cwd: repo.dir,
+      provider: 'codex',
+      backend: 'codex-acp',
+      mode: 'yolo',
+    });
+    await waitIdle(reg, s.id);
+    await reg.prompt(s.id, 'sub', 'desktop');
+    await waitIdle(reg, s.id);
+    const child = reg.list({ parentId: s.id })[0]?.id ?? '';
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)?.state).toBe('done');
+    await reg.archive(child, true);
+    await reg.prompt(s.id, 'sub-state unknown', 'desktop');
+    await waitIdle(reg, s.id);
+    expect(reg.get(child)).toMatchObject({ archived: true, state: 'done' });
+  });
+
   it('cancel stops a running turn', async () => {
     const { reg } = await make();
     const s = await reg.create({

@@ -278,6 +278,33 @@ describe('W3 × W0 claude-tui (real PTY)', () => {
     expect(violations(r)).toEqual([]);
   }, 50_000);
 
+  it('a second message right after the first waits behind it: neither is left in the input box', async () => {
+    const r = await rig('1');
+    const id = await start(r, '#scenario:chat hello', 'yolo');
+    await r.reg.waitFor(id, ['idle'], { timeoutMs: 15_000 });
+    const sent = () =>
+      r.reg
+        .items(id)
+        .filter((i) => i.kind === 'user')
+        .slice(1);
+    const first = '#scenario:chat the first one';
+    const second = '#scenario:chat the second one';
+    await r.reg.prompt(id, first, 'desktop');
+    // Claude has the first and has not begun to answer: Esc now would put it back in the input box.
+    await eventually(() => sent()[0]?.kind === 'user' && sent()[0]?.delivery === 'sent', { timeoutMs: 5000 });
+    await r.reg.prompt(id, second, 'desktop');
+    await eventually(
+      () => sent().length === 2 && sent().every((u) => u.kind === 'user' && u.delivery === 'sent'),
+      {
+        timeoutMs: 12_000,
+        what: 'both messages to be taken by Claude',
+      },
+    );
+    await r.reg.waitFor(id, ['idle'], { timeoutMs: 15_000 });
+    expect(r.reg.items(id).filter((i) => i.kind === 'system' && i.code === 'prompt-not-sent')).toEqual([]);
+    expect(violations(r)).toEqual([]);
+  }, 50_000);
+
   it('risky prompt text (leading !, leading /, multi-line) is delivered as text, not run', async () => {
     const r = await rig();
     const id = await start(r, '!rm -rf build', 'accept-edits');

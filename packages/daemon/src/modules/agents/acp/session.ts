@@ -64,8 +64,10 @@ export class AcpSession implements BackendSession {
   /** ACP session id → transcript (root + children). */
   #byAcp = new Map<string, Transcript>();
   #childCancel = new Set<string>();
-  /** Sub-agents that reported idle and have not worked since. */
+  /** Sub-agents not known to work: they ended, or the CLI only named them (after a resume). */
   readonly #childEnded = new Set<string>();
+  /** Sub-agents unloaded while they worked: a result can still follow. */
+  readonly #childLost = new Set<string>();
   #permissions = new AcpPermissions();
   #config: SessionConfig;
   #queue: Turn[] = [];
@@ -559,29 +561,48 @@ export class AcpSession implements BackendSession {
     switch (u.sessionUpdate) {
       case 'subagent_update': {
         const s = u as Extract<AcpSessionUpdate, { sessionUpdate: 'subagent_update'; title?: string | null }>;
+        const st = s.state?.state;
+        // `unknown`: Codex unloaded its thread, so nothing more comes from it.
+        const ended = st === 'idle' || st === 'unknown';
         let child = this.#byAcp.get(s.sessionId);
         if (!child) {
-          const childId = t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+          // Codex also names sub-agents it knew from before, without a state: only a state says it works.
+          const named = !st || ended;
+          const childId = t.sink.subSession(
+            s.sessionId,
+            s.title || s.description || 'Sub-agent',
+            named ? { named } : undefined,
+          );
           child = this.#transcript(s.sessionId, childId, t.sink.childSink(childId));
+          if (named) this.#childEnded.add(s.sessionId);
         }
         if (s.capabilities !== undefined) {
           if (s.capabilities?.cancel) this.#childCancel.add(s.sessionId);
           else this.#childCancel.delete(s.sessionId);
         }
-        if (s.state) {
-          const st = s.state.state;
+        if (s.state && st) {
+          // Unloaded after it had ended: its result stands.
+          if (st === 'unknown' && this.#childEnded.has(s.sessionId)) return;
           const map: Record<string, SessionState> = {
             running: 'running',
             requires_action: 'waiting',
             idle: 'done',
+            unknown: 'stopped',
           };
           const next = map[st] ?? 'running';
-          if (st === 'idle') {
+          const lost = this.#childLost.delete(s.sessionId);
+          const continued = !ended && this.#childEnded.delete(s.sessionId);
+          // Continued after it had finished, or its result came late: it may be archived by now, and this
+          // brings it back. One the user deleted gets a new session.
+          // Asked on every `running`: a deletion under way keeps the old one, and the next one counts.
+          if (continued || st === 'running' || (lost && ended)) {
+            const id = t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+            if (id !== child.sessionId) child.moveTo(id, t.sink.childSink(id));
+          }
+          if (ended) {
             child.endTurn();
             this.#childEnded.add(s.sessionId);
-          } else if (this.#childEnded.delete(s.sessionId)) {
-            // Continued after it had finished: it may be archived by now, and this brings it back.
-            t.sink.subSession(s.sessionId, s.title || s.description || 'Sub-agent');
+            if (st === 'unknown') this.#childLost.add(s.sessionId);
           }
           const err = s.state.stopReason === 'error';
           child.sink.state(

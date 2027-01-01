@@ -114,6 +114,8 @@ export class NativeSession implements BackendSession, HookTarget {
   /** Compaction started mid-turn (Claude's own auto-compact): the turn goes on after it. */
   #compactInTurn = false;
   #turnGeneration = 0;
+  /** A prompt the user sent or typed started this turn, and no tool ran yet (`#transcript.replied`: no reply). */
+  #promptTaken = false;
   #state: SessionState = 'starting';
   readonly #background: BackgroundTasks;
   #statusLine: string | undefined;
@@ -161,6 +163,7 @@ export class NativeSession implements BackendSession, HookTarget {
       compacting: () => this.#compacting,
       interrupt: (shouldSend) => this.#interruptForPrompt(shouldSend),
       turn: () => this.#turnGeneration,
+      unanswered: () => this.#promptTaken && !this.#transcript.replied,
       generation: () => this.#generation,
       pty: () => this.#requirePty(),
       queuedChanged: () => this.#attention.emit(),
@@ -507,7 +510,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#screen.write('\x1bc');
     this.gate.ready = false;
     this.#setState('starting', statusLine);
-    this.#spawn();
+    this.#delivery.restart(() => this.#spawn());
   }
 
   /** The transcript names the model behind each reply: follows a `/model` typed in the terminal. */
@@ -644,6 +647,7 @@ export class NativeSession implements BackendSession, HookTarget {
         const agentId = str(p.agent_id);
         if (agentId && this.#subagents.ensure(agentId, str(p.agent_type), this.#transcript.path))
           this.#report();
+        if (!agentId) this.#promptTaken = false;
         return this.#tools.preTool(p);
       }
       case 'PermissionRequest':
@@ -751,6 +755,7 @@ export class NativeSession implements BackendSession, HookTarget {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
     this.#turnGeneration += 1;
+    this.#promptTaken = !isSyntheticPrompt(prompt);
     this.#prompted = true;
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
@@ -853,6 +858,7 @@ export class NativeSession implements BackendSession, HookTarget {
   /** A turn ended: no dialog can still be open, and stale approval cards are withdrawn. */
   #endTurn(): void {
     this.#turnGeneration += 1;
+    this.#promptTaken = false;
     this.#compacting = false;
     this.#tools.endTurn();
     this.gate.clearDialogs();

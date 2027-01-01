@@ -487,21 +487,23 @@ export class LiveSessionRegistry implements SessionRegistry {
     parent: Entry,
     childExternalId: string,
     title: string,
-    extra?: { agentType?: string; model?: string; effort?: string },
+    extra?: { agentType?: string; model?: string; effort?: string; named?: boolean },
   ): string {
+    // Deleted while its CLI went on: what it starts belongs to the chat above.
+    if (this.#store.get(parent.summary.id) !== parent) parent = this.#modeOwner(parent);
+    // At any depth: it can stand under the chat since the one above it was deleted.
+    const cli = this.#modeOwner(parent);
     const existing = this.#store
       .all()
-      .find((x) => x.summary.parentId === parent.summary.id && x.childExternalId === childExternalId);
+      .find((x) => x.childExternalId === childExternalId && this.#modeOwner(x) === cli);
     // The session is being put away: what its CLI still reports goes straight to the archive with it.
-    const putAway = parent.closing || !!parent.summary.archived;
+    const putAway = this.#beingClosed(parent) || !!cli.summary.archived;
+    if (existing && (putAway || existing.closing || extra?.named)) return existing.summary.id;
+    // It works below a finished sub-agent that was put away alone: that one is back too, or its tree stays hidden.
+    if (!putAway && !extra?.named) this.#reopen(parent);
     if (existing) {
-      if (putAway) return existing.summary.id;
       // Reported again: the CLI continued a sub-agent that had finished (and may be archived by now).
-      const archived = !!existing.summary.archived;
-      if (archived) {
-        const { archived: _drop, ...rest } = existing.summary;
-        existing.summary = rest;
-      }
+      const archived = this.#unarchive(existing);
       if (archived || existing.summary.state !== 'running')
         this.#update(existing, { state: 'running', statusLine: 'own sub-agent' });
       return existing.summary.id;
@@ -515,8 +517,8 @@ export class LiveSessionRegistry implements SessionRegistry {
       provider: parent.summary.provider,
       backend: parent.summary.backend,
       title,
-      state: putAway ? 'done' : 'running',
-      ...(putAway ? { archived: true } : {}),
+      state: putAway || extra?.named ? 'done' : 'running',
+      ...(putAway || parent.summary.archived ? { archived: true } : {}),
       mode: parent.summary.mode,
       ...(extra?.model || parent.summary.model ? { model: extra?.model ?? parent.summary.model } : {}),
       ...(extra?.effort ? { effort: extra.effort } : {}),
@@ -535,6 +537,28 @@ export class LiveSessionRegistry implements SessionRegistry {
     this.#deps.bus.emit('session.created', e.summary);
     this.#store.save(e);
     return summary.id;
+  }
+
+  /** It, or a session above it up to the one whose CLI runs it, is being closed. */
+  #beingClosed(e: Entry): boolean {
+    if (e.closing) return true;
+    const above = e.childExternalId && e.summary.parentId && this.#store.get(e.summary.parentId);
+    return !!above && this.#beingClosed(above);
+  }
+
+  #unarchive(e: Entry): boolean {
+    if (!e.summary.archived) return false;
+    const { archived: _drop, ...rest } = e.summary;
+    e.summary = rest;
+    return true;
+  }
+
+  /** Take a sub-agent and the sub-agents above it out of the archive, in the state they ended in. */
+  #reopen(e: Entry): void {
+    if (!e.childExternalId) return;
+    const above = e.summary.parentId && this.#store.get(e.summary.parentId);
+    if (above) this.#reopen(above);
+    if (this.#unarchive(e)) this.#update(e, {});
   }
 
   #exited(e: Entry, code: number | null, error?: string): void {

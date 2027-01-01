@@ -1573,6 +1573,29 @@ describe('structured view from hooks', () => {
     expect(r.sinkLog.info).toEqual([]);
   });
 
+  it.runIf(process.platform === 'darwin')(
+    'refuses a pkill that would close every agent, also in Yolo',
+    async () => {
+      const r = await rig({ mode: 'yolo' });
+      await start(r.session);
+      const hook = (p: Record<string, unknown>) => r.session.onHook(p, signal());
+      await hook({ hook_event_name: 'UserPromptSubmit', prompt: 'clean up' });
+      const run = (command: string, id: string) =>
+        hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: id });
+      expect(await run('pkill -f vite -n', 'k1')).toMatchObject({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' },
+      });
+      // No PostToolUse follows a refused call: its card is closed here, with the reason.
+      expect(r.sinkLog.tools.at(-1)).toMatchObject({
+        id: 'k1',
+        status: 'failed',
+        output: expect.stringContaining('before the pattern'),
+      });
+      expect(await run('pkill -n -f vite', 'k2')).toEqual({});
+      expect(r.sinkLog.tools.at(-1)).toMatchObject({ id: 'k2', status: 'running' });
+    },
+  );
+
   it('a sub-agent its parent stops (TaskStop) is stopped, though Claude sends no SubagentStop', async () => {
     const r = await rig();
     await start(r.session);

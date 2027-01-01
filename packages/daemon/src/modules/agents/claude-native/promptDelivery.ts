@@ -38,6 +38,8 @@ export interface DeliveryHost {
   /** Send a single Esc if the terminal still shows a safe, active turn. */
   interrupt(shouldSend: () => boolean): Promise<boolean | undefined>;
   turn(): number;
+  /** Claude took a typed prompt and has not begun to answer: Esc now would put it back in the input box. */
+  unanswered(): boolean;
   /** Bumped on every (re)spawn: a side answer from an older process is not waited for. */
   generation(): number;
   /** The live PTY; throws the gate's `exited` error when there is none. */
@@ -48,8 +50,25 @@ export interface DeliveryHost {
 
 interface Held {
   dropped: boolean;
-  interrupt?: boolean;
+  /** Wants the running turn stopped first: by the follow-up setting, or by Send now. */
+  interrupt?: 'setting' | 'now';
+  canDeliver?: PromptHooks['canDeliver'];
   delivery?: TrackedPrompt;
+}
+
+/** `canDeliver` is read before every step that could interrupt or type: a phone can lose its access meanwhile. */
+function hold(canDeliver: PromptHooks['canDeliver'], delivery: TrackedPrompt | undefined): Held {
+  let stopped = false;
+  return {
+    get dropped() {
+      return stopped || canDeliver?.() === false;
+    },
+    set dropped(value) {
+      stopped = value;
+    },
+    canDeliver,
+    ...(delivery ? { delivery } : {}),
+  };
 }
 
 interface TrackedPrompt {
@@ -64,6 +83,8 @@ interface Confirm {
   resolve: () => void;
   /** Typed during a turn: Claude holds it in its own queue and submits it later. */
   queuedInClaude: boolean;
+  /** Asked again when Claude's queue is lost and this is typed anew. */
+  canDeliver?: PromptHooks['canDeliver'];
   delivery?: TrackedPrompt;
 }
 
@@ -141,22 +162,14 @@ export class PromptDelivery {
           reject,
         }
       : undefined;
-    let stopped = false;
-    const held: Held = {
-      // Read before every step that could interrupt or type: a phone can lose its access while this waits.
-      get dropped() {
-        return stopped || hooks?.canDeliver?.() === false;
-      },
-      set dropped(value) {
-        stopped = value;
-      },
-      delivery,
-      interrupt:
-        hooks?.whileWorking === 'interrupt' &&
-        this.#host.state() === 'running' &&
-        !this.#interrupting &&
-        !isSideQuestion(clean),
-    };
+    const held = hold(hooks?.canDeliver, delivery);
+    if (
+      hooks?.whileWorking === 'interrupt' &&
+      this.#host.state() === 'running' &&
+      !this.#interrupting &&
+      !isSideQuestion(clean)
+    )
+      held.interrupt = 'setting';
     this.#held.add(held);
     void this.#serialize(async () => {
       try {
@@ -180,7 +193,7 @@ export class PromptDelivery {
     if (this.#interrupting || this.#host.state() !== 'running') return;
     const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
     if (held) {
-      held.interrupt = true;
+      held.interrupt = 'now';
     } else if (!this.#host.compacting() && this.#inClaude(itemId)) {
       this.#sendQueued = itemId;
       // If the head is already waiting, it sees the flag. Otherwise wake the delivery chain.
@@ -199,11 +212,20 @@ export class PromptDelivery {
       const target = this.#sendQueued;
       const requested = () =>
         (target && this.#inClaude(target)) || [...this.#held].some((h) => h.interrupt && !h.dropped);
+      if (state === 'running' && host.unanswered() && !host.compacting()) {
+        // Sent right behind a message Claude has just taken: it waits its turn. Send now waits for the answer.
+        for (const h of this.#held) if (h.interrupt === 'setting') h.interrupt = undefined;
+        if (requested()) {
+          await sleep(100);
+          continue;
+        }
+      }
       if (requested() && state === 'running' && !host.compacting()) {
         this.#sendQueued = undefined;
         this.#interrupting = true;
         const turn = host.turn();
-        const shouldSend = () => !held.dropped && host.turn() === turn && Boolean(requested());
+        const shouldSend = () =>
+          !held.dropped && host.turn() === turn && !host.unanswered() && Boolean(requested());
         // A hook can announce work just before the spinner appears. Give the screen a moment.
         const end = Date.now() + 3000;
         try {
@@ -219,7 +241,7 @@ export class PromptDelivery {
           )
             await sleep(100);
         } finally {
-          for (const h of this.#held) h.interrupt = false;
+          for (const h of this.#held) h.interrupt = undefined;
           this.#interrupting = false;
         }
         continue;
@@ -238,7 +260,7 @@ export class PromptDelivery {
       // Restore prompts that Claude dropped before advancing past them in the queue.
       const replay = this.#replay.shift();
       if (replay) {
-        const input: Held = { dropped: false, ...(replay.delivery ? { delivery: replay.delivery } : {}) };
+        const input = hold(replay.canDeliver, replay.delivery);
         this.#held.add(input);
         try {
           await this.#inject(replay.text, replay.from, input, replay.delivery?.sent);
@@ -255,7 +277,7 @@ export class PromptDelivery {
     if (held.dropped) throw notSent();
     if (host.state() !== 'running') {
       // A natural turn boundary also satisfies the request that was made during that turn.
-      for (const h of this.#held) h.interrupt = false;
+      for (const h of this.#held) h.interrupt = undefined;
       this.#sendQueued = undefined;
     }
   }
@@ -272,6 +294,20 @@ export class PromptDelivery {
     if (!this.#queued) return false;
     this.#queued.dropped = true;
     return true;
+  }
+
+  /** The CLI is replaced on purpose: what its own queue still held is typed into the new one. */
+  restart(spawn: () => void): void {
+    this.dropQueuedInClaude(true);
+    const replay = this.#replay.splice(0);
+    try {
+      spawn();
+    } catch (error) {
+      for (const c of replay) c.delivery?.reject(error);
+      throw error;
+    }
+    this.#replay.push(...replay);
+    if (replay.length) void this.#serialize(() => this.#prepare({ dropped: false }, false)).catch(() => {});
   }
 
   /** A new or exited process: no earlier paste can be confirmed any more. */
@@ -366,6 +402,7 @@ export class PromptDelivery {
           from,
           resolve,
           queuedInClaude,
+          canDeliver: held.canDeliver,
           delivery: queuedInClaude ? held.delivery : undefined,
         };
         this.#confirms.add(confirm);
@@ -398,6 +435,8 @@ export class PromptDelivery {
         await this.#confirmSent(confirmed, clean, queuedInClaude, started, mayRepeat);
       }
       accepted = true;
+      // Send now was pressed while this was being typed.
+      if (queuedInClaude && held.interrupt === 'now' && held.delivery) this.sendNow(held.delivery.itemId);
       return queuedInClaude;
     } catch (e) {
       if (e instanceof RpcFailure) throw e;
