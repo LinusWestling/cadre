@@ -1,16 +1,14 @@
-import { type AgentBackendInfo, APP_NAME, type RepoInfo } from '@aieditor/shared';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type AgentBackendInfo, APP_NAME } from '@aieditor/shared';
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from '../../design/controls.tsx';
-import { Icon } from '../../design/Icon.tsx';
-import { Glyph } from '../../design/layout.tsx';
+import { useMedia } from '../../design/hooks/useMedia.ts';
 import { SetupPanel } from '../../design/SetupPanel.tsx';
 import { StatusNote } from '../../design/StatusNote.tsx';
-import { ACCOUNT_NOTE, STARTER_TASK } from '../../domains/onboarding/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import { overlays } from '../../state/overlays.ts';
 import { AgentSetup } from './AgentSetup.tsx';
 import { ProjectStep } from './ProjectStep.tsx';
-import { SetupAssembly } from './SetupAssembly.tsx';
+import { WelcomeMark } from './WelcomeMark.tsx';
 import './onboarding.css';
 
 export function SetupBar({ actions }: { actions: ReactNode }) {
@@ -32,101 +30,110 @@ export function SetupBar({ actions }: { actions: ReactNode }) {
   );
 }
 
-function Welcome({ onStart }: { onStart: () => void }) {
+function Welcome({ onStart, leaving, visible }: { onStart: () => void; leaving: boolean; visible: boolean }) {
+  useEffect(() => {
+    if (!visible || leaving) return;
+    const enter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.target !== document.body) return;
+      event.preventDefault();
+      onStart();
+    };
+    window.addEventListener('keydown', enter);
+    return () => window.removeEventListener('keydown', enter);
+  }, [onStart, leaving, visible]);
   return (
     <div className="setup-welcome">
-      <section>
-        <h1>
-          Start with a project.
-          <br />
-          See what your agent can do.
-        </h1>
-        <p className="lg t2">
-          Run coding agents like Claude Code and Codex on your projects, with approvals and code review in one
-          desktop app.
-        </p>
-        <ul className="setup-welcome-points">
-          <li>
-            <Glyph icon="folder" size="l" />
-            <div>
-              <b>Open a project</b>
-              <div className="t2">Choose a repository or folder on this computer.</div>
-            </div>
-          </li>
-          <li>
-            <Glyph icon="agent" size="l" />
-            <div>
-              <b>Use an agent you have, or install one</b>
-              <div className="t2">
-                {APP_NAME} looks for existing installs and sign-ins. No {APP_NAME} account is needed.
-              </div>
-            </div>
-          </li>
-          <li>
-            <Glyph icon="read" size="l" />
-            <div>
-              <b>Try a first task</b>
-              <div className="t2">Choose where it works and review any edits.</div>
-            </div>
-          </li>
-        </ul>
-        <div className="row wrap gap-2">
-          <button type="button" className="btn pri lg" onClick={onStart} data-testid="ob-start">
-            Choose a project <Icon name="right" />
-          </button>
-        </div>
-        <p className="sm t3 mt-2">{ACCOUNT_NOTE}</p>
-      </section>
-      <aside className="panel setup-example stack gap-3">
-        <SetupAssembly stage="example" />
-        <div className="row gap-3">
-          <Glyph icon="read" size="l" />
-          <div>
-            <b>{STARTER_TASK.label}</b>
-            <p className="sm t3">Example first task</p>
-          </div>
-        </div>
-        <blockquote className="card pad t2 sm">“{STARTER_TASK.text}”</blockquote>
-        <div className="row gap-2 sm t2">
-          <Icon name="shield" /> You choose where the agent works.
-        </div>
-      </aside>
+      <WelcomeMark visible={visible} leaving={leaving} />
+      <div className="setup-welcome-controls">
+        <h1>Get started</h1>
+        <button type="button" className="btn pri lg" onClick={onStart} data-testid="ob-start">
+          Next
+        </button>
+      </div>
     </div>
   );
 }
 
+const steps = ['welcome', 'project', 'agent'] as const;
+type Step = (typeof steps)[number];
+const initialMotion = (step: Step) => ({ step, previous: null as Step | null, direction: 1, duration: 0 });
+
 export function Onboarding({
   onDone,
   hidden,
+  leaving,
   finishing,
   error,
 }: {
   onDone: (agent?: AgentBackendInfo) => void;
   hidden: boolean;
+  leaving: boolean;
   finishing: boolean;
   error: string;
 }) {
   const { api, conn, repo, restoring } = useApp();
-  const [step, setStep] = useState<'welcome' | 'project' | 'agent'>(() => (repo ? 'agent' : 'welcome'));
-  const [path, setPath] = useState<string | null>(repo?.path ?? null);
+  const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const [motion, setMotion] = useState(() => initialMotion(repo ? 'agent' : 'welcome'));
   const [started, setStarted] = useState(!!repo);
-  // Restoration can resolve after the first welcome render. Never overwrite an active project choice.
+  const [seededPath, setSeededPath] = useState(repo?.path);
+  const { step, previous, direction, duration } = motion;
+  const online = conn === 'open';
+  const projectLayer = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const welcomeControls = useRef<{ opacity: string; transform: string }>(null);
+  const handoff = useRef(new Map<string, { opacity: string; transform: string }>());
+  const projectScroll = useRef(0);
+  useLayoutEffect(() => {
+    if (step === 'project' && projectLayer.current) projectLayer.current.scrollTop = projectScroll.current;
+  }, [step]);
+
   useEffect(() => {
     if (!started && repo) {
-      setStep('agent');
-      setPath(repo.path);
+      setMotion(initialMotion('agent'));
+      setSeededPath(repo.path);
       setStarted(true);
     }
   }, [repo, started]);
 
-  const onOpen = (opened: RepoInfo) => {
-    setPath(opened.path);
-    setStep('agent');
+  useEffect(() => {
+    if (!previous) return;
+    const timer = setTimeout(() => setMotion((current) => ({ ...current, previous: null })), duration);
+    return () => clearTimeout(timer);
+  }, [previous, duration]);
+
+  const go = (to: Step) => {
+    if (step === 'project' && projectLayer.current) projectScroll.current = projectLayer.current.scrollTop;
+    const controls = step === 'welcome' && flow.current?.querySelector('.setup-welcome-controls');
+    if (controls) {
+      const { opacity, transform } = getComputedStyle(controls);
+      welcomeControls.current = { opacity, transform };
+    }
+    handoff.current = new Map(
+      Array.from(
+        flow.current?.querySelectorAll<HTMLElement>('[data-phase="enter"],[data-phase="exit"]') ?? [],
+        (layer) => {
+          const { opacity, transform } = getComputedStyle(layer);
+          return [layer.dataset.step ?? '', { opacity, transform }];
+        },
+      ),
+    );
+    setStarted(true);
+    setMotion((current) => {
+      if (current.step === to) return current;
+      if (reduced) return initialMotion(to);
+      return {
+        step: to,
+        previous: current.step,
+        direction: steps.indexOf(to) > steps.indexOf(current.step) ? 1 : -1,
+        duration: current.step === 'welcome' ? 500 : 280,
+      };
+    });
   };
   return (
     <main
-      className="setup-scroll"
+      className={`setup-scroll${leaving ? ' setup-workspace-exit' : ''}`}
       hidden={hidden}
+      inert={leaving}
       data-testid={`onboarding-${step === 'agent' ? 'agents' : step}`}
     >
       {conn !== 'open' && (
@@ -167,33 +174,71 @@ export function Onboarding({
           </SetupPanel>
         </div>
       )}
-      <div hidden={conn !== 'open'} inert={conn !== 'open' || hidden} className="setup-step">
-        {step === 'welcome' && (
-          <Welcome
-            onStart={() => {
-              setStarted(true);
-              setStep('project');
-            }}
-          />
-        )}
-        {step === 'project' && (
-          <ProjectStep
-            path={path}
-            paused={hidden}
-            onSelect={setPath}
-            onBack={() => setStep('welcome')}
-            onNext={onOpen}
-          />
-        )}
-        {step === 'agent' && (
-          <AgentSetup
-            replay={restoring || !repo}
-            finishing={finishing}
-            finishError={error}
-            onBack={() => setStep('project')}
-            onFinish={onDone}
-          />
-        )}
+      <div
+        hidden={!online}
+        inert={!online || hidden}
+        className="setup-flow"
+        ref={flow}
+        data-from-welcome={previous === 'welcome' ? '' : undefined}
+        style={
+          {
+            '--setup-direction': direction,
+            '--setup-duration': `${duration}ms`,
+            '--setup-controls-opacity': welcomeControls.current?.opacity,
+            '--setup-controls-transform': welcomeControls.current?.transform,
+          } as CSSProperties
+        }
+      >
+        {steps.map((name) => {
+          const active = name === step;
+          const leaving = previous === name;
+          const visible = active || leaving;
+          if (!visible && (name !== 'project' || !started)) return null;
+          const sample = previous ? handoff.current.get(name) : undefined;
+          return (
+            <div
+              key={name}
+              ref={name === 'project' ? projectLayer : undefined}
+              className={`setup-layer setup-layer-${name}`}
+              data-step={name}
+              style={
+                sample
+                  ? ({
+                      '--setup-from-opacity': sample.opacity,
+                      '--setup-from-transform': sample.transform,
+                    } as CSSProperties)
+                  : undefined
+              }
+              data-phase={active ? (previous ? 'enter' : 'active') : leaving ? 'exit' : 'parked'}
+              hidden={!visible}
+              inert={!active}
+            >
+              {name === 'welcome' && (
+                <Welcome
+                  onStart={() => go('project')}
+                  leaving={leaving}
+                  visible={visible && online && !hidden}
+                />
+              )}
+              {name === 'project' && (
+                <ProjectStep
+                  initialPath={seededPath}
+                  active={active && !hidden && online}
+                  onNext={() => go('agent')}
+                />
+              )}
+              {name === 'agent' && (
+                <AgentSetup
+                  replay={restoring || !repo}
+                  finishing={finishing}
+                  finishError={error}
+                  onBack={() => go('project')}
+                  onFinish={onDone}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     </main>
   );

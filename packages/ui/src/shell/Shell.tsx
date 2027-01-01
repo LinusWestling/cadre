@@ -3,6 +3,7 @@ import { Activity, useEffect, useState } from 'react';
 import { useEvent, useRpc } from '../api/hooks.ts';
 import { useDialogFocus } from '../design/hooks/useDialogFocus.ts';
 import { Modal } from '../design/Modal.tsx';
+import { reducedMotion } from '../design/motion.ts';
 import { Pane, Panes } from '../design/Pane.tsx';
 import { LoginNotices } from '../domains/agents/LoginNotices.tsx';
 import { chooseSetupAgent } from '../domains/onboarding/data.ts';
@@ -46,9 +47,9 @@ export function Shell() {
   const firstRun = needsSetup(api.role !== 'device', settings?.onboarded, !!repo);
   const replay = onboarding && !firstRun && !settingsPage;
   const [changingProject, setChangingProject] = useState(false);
-  const [projectPath, setProjectPath] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
+  const [setupExit, setSetupExit] = useState(false);
   const [draftRequest, setDraftRequest] = useState(0);
   const returnToTask = (agent?: AgentBackendInfo) => {
     chooseSetupAgent(agent?.backend, repo?.id);
@@ -60,10 +61,17 @@ export function Shell() {
     if (finishing) return;
     setFinishing(true);
     setFinishError('');
-    if (await patch({ onboarded: true })) returnToTask(agent);
-    else setFinishError('Check the connection and try again. Your project is already saved.');
+    if (await patch({ onboarded: true })) {
+      setSetupExit(!reducedMotion());
+      returnToTask(agent);
+    } else setFinishError('Check the connection and try again. Your project selection is saved.');
     setFinishing(false);
   };
+  useEffect(() => {
+    if (!setupExit) return;
+    const timer = setTimeout(() => setSetupExit(false), 280);
+    return () => clearTimeout(timer);
+  }, [setupExit]);
   const closeSetup = () => {
     setChangingProject(false);
     overlays.closeOnboarding();
@@ -132,8 +140,9 @@ export function Shell() {
           )}
         </span>
       )}
-      {firstRun && (
+      {(firstRun || finishing || setupExit) && (
         <Onboarding
+          leaving={!firstRun}
           onDone={(agent) => void finish(agent)}
           hidden={!!settingsPage}
           finishing={finishing}
@@ -186,12 +195,7 @@ export function Shell() {
       )}
       {replay && changingProject && (
         <Modal title="Change project" size="xl" closeButton onClose={() => setChangingProject(false)}>
-          <ProjectStep
-            path={projectPath}
-            onSelect={setProjectPath}
-            onBack={() => setChangingProject(false)}
-            onNext={() => setChangingProject(false)}
-          />
+          <ProjectStep single onNext={() => setChangingProject(false)} />
         </Modal>
       )}
       {replay && !changingProject ? (
@@ -200,7 +204,6 @@ export function Shell() {
           onClose={closeSetup}
           onFinish={returnToTask}
           onBack={() => {
-            setProjectPath(repo?.path ?? null);
             setChangingProject(true);
           }}
           dock={<TerminalDrawer />}

@@ -2,18 +2,44 @@
 .setup-brand{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-lg);font-weight:600}
 .setup-window{position:relative}
 .setup-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.setup-step:not([hidden]),.setup-connection{display:grid;min-height:100%;padding:clamp(16px,4vw,48px)}
+.setup-connection{display:grid;min-height:100%;padding:clamp(16px,4vw,48px)}
 .setup-scroll:has(.setup-connection){display:grid}
 .setup-window>.term-drawer-frame{position:absolute;inset:auto 0 0;z-index:11}
 .setup-window .drawer.term-drawer{background:var(--pop-solid);box-shadow:var(--pop-sh);height:min(250px,40vh);max-height:42vh}
 .setup-window:has(>.term-drawer-frame.is-open) .setup-scroll{padding-bottom:min(265px,42vh)}
-.setup-welcome{width:min(960px,100%);margin:auto;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(250px,1fr);align-items:center;gap:clamp(24px,6vw,72px)}
-.setup-welcome h1{font-size:clamp(26px,3.2vw,40px);font-weight:500;line-height:1.16;letter-spacing:-.03em;margin:0 0 var(--s4)}
-.setup-welcome p,.setup-example{line-height:1.55}
-.setup-welcome-points{display:grid;gap:var(--s4);list-style:none;padding:0;margin:var(--s6) 0}
-.setup-welcome-points li{display:flex;gap:var(--s3);align-items:center}
-.setup-example{padding:var(--s5)}
-.setup-example blockquote{margin:0}
+/* Each layer keeps its own scroll position. Leaving content is inert as soon as the next step starts. */
+.setup-flow{position:relative;min-height:100%;height:100%;overflow:hidden;isolation:isolate}
+.setup-flow[hidden],.setup-layer[hidden]{display:none}
+.setup-layer{position:absolute;inset:0;display:grid;overflow:auto;overscroll-behavior:contain}
+.setup-layer:not(.setup-layer-welcome){padding:clamp(16px,4vw,48px)}
+.setup-layer[data-phase=enter]{z-index:2;animation:setup-forward var(--setup-duration) cubic-bezier(.16,1,.3,1) both}
+.setup-flow[data-from-welcome] .setup-layer[data-phase=enter]{animation-name:setup-from-mark}
+.setup-layer[data-phase=exit]{z-index:1;pointer-events:none;animation:setup-leave var(--setup-duration) ease-out both}
+.setup-layer-welcome[data-phase=exit]{animation-name:setup-welcome-leave}
+.setup-layer-welcome[data-phase=exit] .setup-welcome-controls{animation:setup-controls-out 120ms ease-out both}
+@keyframes setup-forward{0%,44%{opacity:0;transform:var(--setup-from-transform,translateY(calc(var(--setup-direction)*22px)) scale(.985))}to{opacity:1;transform:none}}
+@keyframes setup-from-mark{0%,27%{opacity:0;transform:translateY(25px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes setup-leave{from{opacity:var(--setup-from-opacity,1);transform:var(--setup-from-transform,none)}40%,to{opacity:0;transform:translateY(calc(var(--setup-direction)*-13px)) scale(.99)}}
+@keyframes setup-controls-out{from{opacity:var(--setup-controls-opacity,1);transform:var(--setup-controls-transform,none)}to{opacity:0;transform:translateY(-13px) scale(.98)}}
+@keyframes setup-welcome-leave{0%,30%{opacity:1}to{opacity:0}}
+.setup-welcome{position:relative;min-height:100%;overflow:hidden;background:var(--bg)}
+.setup-mark{position:absolute;inset:0;display:block;width:100%;height:100%;color:var(--ac);pointer-events:none}
+.setup-welcome-controls{position:absolute;inset:auto 0 clamp(22px,18%,164px);display:grid;justify-items:center;gap:var(--s4);text-align:center;animation:setup-title 420ms 1150ms var(--settle) both}
+.setup-welcome-controls:focus-within{animation:none}
+.setup-welcome-controls h1{font-size:clamp(29px,3vw,40px);font-weight:550;letter-spacing:-.035em;margin:0}
+.setup-welcome-controls .btn{min-width:110px}
+@keyframes setup-title{from{opacity:.08;transform:translateY(12px)}to{opacity:1;transform:none}}
+.setup-project{width:min(580px,100%);margin:auto;min-width:0}
+.setup-project-content{display:grid;gap:var(--s4);padding:clamp(16px,4vw,32px)}
+.setup-project-content h1,.setup-project-content h2{margin:0}
+.setup-project-content h1:focus{outline:none}
+.setup-project-content h2{margin-top:var(--s2)}
+.setup-project-list{display:grid;gap:var(--s2);border:0;padding:0;margin:0;min-width:0}
+.setup-project-row{animation:setup-row 240ms calc(25ms*var(--i,0)) var(--settle) backwards}
+.setup-project-row>.choice{width:100%}
+.setup-project-path{display:block;overflow-wrap:anywhere}
+.setup-project-footer{display:flex;justify-content:flex-end}
+@keyframes setup-row{from{opacity:.05;transform:translateY(8px)}to{opacity:1;transform:none}}
 .setup-path{overflow-wrap:anywhere;white-space:pre-wrap}
 .setup-agent.ready{border:1px solid var(--ac-line)}
 .setup-stages{padding:0;list-style-position:inside;display:flex;gap:var(--s3);flex-wrap:wrap;margin:0}
@@ -22,9 +48,6 @@
 .setup-recovery .term-drawer{margin:0;height:200px;max-height:38vh}
 .setup-scroll .btn,.setup-recovery .btn,.setup-scroll .choice{transition:background-color 160ms,transform 120ms}
 .setup-scroll .btn:active:not(:disabled),.setup-recovery .btn:active:not(:disabled),.setup-scroll .choice:active:not(:disabled){transform:translateY(1px)}
-.setup-panel,.setup-example{animation:setup-enter 220ms ease-out}
-@keyframes setup-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
-@media (max-width:740px){.setup-welcome{grid-template-columns:1fr}.setup-example{display:none}}
 @media (prefers-reduced-motion:reduce){.setup-scroll *,.setup-recovery *{animation:none!important;transition:none!important}}
 .setup-scroll[hidden]{display:none}
 .setup-output{padding:var(--s2) var(--s3)}
@@ -36,16 +59,13 @@
 .setup-assembly span:first-child{--angle:-15deg;--slide:65%}
 .setup-assembly span:last-child{--angle:15deg;--slide:-65%;animation-delay:60ms}
 .setup-assembly span:nth-child(2){z-index:1;margin:0 -16px;box-shadow:var(--pop-sh);border-color:var(--ac-line);color:var(--ac-text);transform:translateY(-6px);animation-delay:120ms}
-.setup-example:hover .setup-assembly span:first-child{translate:-10px -2px}
-.setup-example:hover .setup-assembly span:last-child{translate:10px -2px}
-.setup-example:hover .setup-assembly span:nth-child(2){translate:0 -5px}
-.setup-panel{animation:setup-deal .35s var(--settle)}
-.setup-panel .setup-content,.setup-welcome-points li{animation:surface-rise .32s 60ms var(--settle) backwards}
-.setup-welcome-points li:nth-child(2){animation-delay:.1s}
-.setup-welcome-points li:nth-child(3){animation-delay:.16s}
 @keyframes setup-deal{from{opacity:0;transform:translate(var(--slide,0),24px) scale(.93) rotate(-5deg)}}
 @media(prefers-reduced-motion:reduce){.setup-assembly span{translate:none!important}}
 .setup-assembly-project span:nth-child(2),.setup-assembly-project span:last-child{opacity:.35;box-shadow:none;border-color:var(--line-2);color:var(--text-2)}
 .setup-assembly-project span:first-child,.setup-assembly-ready span:first-child{border-color:var(--ac-line);color:var(--ac-text)}
 .setup-assembly-ready span:last-child{border-color:var(--ac-line);color:var(--ac-text)}
 .setup-assembly span{transition:translate .34s var(--settle),opacity .34s,border-color .34s,color .34s}
+
+.setup-workspace-exit{position:absolute;inset:52px 0 0;z-index:5;pointer-events:none;background:var(--bg);animation:setup-workspace-exit 280ms var(--settle) both}
+@keyframes setup-workspace-exit{to{opacity:0;transform:translateY(-16px) scale(.99)}}
+@media(prefers-reduced-motion:reduce){.setup-workspace-exit{animation:none}}

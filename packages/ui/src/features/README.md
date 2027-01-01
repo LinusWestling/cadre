@@ -16,7 +16,7 @@ Shared behavior belongs in a domain, not in a feature.
 
 | Path | Purpose / entry points |
 |---|---|
-| `onboarding/ProjectStep.tsx` | Project discovery, folder picker and path fallback, preview and explicit open. |
+| `onboarding/ProjectStep.tsx` | First-run multi-select and single-project picking during setup replay. Discovery and the folder picker share the list, with a path fallback. |
 | `onboarding/AgentSetup.tsx` | Account-led agent choice, installation and sign-in progress, and focused recovery over the task draft. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AgentsSettings.tsx` | Backend commands, defaults, model discovery, provider settings and when chat follow-ups interrupt. |

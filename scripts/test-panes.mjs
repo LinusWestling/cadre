@@ -167,7 +167,13 @@ async function openWindow(url, results) {
   await wc.insertCSS(PAINT);
   // A fresh run still shows onboarding.
   const setup = text('button', 'Continue to first task');
-  await until(`${css('.top .tabs')}||${setup}`);
+  await until(`${css('.top .tabs')}||${setup}||${shown(id('ob-start'))}||${shown(id('onboarding-project'))}`);
+  if (await js(shown(id('ob-start')))) await click(id('ob-start'));
+  if (await js(shown(id('onboarding-project')))) {
+    await click(css('[data-testid="onboarding-project"] [data-testid="ob-found"]'));
+    await click(css('[data-testid="onboarding-project"] [data-testid="ob-continue"]'));
+    await until(setup);
+  }
   if (await js(`!!${setup}`)) await click(setup);
   await until(css('.top .tabs'));
   assert.equal(await js("matchMedia('(prefers-reduced-motion: reduce)').matches"), false);

@@ -1,303 +1,194 @@
-import { APP_NAME, type RepoInfo } from '@aieditor/shared';
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react';
 import { ChoiceRow } from '../../design/controls.tsx';
-import { useMedia } from '../../design/hooks/useMedia.ts';
 import { Icon } from '../../design/Icon.tsx';
-import { SetupPanel } from '../../design/SetupPanel.tsx';
-import { StatusNote } from '../../design/StatusNote.tsx';
+import { Pane } from '../../design/Pane.tsx';
 import { useProjectChoices } from '../../domains/onboarding/data.ts';
+import { duplicateProjectNames, projectBranchLabel } from '../../domains/onboarding/projects.ts';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
-import { SetupAssembly } from './SetupAssembly.tsx';
 
 export function ProjectStep({
-  path,
-  paused = false,
-  onSelect,
-  onBack,
+  active = true,
+  single = false,
+  initialPath,
   onNext,
 }: {
-  path: string | null;
-  paused?: boolean;
-  onSelect: (path: string | null) => void;
-  onBack: () => void;
-  onNext: (repo: RepoInfo) => void;
+  active?: boolean;
+  single?: boolean;
+  initialPath?: string | undefined;
+  onNext: () => void;
 }) {
-  const { repo, repos, conn } = useApp();
-  const project = useProjectChoices(true, path);
+  const { conn, repo, setRepo } = useApp();
+  const project = useProjectChoices(active, initialPath);
+  const [fallback, setFallback] = useState(!desktop?.pickFolder);
   const [typed, setTyped] = useState('');
-  const [showPath, setShowPath] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [pickerFeedback, setPickerFeedback] = useState('');
-  const [opened, setOpened] = useState<RepoInfo>();
-  const [slow, setSlow] = useState(false);
+  const [opened, setOpened] = useState<Awaited<ReturnType<typeof project.submit>>>();
   const input = useRef<HTMLInputElement>(null);
-  const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const title = useId();
   const next = useRef(onNext);
   next.current = onNext;
-  useEffect(() => {
-    if (!opened || paused || conn !== 'open') return;
-    const timer = setTimeout(() => next.current(opened), reduced ? 0 : 500);
-    return () => clearTimeout(timer);
-  }, [opened, paused, reduced, conn]);
-  useEffect(() => {
-    if (showPath) input.current?.focus();
-  }, [showPath]);
-  useEffect(() => {
-    if (!project.opening) {
-      setSlow(false);
-      return;
-    }
-    const timer = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(timer);
-  }, [project.opening]);
+  const busy = picking || project.opening || conn !== 'open';
+  const duplicates = duplicateProjectNames(project.rows);
 
-  const { discovered, selected, opening } = project;
-  const found = discovered.data ?? [];
-  const recent = repos.filter((r) => !r.hidden);
-  const candidate = path === repo?.path ? repo : selected.data;
-  const foundRow = found.find((item) => item.path === path);
-  const name = candidate?.name ?? path?.split(/[\\/]/).filter(Boolean).at(-1) ?? 'project';
-  const unavailable = picking || opening || conn !== 'open';
+  useEffect(() => {
+    if (!active || conn !== 'open' || !opened) return;
+    setOpened(undefined);
+    setRepo(opened);
+    next.current();
+  }, [active, conn, opened, setRepo]);
 
-  const select = (value: string | null) => {
-    project.clear();
-    setPickerFeedback('');
-    onSelect(value);
-  };
+  useEffect(() => {
+    if (active && !single) heading.current?.focus({ preventScroll: true });
+  }, [active, single]);
 
-  const browse = async () => {
+  async function open(paths: readonly string[]) {
+    const result = await project.submit(paths);
+    if (result) setOpened(result);
+  }
+
+  async function pick(path: string) {
+    const selected = await project.addPath(path, single);
+    if (single) await open([selected]);
+  }
+
+  async function browse() {
     if (!desktop?.pickFolder) {
-      setShowPath(true);
       input.current?.focus();
       return;
     }
     setPicking(true);
-    setPickerFeedback('');
     try {
-      const picked = await desktop.pickFolder();
-      if (picked) select(picked);
-      else setPickerFeedback('Folder picker canceled. Choose a project whenever you’re ready.');
+      const path = await desktop.pickFolder();
+      if (path) await pick(path);
     } catch {
-      setPickerFeedback('The folder picker could not open. Enter the folder path below.');
-      setShowPath(true);
+      setFallback(true);
     } finally {
       setPicking(false);
     }
-  };
-
-  if (opened) {
-    return (
-      <SetupPanel
-        step="agent"
-        title={`${opened.name} is open`}
-        description={`${APP_NAME} will check for coding agents and their existing sign-ins next.`}
-        footer={
-          <>
-            <button type="button" className="btn ghost lg" onClick={() => setOpened(undefined)}>
-              Back
-            </button>
-            <span className="sp" />
-            <button
-              type="button"
-              className="btn pri lg"
-              data-testid="ob-continue"
-              onClick={() => onNext(opened)}
-            >
-              Check agents now <Icon name="right" />
-            </button>
-          </>
-        }
-      >
-        <SetupAssembly stage="project" />
-        <StatusNote tone="ok" title={opened.kind === 'folder' ? 'Folder ready' : 'Project ready'}>
-          {opened.path}
-        </StatusNote>
-      </SetupPanel>
-    );
   }
 
   return (
-    <SetupPanel
-      step="project"
-      title={opening ? `Opening ${name}…` : path ? `Open ${name}?` : 'Choose a project'}
-      description={
-        path ? (
-          <code className="setup-path">{path}</code>
-        ) : (
-          'Open a repository or folder on this computer. You’ll choose where the agent works before sending a task.'
-        )
-      }
-      footer={
-        <>
+    <Pane className="setup-project" aria-labelledby={title}>
+      <div className="setup-project-content">
+        {!single && (
+          <h1 id={title} className="xxl" tabIndex={-1} ref={heading}>
+            Project
+          </h1>
+        )}
+        <div className="row gap-2">
           <button
             type="button"
-            className="btn ghost lg"
-            disabled={unavailable}
-            onClick={() => (path ? select(null) : onBack())}
+            className="btn lg"
+            disabled={busy}
+            onClick={() => void browse()}
+            data-testid="ob-choose"
           >
-            Back
+            <Icon name="folder" /> Browse
           </button>
-          <span className="sp" />
-          {path && (
+        </div>
+        {fallback && (
+          <form
+            className="row gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && typed.trim()) {
+                setPicking(true);
+                void pick(typed.trim()).finally(() => setPicking(false));
+              }
+            }}
+          >
+            <input
+              ref={input}
+              className="in grow"
+              aria-label="Project path"
+              placeholder="Project path"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              data-testid="ob-path"
+            />
+            <button type="submit" className="btn" disabled={busy || !typed.trim()}>
+              Add
+            </button>
+          </form>
+        )}
+        <h2 className="cap" id={single ? title : undefined}>
+          Suggested projects
+        </h2>
+        {project.discovered.loading && !project.rows.length && (
+          <span role="status" className="t3 sm">
+            Scanning…
+          </span>
+        )}
+        {project.discovered.error && (
+          <div className="row gap-2">
+            <span className="warn-t sm" role="status">
+              Couldn’t scan.
+            </span>
+            <button type="button" className="btn sm" onClick={project.discovered.reload}>
+              Retry
+            </button>
+          </div>
+        )}
+        <fieldset className="setup-project-list" aria-label="Suggested projects">
+          {project.rows.map((row, index) => {
+            const branch = projectBranchLabel(row);
+            const error = project.failures.get(row.path);
+            const showPath = duplicates.has(row.name.toLowerCase());
+            return (
+              <div
+                key={row.path}
+                className="setup-project-row"
+                style={{ '--i': Math.min(index, 6) } as CSSProperties}
+              >
+                <ChoiceRow
+                  multi={!single}
+                  on={project.picked.includes(row.path) || (single && repo?.path === row.path)}
+                  label={row.name}
+                  title={row.path}
+                  description={
+                    (showPath || error) && (
+                      <>
+                        {showPath && <code className="setup-project-path">{row.path}</code>}
+                        {error && (
+                          <span className="warn-t" role="alert">
+                            {error}
+                          </span>
+                        )}
+                      </>
+                    )
+                  }
+                  trailing={
+                    branch && (
+                      <span className="chip">
+                        <Icon name="branch" size="s" />
+                        {branch}
+                      </span>
+                    )
+                  }
+                  disabled={busy}
+                  onClick={() => (single ? void open([row.path]) : project.toggle(row.path))}
+                  testId="ob-found"
+                />
+              </div>
+            );
+          })}
+        </fieldset>
+        {!single && (
+          <footer className="setup-project-footer">
             <button
               type="button"
               className="btn pri lg"
-              disabled={unavailable || !candidate}
-              onClick={() => void project.open(path).then((value) => value && setOpened(value))}
+              disabled={busy || !project.picked.length}
+              onClick={() => void open(project.picked)}
               data-testid="ob-continue"
             >
-              {opening
-                ? 'Opening…'
-                : path === repo?.path
-                  ? 'Continue with this project'
-                  : candidate?.kind === 'folder'
-                    ? 'Open folder'
-                    : 'Open project'}
+              Next
             </button>
-          )}
-        </>
-      }
-    >
-      {path ? (
-        <>
-          {opening ? (
-            <StatusNote
-              tone="busy"
-              title={slow ? 'Opening is taking longer than usual' : 'Checking the folder'}
-            >
-              {APP_NAME} is checking and remembering the selected project.
-            </StatusNote>
-          ) : project.error || selected.error ? (
-            <StatusNote tone="error" title="Couldn’t open this folder">
-              {project.error || selected.error?.message}
-            </StatusNote>
-          ) : candidate ? (
-            <StatusNote
-              title={
-                candidate.kind === 'folder'
-                  ? 'Agents work directly in this folder'
-                  : 'Your first task uses this real checkout by default'
-              }
-            >
-              {candidate.kind === 'folder'
-                ? 'File tasks and chat are available. Git diffs, branches and separate worktrees require a repository.'
-                : `The agent works on ${candidate.head.branch ?? 'this checkout'} and can touch your existing files${foundRow?.dirty ? `, including ${foundRow.dirty} uncommitted changes` : ''}. You can choose a separate worktree before sending.`}
-            </StatusNote>
-          ) : (
-            <StatusNote tone="busy" title="Checking the selected folder…" />
-          )}
-          {selected.error && (
-            <div>
-              <button type="button" className="btn" onClick={selected.reload}>
-                Check folder again
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="row wrap gap-2">
-            <button
-              type="button"
-              className="btn pri lg"
-              disabled={unavailable}
-              onClick={() => void browse()}
-              data-testid="ob-choose"
-            >
-              <Icon name="folder" /> {picking ? 'Folder picker open…' : 'Browse folders'}
-            </button>
-            {desktop && !showPath && (
-              <button type="button" className="btn ghost" onClick={() => setShowPath(true)}>
-                Enter a path
-              </button>
-            )}
-          </div>
-          {picking && (
-            <StatusNote tone="busy" title="The folder picker is open">
-              Choose a folder there, or cancel to return here.
-            </StatusNote>
-          )}
-          {pickerFeedback && <StatusNote title={pickerFeedback} />}
-          {showPath && (
-            <form
-              className="stack gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (typed.trim()) select(typed.trim());
-              }}
-            >
-              {!desktop && (
-                <p className="t2 sm">
-                  Paste a path here. The desktop app can also open the native folder picker.
-                </p>
-              )}
-              <label className="stack gap-1">
-                <span className="sm">Project path</span>
-                <span className="in">
-                  <Icon name="folder" size="s" />
-                  <input
-                    ref={input}
-                    value={typed}
-                    onChange={(e) => setTyped(e.target.value)}
-                    placeholder="/path/to/project"
-                    data-testid="ob-path"
-                  />
-                </span>
-              </label>
-              <div>
-                <button type="submit" className="btn" disabled={!typed.trim() || unavailable}>
-                  Check this path
-                </button>
-              </div>
-            </form>
-          )}
-          {recent.length > 0 && <span className="cap">Recent</span>}
-          {recent.map((item) => (
-            <ChoiceRow
-              key={item.path}
-              on={false}
-              onClick={() => select(item.path)}
-              disabled={unavailable}
-              label={item.name}
-              description={<code className="setup-path">{item.path}</code>}
-              trailing={<span className="chip">{item.kind === 'folder' ? 'Folder' : 'Repository'}</span>}
-            />
-          ))}
-          {discovered.loading && <StatusNote tone="busy" title="Looking in common project folders…" />}
-          {discovered.error && (
-            <StatusNote tone="error" title={`${APP_NAME} couldn’t scan common folders`}>
-              You can still browse or enter a path.{' '}
-              <button type="button" className="btn sm" onClick={discovered.reload}>
-                Retry scan
-              </button>
-            </StatusNote>
-          )}
-          {found.length > 0 && <span className="cap">Suggested projects</span>}
-          {found
-            .filter((item) => !recent.some((r) => r.path === item.path))
-            .map((item) => (
-              <ChoiceRow
-                key={item.path}
-                on={false}
-                onClick={() => select(item.path)}
-                disabled={unavailable}
-                label={item.name}
-                description={<code className="setup-path">{item.path}</code>}
-                testId="ob-found"
-                trailing={
-                  <span className="chip">
-                    <Icon name="branch" size="s" />
-                    {item.branch ?? 'Git'} · {item.dirty ? `${item.dirty} changed` : 'clean'}
-                  </span>
-                }
-              />
-            ))}
-          {!discovered.loading && !discovered.error && !found.length && (
-            <p className="t3 sm">No projects found in common folders.</p>
-          )}
-        </>
-      )}
-    </SetupPanel>
+          </footer>
+        )}
+      </div>
+    </Pane>
   );
 }

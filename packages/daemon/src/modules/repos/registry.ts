@@ -64,7 +64,11 @@ export class RepoRegistry {
    * Inspect a folder and remember it. Throws not_found if it is not inside a git work tree, unless
    * `allowFolder`: then a plain folder becomes a workspace of kind 'folder'.
    */
-  async open(inputPath: string, allowFolder = false): Promise<RepoInfo> {
+  async open(
+    inputPath: string,
+    allowFolder = false,
+    { keepListed = false }: { keepListed?: boolean } = {},
+  ): Promise<RepoInfo> {
     const info = await this.inspectFolder(inputPath, allowFolder);
     const entry: RecentRepo = {
       id: info.id,
@@ -76,9 +80,10 @@ export class RepoRegistry {
     };
     // Hidden ones take no place on the list, and stay known for their chats.
     let listed = 0;
-    this.#recent = [entry, ...this.#recent.filter((r) => r.id !== info.id)].filter(
-      (r) => r.hidden || ++listed <= MAX_RECENT,
-    );
+    const recent = [entry, ...this.#recent.filter((r) => r.id !== info.id)];
+    // First-run batches must survive until the user gets to the composer. Normal
+    // opens still maintain the recent list's size.
+    this.#recent = keepListed ? recent : recent.filter((r) => r.hidden || ++listed <= MAX_RECENT);
     await writeJson(this.#file, this.#recent);
     return info;
   }

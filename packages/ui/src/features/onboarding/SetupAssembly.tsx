@@ -1,7 +1,7 @@
 import { Icon } from '../../design/Icon.tsx';
 
 /** Decorative workspace pieces reflect only confirmed setup progress. */
-export function SetupAssembly({ stage }: { stage: 'example' | 'project' | 'ready' }) {
+export function SetupAssembly({ stage }: { stage: 'project' | 'ready' }) {
   return (
     <div className={`setup-assembly setup-assembly-${stage}`} aria-hidden="true">
       <span>

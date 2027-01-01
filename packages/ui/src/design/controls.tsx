@@ -67,6 +67,7 @@ export function ChoiceRow({
   label,
   description,
   trailing,
+  title,
   disabled,
   testId,
 }: {
@@ -77,6 +78,7 @@ export function ChoiceRow({
   label: ReactNode;
   description?: ReactNode;
   trailing?: ReactNode;
+  title?: string;
   disabled?: boolean;
   testId?: string;
 }) {
@@ -87,6 +89,7 @@ export function ChoiceRow({
       role={multi ? 'checkbox' : 'radio'}
       aria-checked={on}
       className={`choice${on ? ' on' : ''}`}
+      title={title}
       disabled={disabled}
       onClick={onClick}
       data-testid={testId}

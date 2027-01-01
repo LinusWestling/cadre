@@ -163,9 +163,9 @@ You only need the ones you want to use. Each CLI keeps its own sign-in; Cadre do
 
 ## First run
 
-1. Cadre opens a short setup: **choose a project** (a Git repository, or any folder, for example one that holds several repositories).
+1. On **Get started**, choose **Next**. Select one or more projects, or use **Browse** to add a folder. The first project you select is active when setup continues.
 2. Cadre recommends an agent using the account you choose and the CLIs it finds. Install or sign in from setup if needed.
-3. Choose **Continue to first task**. Try **Explain this project** for a guided tour, or write your own prompt. Check the selected checkout before sending.
+3. Choose **Continue to first task**. Pick a project from the composer and write a prompt. Check the selected checkout before sending.
 4. Pair your phone later in Settings if you want to follow work remotely.
 
 ## Manage MCP connectors from a terminal

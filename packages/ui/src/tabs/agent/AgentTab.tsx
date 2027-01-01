@@ -120,6 +120,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftActive, setDraftActive] = useState(false);
   const [draftUnsent, setDraftUnsent] = useState(false);
+  const [setupDraft, setSetupDraft] = useState(false);
   const [draftProv, setDraftProv] = useState<ProviderId>('claude');
   const [draftRepo, setDraftRepo] = useState<string | undefined>(undefined);
   const [draftKey, setDraftKey] = useState(0);
@@ -143,6 +144,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   const startDraft = useCallback(
     (repoId?: string, preset?: DraftPreset, integration?: typeof integrationDraft) => {
       setAutomation(false);
+      setSetupDraft(false);
       // A draft is a choice made by hand: a session still waited for must not take its place later.
       switching.cancel();
       setLoadingRepo(undefined);
@@ -177,7 +179,10 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
   useLayoutEffect(() => {
     const normal = !!draftRequest && lastDraftRequest.current !== draftRequest;
     if (draftRequest) lastDraftRequest.current = draftRequest;
-    if (onboardingDraftNeeded(normal, !!integrationDraft, !!integrationRequest)) openDraft();
+    if (onboardingDraftNeeded(normal, !!integrationDraft, !!integrationRequest)) {
+      openDraft();
+      setSetupDraft(true);
+    }
     if (!integrationRequest) return;
     if (!integrationDraftRequests.take(integrationRequest)) return;
     const { service, prompt } = integrationRequest;
@@ -421,7 +426,7 @@ export function AgentTab({ draftRequest }: { status: GitStatus | undefined; draf
       perms={perms}
       onSelect={select}
       draft={
-        draftOpen || showDraft
+        (draftOpen || showDraft) && (!setupDraft || draftUnsent)
           ? { provider: draftProv, repoId: draftRepo, selected: !automation && showDraft && !pending }
           : undefined
       }
