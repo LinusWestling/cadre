@@ -933,9 +933,10 @@ details[open] summary span {
 }
 .automation-art img {
   position: absolute;
-  width: 145%;
-  left: -44%;
-  top: -9%;
+  /* Centred on the prompt box. */
+  width: 175%;
+  left: -56.6%;
+  top: -31.6%;
 }
 .mobile {
   overflow: hidden;
@@ -1307,8 +1308,8 @@ dialog p {
   background: #0d1214;
 }
 #review {
-  grid-template-columns: 57% 37%;
-  gap: 6%;
+  grid-template-columns: 63% 32%;
+  gap: 5%;
 }
 .reverse .copy {
   grid-column: 2;
@@ -1319,8 +1320,8 @@ dialog p {
   grid-row: 1;
 }
 #preview {
-  grid-template-columns: 37% 57%;
-  gap: 6%;
+  grid-template-columns: 32% 63%;
+  gap: 5%;
 }
 #review .copy h2,
 #preview .copy h2 {
@@ -1340,18 +1341,6 @@ dialog p {
   background: radial-gradient(ellipse, #11665762, transparent 65%);
   z-index: -1;
   pointer-events: none;
-}
-.diff-art .screen {
-  aspect-ratio: 1.4;
-}
-.preview-art .screen {
-  aspect-ratio: 1.16;
-}
-.diff-art .screen img,
-.preview-art .screen img {
-  height: 100%;
-  object-fit: cover;
-  object-position: right top;
 }
 #integrations {
   border-top: 1px solid var(--line);
@@ -1384,12 +1373,12 @@ dialog p {
     font-size: clamp(32px, 4vw, 43px);
   }
   #review {
-    grid-template-columns: 52% 43%;
-    gap: 5%;
+    grid-template-columns: 56% 40%;
+    gap: 4%;
   }
   #preview {
-    grid-template-columns: 43% 52%;
-    gap: 5%;
+    grid-template-columns: 40% 56%;
+    gap: 4%;
   }
 }
 @media (max-width: 760px) {
