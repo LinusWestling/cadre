@@ -66,7 +66,6 @@
     <script defer src="/waves.js"></script>
     <script type="module" src="/home.js"></script>
     <script defer src="/site.js"></script>
-    <script type="module" src="/pricing.js"></script>
   </head>
   <body id="top">
     <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -108,7 +107,7 @@
       >
       <nav id="nav" aria-label="Main">
         <a href="#chat">Workspace</a><a href="#integrations">Integrations</a
-        ><a href="#automations">Automations</a><a href="#phone">iPhone</a><a href="#pricing" data-pricing hidden>Pricing</a><a href="/docs/">Docs</a>
+        ><a href="#automations">Automations</a><a href="#phone">iPhone</a><a href="#pricing">Pricing</a><a href="/docs/">Docs</a>
       </nav>
       <div class="right">
         <a class="source" href="https://github.com/LinusWestling/cadre"
@@ -345,10 +344,9 @@
           <span class="kicker">Shared MCP</span>
           <h2>One MCP setup <em>across providers.</em></h2>
           <p>
-            Connect an MCP server in Cadre or <a href="/integrations/shared-mcp/">import an existing configuration</a>. Choose which tools to bring
-            into each new chat, even when you change providers.
+            Connect an MCP server in Cadre or <a href="/integrations/shared-mcp/">import an existing configuration</a>. New chats get the integrations you’ve turned on, even when you change providers.
           </p>
-          <p>Automations can use the same tools. Name one in the prompt and each run starts with it.</p>
+          <p>Automations get the same enabled integrations. Pick one in the prompt box to tell the agent where to start.</p>
           <button type="button" class="more" data-see="integrations">
             Explore the integration catalog <svg aria-hidden="true"><use href="#arrow" /></svg>
           </button>
@@ -359,8 +357,8 @@
           <span class="kicker">Automations</span>
           <h2>Schedule the <em>next review.</em></h2>
           <p>
-            Choose a repository, an agent and a schedule. Cadre prepares the next request with the tools you
-            selected. Review the draft, edit it and send it when you’re ready.
+            Choose a repository, an agent and a schedule. When the automation is due, Cadre starts a new chat
+            and sends the prompt. Open the run to see its results or respond to an approval request.
           </p>
         </div>
         <div class="jobs">
@@ -370,8 +368,8 @@
                 <svg aria-hidden="true"><use href="/marks.svg#posthog" /></svg>PostHog<span>Monthly</span>
               </summary>
               <p>
-                At the start of each month, get a draft with PostHog connected. Send it to compare activation
-                and checkout completion and find the biggest drop.
+                At the start of each month, have an agent use PostHog to compare activation and checkout
+                completion and find the biggest drop.
               </p>
             </details>
             <details name="jobs" data-example="github">
@@ -379,8 +377,7 @@
                 <svg aria-hidden="true"><use href="/marks.svg#github" /></svg>GitHub<span>Daily</span>
               </summary>
               <p>
-                Bring open issues into a morning triage draft. Ask your agent to group duplicates and suggest
-                the next step for each issue.
+                Each morning, have an agent group duplicate GitHub issues and suggest the next step for each group.
               </p>
             </details>
             <details name="jobs" data-example="sentry">
@@ -388,8 +385,8 @@
                 <svg aria-hidden="true"><use href="/marks.svg#sentry" /></svg>Sentry<span>Every 6 hours</span>
               </summary>
               <p>
-                Check for unresolved errors every six hours. When findings arrive, send the draft to trace a
-                regression back to the code.
+                Every six hours, have an agent group unresolved Sentry errors and identify the code paths behind
+                regressions.
               </p>
             </details>
           </div>
@@ -402,7 +399,7 @@
               src="/automations.png"
               width="2560"
               height="1700"
-              alt="PostHog automation template with a monthly schedule and manual send"
+              alt="Automation editor showing Monthly product insights with PostHog and a monthly schedule"
               loading="lazy"
             />
           </button>
@@ -425,11 +422,10 @@
           </div>
         </div>
       </section>
-      <!-- Shown by pricing.js once the prices there are set. -->
-      <section id="pricing" class="wide pricing" aria-labelledby="pricing-title" data-pricing hidden>
+      <section id="pricing" class="wide pricing" aria-labelledby="pricing-title">
         <div class="copy">
           <h2 id="pricing-title">Cadre is <em>free.</em></h2>
-          <p>Connect is the one thing that costs money. It runs on our servers.</p>
+          <p>Connect is the one thing that will cost money. It is free during the beta.</p>
         </div>
         <div class="plans">
           <div>
@@ -442,8 +438,8 @@
           </div>
           <div>
             <h3>Cadre Connect</h3>
-            <p class="price"><b data-price="monthly"></b> a month, or <b data-price="annual"></b> a year</p>
-            <p class="trial">New subscribers get 14 days free on either plan.</p>
+            <p class="price"><b>$4.99</b> a month, or <b>$39.99</b> a year</p>
+            <p class="trial">Both plans will include 14 days free for new subscribers.</p>
             <ul>
               <li>Check on your agents from anywhere</li>
               <li>Pair with one QR</li>
@@ -452,10 +448,10 @@
             </ul>
             <ol>
               <li><a href="#download">Download Cadre</a> and choose Pair phone → Connect.</li>
-              <li>Scan the QR with the phone app and start your free trial.</li>
+              <li>Scan the QR with the phone app.</li>
             </ol>
             <p class="fine">
-              After the trial it renews until you cancel. You see your price before you subscribe.
+              Your local price will be shown before you subscribe.
               <a href="/terms/">Terms</a>
             </p>
           </div>
