@@ -147,7 +147,6 @@ export function registerSessions(
       taskRepoId: await mainTaskRepo(p.repoId, repo.path),
       cwd,
       provider: p.provider,
-      ...(p.connectorScope ? { connectorScope: p.connectorScope } : {}),
       ...(p.backend ? { backend: p.backend } : {}),
       ...(p.mode ? { mode: p.mode } : {}),
       ...(p.title ? { title: p.title } : {}),
@@ -156,10 +155,7 @@ export function registerSessions(
       ...(p.prompt ? { prompt: p.prompt } : {}),
     });
   }
-  router.register('session.create', (p, caller) => {
-    if (p.connectorScope && caller.role !== 'desktop') fail('forbidden', 'Select integrations on desktop.');
-    return create(p);
-  });
+  router.register('session.create', (p) => create(p));
 
   router.register('session.prompt', async (p, caller) => {
     const { sessionId } = p;

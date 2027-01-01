@@ -70,6 +70,43 @@ const codex: AgentBackendInfo = {
   defaultEffort: 'high',
   models: modelOptions,
 };
+function checkAutomationLayout(area: HTMLElement) {
+  const pane = area.querySelector<HTMLElement>('.pane')!;
+  const scroller = area.querySelector<HTMLElement>('.automations')!;
+  const editor = area.querySelector<HTMLElement>('.auto-editor')!;
+  const short = editor.getBoundingClientRect();
+  const viewport = scroller.getBoundingClientRect();
+  const close = (a: number, b: number) => Math.abs(a - b) < 1;
+  const { dataset } = document.body;
+  dataset.editorCentered = String(
+    short.width < viewport.width &&
+      short.height < viewport.height &&
+      close(short.left - viewport.left, viewport.right - short.right) &&
+      close(short.top - viewport.top, viewport.bottom - short.bottom),
+  );
+
+  const labelSize = (selector: string) => getComputedStyle(editor.querySelector(selector)!).fontSize;
+  const agentSize = labelSize('.ag-picker .ell');
+  dataset.editorPillSize = String(
+    agentSize === labelSize('.auto-tool') && agentSize === labelSize('.auto-pick .ell'),
+  );
+
+  pane.style.height = '180px';
+  const row = editor.querySelector('.auto-head')!.getBoundingClientRect();
+  const cramped = scroller.getBoundingClientRect();
+  const startsAtTop =
+    close(editor.getBoundingClientRect().top, cramped.top) &&
+    row.top >= cramped.top &&
+    row.bottom <= cramped.bottom &&
+    scroller.scrollTop === 0;
+  scroller.scrollTop = scroller.scrollHeight;
+  dataset.editorScroll = String(
+    startsAtTop && scroller.scrollTop > 0 && close(editor.getBoundingClientRect().bottom, cramped.bottom),
+  );
+  scroller.scrollTop = 0;
+  pane.style.height = '550px';
+}
+
 /** Write an automation that names a service, connect it on the way, and keep the text through failures. */
 async function checkAutomations() {
   let jobs: Automation[] = [
@@ -103,7 +140,9 @@ async function checkAutomations() {
   flushSync(() =>
     root.render(
       <ApiContext.Provider value={{ api: api as unknown as ApiClient, conn: 'open', toast: () => {} }}>
-        <Automations agents={[codex]} sessions={[]} onOpenSession={() => {}} />
+        <Pane style={{ width: 900, height: 550 }}>
+          <Automations agents={[codex]} sessions={[]} onOpenSession={() => {}} />
+        </Pane>
       </ApiContext.Provider>,
     ),
   );
@@ -129,6 +168,7 @@ async function checkAutomations() {
   api.answer('automations.list', () => ({ jobs, runs: [] }));
   await click(named('Retry'));
   await click(named('New'));
+  checkAutomationLayout(area);
   const text = 'Check PostHog for a drop in sign-ups';
   write(prompt()!, text);
   await click(area.querySelector<HTMLElement>('[data-testid=agent-picker]'));

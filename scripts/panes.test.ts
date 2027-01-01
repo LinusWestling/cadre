@@ -37,6 +37,27 @@ it('leaves drawing a pane to the kit, so a screen cannot have one that moves', (
   expect(screens.filter((file) => read(file).includes('SetupPanel'))).toEqual([]);
 });
 
+it('keeps the Agent surface outside session keys, loading states and hidden drafts', () => {
+  const agent = read('tabs/agent/AgentTab.tsx');
+  const workspace = agent.match(/<WorkspacePane>([\s\S]*?)<\/WorkspacePane>/g);
+  expect(workspace, 'use one unkeyed WorkspacePane in AgentTab').toHaveLength(1);
+  for (const view of ['Chat', 'DraftChat', 'SwitchingChat', 'NativeSessionView', 'Automations']) {
+    expect(workspace?.[0]).toContain(`<${view}`);
+  }
+  const styles = read('design/panes.css');
+  expect(styles).toMatch(/\.workspace-pane\s*\{[^}]*background-color:\s*var\(--glass\)\s*!important/);
+  expect(styles).toMatch(/\.workspace-pane\s*\{[^}]*backdrop-filter:\s*var\(--skin-filter\)\s*!important/);
+});
+
 it('reveals what is in a pane, never the pane: screens go through PaneContent or Modal', () => {
   expect(screens.filter((file) => read(file).includes('useReveal'))).toEqual([]);
+});
+
+it('keeps the workspace tab label class to the top bar, so no screen can stretch it', () => {
+  const label = /<span className="([\w-]+)">\{id === 'review'/.exec(read('shell/TopBar.tsx'))?.[1];
+  expect(label).toBeTruthy();
+  const styled = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => file.endsWith('.css') && new RegExp(`\\.${label}(?![\\w-])`).test(read(file)));
+  expect(styled).toEqual(['design/app.css']);
 });

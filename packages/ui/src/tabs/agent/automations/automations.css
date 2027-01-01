@@ -6,10 +6,21 @@
   overflow-wrap: anywhere;
   container: automations / inline-size;
 }
+.automations:has(> .auto-editor) {
+  display: flex;
+  flex-direction: column;
+  scrollbar-gutter: stable both-edges;
+}
 .auto-wrap {
   max-width: 768px;
   margin-inline: auto;
   padding: 22px var(--s6) 40px;
+}
+.auto-editor {
+  width: 100%;
+  flex: none;
+  margin-block: auto;
+  padding-block: var(--s6);
 }
 .automations h1 {
   font-size: var(--t-xl);
@@ -81,7 +92,22 @@
   width: fit-content;
   font-weight: 500;
 }
-.auto-row[data-off] > :not(.tog) {
+.auto-result {
+  display: grid;
+  justify-items: end;
+  text-align: end;
+}
+.auto-session {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1h);
+  border-radius: var(--r1);
+}
+.auto-session:hover {
+  background: var(--hover);
+}
+.auto-row[data-off] > .auto-open {
   opacity: .6;
 }
 .auto-row[data-new]::before {
@@ -214,6 +240,15 @@
 }
 .auto-pills > span {
   display: inline-flex;
+}
+.auto-editor .auto-pills button.ag-picker {
+  background: var(--btn);
+  border: var(--btn-bd);
+  font-size: var(--t-sm);
+  padding-inline: 9px;
+}
+.auto-editor .auto-pills .ag-picker .ell {
+  font-size: inherit;
 }
 .auto-pills .auto-tool {
   padding-inline: 9px;
@@ -525,12 +560,38 @@
   .auto-wrap {
     padding: var(--s4) var(--s4) var(--s8);
   }
+  .auto-editor {
+    padding-block: var(--s4);
+  }
   .auto-first > form {
     padding: 0 14px var(--s4);
   }
   .auto-row {
     gap: var(--s2);
     padding-inline: 10px;
+  }
+  .auto-row:has(.auto-result) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s2);
+  }
+  .auto-result, .auto-session {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: start;
+    padding: 0 0 var(--s2);
+  }
+  .auto-result {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s2);
+    text-align: start;
+  }
+  .auto-session .auto-result {
+    padding: 0;
+  }
+  .auto-result .auto-status {
+    flex-shrink: 1;
   }
   .auto-open .cn-mark {
     display: none;

@@ -136,8 +136,29 @@ describe('the list', () => {
     ];
     expect(render([{ id: 'chat', state: 'waiting' }])).toContain('Needs your approval');
     const finished = render([{ id: 'chat', state: 'idle' }]);
-    expect(finished).toContain('in 5 h');
+    expect(finished).toContain('Finished');
+    expect(finished).toContain('Next in 5 h');
     expect(finished).not.toContain('Did not start');
+  });
+
+  it('keeps the archived session reachable beside the next run', () => {
+    const at = new Date().setHours(8, 0, 0, 0);
+    state.jobs = [job()];
+    state.runs = [run({ at, sessionId: 'chat' })];
+    const html = render([{ id: 'chat', state: 'done', archived: true }]);
+    expect(html).toContain('Archived');
+    expect(html).toContain('Today 08:00');
+    expect(html).toContain('Open session for Issue triage');
+    expect(html).toContain('Next in 5 h');
+  });
+
+  it('has no stale link when a session disappears and a schedule is paused', () => {
+    state.jobs = [job({ enabled: false })];
+    state.runs = [run({ sessionId: 'removed' })];
+    const html = render();
+    expect(html).toContain('Session unavailable');
+    expect(html).not.toContain('Open session for');
+    expect(html).toContain('Paused');
   });
 
   it('stays, with a retry, when a refresh fails', () => {

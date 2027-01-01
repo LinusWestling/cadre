@@ -1,7 +1,7 @@
 import type { AgentBackendInfo } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { draftBackend } from './picks.ts';
-import { backendReady, providerStatus } from './providerStatus.ts';
+import { backendReady, pickableProviders, providerStatus } from './providerStatus.ts';
 
 const claude = (status: string) =>
   ({
@@ -37,6 +37,18 @@ it('ignores a disabled signed-in harness when choosing a provider', () => {
     backend: 'claude-acp',
   });
   expect(providerStatus('claude', [native], settings).ok).toBe(false);
+});
+
+it('offers only connected harnesses in the model menu, plus the one in use', () => {
+  const agents = [
+    claude('signed-in'),
+    { ...claude('signed-out'), provider: 'codex' as const, backend: 'codex-acp' as const },
+    { ...claude('signed-out'), provider: 'kimi' as const, backend: 'kimi-acp' as const, installed: false },
+  ];
+  const all = ['claude', 'codex', 'copilot', 'kimi'] as const;
+  expect(pickableProviders([...all], 'claude', agents)).toEqual(['claude']);
+  expect(pickableProviders([...all], 'codex', agents)).toEqual(['claude', 'codex']);
+  expect(pickableProviders([...all], 'claude', null)).toEqual(['claude']);
 });
 
 describe('backendReady (the backend a new session is sent to)', () => {

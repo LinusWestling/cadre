@@ -12,7 +12,7 @@ import { Dot } from '../../../design/Dot.tsx';
 import { usePref } from '../../../design/hooks/usePref.ts';
 import { Avatar, Icon } from '../../../design/Icon.tsx';
 import { Empty } from '../../../design/layout.tsx';
-import { Pane } from '../../../design/Pane.tsx';
+import { Pane, PaneContent, PaneSibling } from '../../../design/Pane.tsx';
 import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
 import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
@@ -129,7 +129,7 @@ export function NativeSessionView({
 
   return (
     <>
-      <Pane className="grow native-main" data-testid="native-session">
+      <PaneContent className="native-main" data-testid="native-session">
         <div className="ph">
           <Avatar provider="claude" />
           <span className="ttl ell">{s.title}</span>
@@ -258,42 +258,44 @@ export function NativeSessionView({
             }}
           />
         )}
-      </Pane>
-      <div ref={usage.overlayHost} className="usage-overlay-host" />
-      {hidden && desktop ? (
-        <Pane
-          as="button"
-          type="button"
-          className="irail native-irail"
-          title="Show activity"
-          data-testid="native-irail"
-          onClick={() => setHidden(false)}
-        >
-          {perms.length > 0 ? (
-            <>
-              <Dot tone="wait" />
-              <span className="t3 xs native-vert">
-                {perms.length} approval{perms.length === 1 ? '' : 's'}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className={`dot ${stateDot(s.state)}`} />
-              <span className="t3 xs native-vert">activity</span>
-            </>
-          )}
-        </Pane>
-      ) : (
-        <ActivityRail
-          s={s}
-          tools={tools}
-          perms={perms}
-          subs={children}
-          wide={!desktop}
-          onSelect={onSelect}
-          onReview={() => setTab('review')}
-        />
-      )}
+      </PaneContent>
+      <PaneSibling>
+        <div ref={usage.overlayHost} className="usage-overlay-host" />
+        {hidden && desktop ? (
+          <Pane
+            as="button"
+            type="button"
+            className="irail native-irail"
+            title="Show activity"
+            data-testid="native-irail"
+            onClick={() => setHidden(false)}
+          >
+            {perms.length > 0 ? (
+              <>
+                <Dot tone="wait" />
+                <span className="t3 xs native-vert">
+                  {perms.length} approval{perms.length === 1 ? '' : 's'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className={`dot ${stateDot(s.state)}`} />
+                <span className="t3 xs native-vert">activity</span>
+              </>
+            )}
+          </Pane>
+        ) : (
+          <ActivityRail
+            s={s}
+            tools={tools}
+            perms={perms}
+            subs={children}
+            wide={!desktop}
+            onSelect={onSelect}
+            onReview={() => setTab('review')}
+          />
+        )}
+      </PaneSibling>
     </>
   );
 }

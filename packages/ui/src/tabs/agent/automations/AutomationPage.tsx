@@ -54,7 +54,7 @@ export function AutomationPage({
   const next = existing && !existing.on ? null : draftNextTime(draft.schedule, now, existing?.job);
   return (
     <form
-      className="auto-wrap"
+      className="auto-wrap auto-editor"
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) onSubmit();
@@ -127,7 +127,7 @@ export function AutomationPage({
           <div className="auto-rows">
             {existing.runs.map((run) => {
               const status = runStatus(run, existing.sessions);
-              const { sessionId } = run;
+              const { sessionId } = status;
               const details = (
                 <>
                   <StatusMark status={status} />

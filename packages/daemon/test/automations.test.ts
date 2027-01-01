@@ -131,8 +131,6 @@ it('starts a due run as a normal session of its own repository, with every integ
   const request = create.mock.calls[0]?.[0];
   expect(request).toMatchObject({ ...pick, repoId: other.id, cwd: other.path, title: 'Nightly' });
   expect(request?.prompt).toMatch(/^Triage\n\nStart with the sentry MCP server\./);
-  // No scope of its own: the session gets the same servers as a new chat.
-  expect(request).not.toHaveProperty('connectorScope');
   expect(await t.sessions.mcpServers?.()).toMatchObject([{ name: 'sentry' }, { name: 'posthog' }]);
   const [session] = t.sessions.list();
   expect(session).toMatchObject({ repoId: other.id, origin: 'user', title: 'Nightly' });

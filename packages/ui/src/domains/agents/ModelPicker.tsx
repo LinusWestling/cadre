@@ -16,12 +16,11 @@ import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useApp } from '../../state/app.tsx';
 import { agentParts } from '../sessions/list.ts';
 import { useSettings } from '../settings/data.ts';
-import { installerFor } from './connectLogic.ts';
 import { useModels } from './data.ts';
 import { agentChip, effortLabel, effortName } from './effort.ts';
 import { closesOnPick, filterModelGroup, menuBounds, menuSide } from './logic.ts';
 import { useHiddenModels } from './modelPrefs.ts';
-import { providerStatus } from './providerStatus.ts';
+import { pickableProviders, providerStatus } from './providerStatus.ts';
 import './ModelPicker.css';
 
 const IDS = Object.keys(PROVIDERS) as ProviderId[];
@@ -33,7 +32,7 @@ const BACKEND_NAME: Partial<Record<BackendId, string>> = {
   'gemini-cli-acp': 'Gemini CLI',
 };
 
-/** The draft composer's agent · model chip: every harness's models in one menu. */
+/** The draft composer's agent · model chip: the models of every connected harness in one menu. */
 export function AgentPicker({
   agents,
   provider,
@@ -131,6 +130,7 @@ export function ModelPicker({
   // Outside click closes it; Escape closes it and gives the focus back to the chip.
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const [query, setQuery] = useState('');
+  const { settings } = useSettings();
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -221,7 +221,7 @@ export function ModelPicker({
         data-testid="model-filter"
       />
       <div ref={list} className="ag-ml-list">
-        {providers.map((p) => (
+        {pickableProviders(providers, provider, agents, settings).map((p) => (
           <ProviderGroup
             key={p}
             p={p}
@@ -312,16 +312,13 @@ function ProviderGroup({
   onBackend: ((p: ProviderId, backend: BackendId) => void) | undefined;
   onPick: (model: string | undefined) => void;
 }) {
-  const { api, toast } = useApp();
+  const { toast } = useApp();
   const [advanced, setAdvanced] = useState(false);
   const [collapsed, setCollapsed] = usePref(`agent.modelsCollapsed.${p}`, false, (s) => s === 'true');
   const { settings } = useSettings();
   const { hidden } = useHiddenModels(p, info?.backend);
   const st = providerStatus(p, agents, settings);
-  const off = agents !== null && !st.ok && selected === undefined;
-  const models = useModels(off ? undefined : info);
-  const defaultBackend = PROVIDERS[p].backends[0];
-  const installCommand = off && defaultBackend ? installerFor(defaultBackend, api.app?.platform).line : '';
+  const models = useModels(info);
   const { label } = PROVIDERS[p];
   const shown = filterModelGroup(label, models ?? [], hidden, query);
   if (!shown) return null;
@@ -362,7 +359,7 @@ function ProviderGroup({
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a titled group of choices, not a form fieldset
-    <div className={`ag-ml-group${off ? ' off' : ''}`} role="group" aria-label={label}>
+    <div className="ag-ml-group" role="group" aria-label={label}>
       <Disclosure
         label={
           <span className="row gap-1h min0">
@@ -375,11 +372,7 @@ function ProviderGroup({
         onToggle={() => setCollapsed(!collapsed)}
         testId={`agent-row-${p}`}
       >
-        {off ? (
-          <div className="ag-ml-note mono ell" title={installCommand}>
-            {installCommand}
-          </div>
-        ) : models === null ? (
+        {models === null ? (
           <div className="ag-ml-note">Asking the CLI for its models…</div>
         ) : models.length === 0 ? (
           row(undefined, 'CLI default model', 'The CLI did not list its models')
@@ -389,7 +382,7 @@ function ProviderGroup({
           <div className="ag-ml-note">{query ? 'No models match' : 'No visible models'}</div>
         )}
       </Disclosure>
-      {!collapsed && !off && !query && onBackend && backends.length > 1 && (
+      {!collapsed && !query && onBackend && backends.length > 1 && (
         <>
           <button
             type="button"

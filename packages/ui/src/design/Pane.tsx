@@ -1,4 +1,5 @@
-import type { ComponentPropsWithRef, ReactNode } from 'react';
+import { type ComponentPropsWithRef, createContext, type ReactNode, useContext, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { type Origin, useReveal } from './motion.ts';
 
 type PaneProps = ComponentPropsWithRef<'section'> & {
@@ -24,6 +25,25 @@ export function Panes({
   ...props
 }: ComponentPropsWithRef<'div'> & { [data: `data-${string}`]: unknown }) {
   return <div {...props} className={className ? `panes ${className}` : 'panes'} />;
+}
+
+const SiblingHost = createContext<HTMLDivElement | null>(null);
+
+/** Keep this above the view switch. Only its children are keyed by session or document.
+ * A view can add a rail or an overlay outside the glass without owning the surface itself. */
+export function WorkspacePane({ children }: { children: ReactNode }) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  return (
+    <SiblingHost value={host}>
+      <Pane className="workspace-pane grow rel">{children}</Pane>
+      <Panes className="pane-siblings" ref={setHost} />
+    </SiblingHost>
+  );
+}
+
+export function PaneSibling({ children }: { children: ReactNode }) {
+  const host = useContext(SiblingHost);
+  return host && createPortal(children, host);
 }
 
 /**

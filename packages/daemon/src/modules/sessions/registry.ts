@@ -40,7 +40,7 @@ import type { Transcript } from './timeline.ts';
  */
 export type HubLimitFor = (parentId: string, limit: HubLimit) => number | undefined;
 
-export type ReadIntegrations = (scope?: SessionSummary['connectorScope']) => Promise<McpServerLaunch[]>;
+export type ReadIntegrations = () => Promise<McpServerLaunch[]>;
 
 export interface SessionRegistry {
   /* ---- backends ---- */
@@ -184,7 +184,6 @@ export type PromptSource = 'desktop' | 'device';
 export type PromptImage = { mimeType: ChatImage['mimeType']; data: string };
 
 export interface CreateSessionRequest {
-  connectorScope?: NonNullable<SessionSummary['connectorScope']>;
   repoId: string;
   /** Repository identity when the requested project is itself a linked worktree. */
   taskRepoId?: string;

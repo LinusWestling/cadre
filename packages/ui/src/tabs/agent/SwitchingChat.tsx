@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@aieditor/shared';
 import { useLayoutEffect, useRef } from 'react';
-import { Pane } from '../../design/Pane.tsx';
+import { PaneContent } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { AgentMessage } from '../../domains/sessions/components/AgentMessage.tsx';
 import { UserMessageText } from '../../domains/sessions/components/UserMessageText.tsx';
@@ -24,53 +24,51 @@ export function SwitchingChat({ session }: { session: SessionSummary }) {
     if (el) el.scrollTop = el.scrollHeight;
   });
   return (
-    <Pane className="grow rel" aria-busy="true" data-testid="switching-chat">
-      <div className="col grow ag-main">
-        <div className="ph ag-ph">
-          <ProviderDot provider={session.provider} />
-          <span className="ttl">{session.title}</span>
-          <span className="t3 sm ell" role="status">
-            {opening}
-          </span>
-        </div>
-        <div className="fill rel">
-          <div className="ag-scroll" ref={scroll}>
-            <div className="stream ag-stream">
-              {(error || (!latest.length && !loaded)) && <TranscriptStatus loaded={loaded} error={error} />}
-              <div className="ag-tl" inert>
-                {latest.map((item) =>
-                  item.kind === 'user' ? (
-                    <div className="ag-user" key={item.id}>
-                      <div className="ag-bubble me ag-text">
-                        <UserMessageText text={item.text} />
-                      </div>
+    <PaneContent className="ag-main" aria-busy="true" data-testid="switching-chat">
+      <div className="ph ag-ph">
+        <ProviderDot provider={session.provider} />
+        <span className="ttl">{session.title}</span>
+        <span className="t3 sm ell" role="status">
+          {opening}
+        </span>
+      </div>
+      <div className="fill rel">
+        <div className="ag-scroll" ref={scroll}>
+          <div className="stream ag-stream">
+            {(error || (!latest.length && !loaded)) && <TranscriptStatus loaded={loaded} error={error} />}
+            <div className="ag-tl" inert>
+              {latest.map((item) =>
+                item.kind === 'user' ? (
+                  <div className="ag-user" key={item.id}>
+                    <div className="ag-bubble me ag-text">
+                      <UserMessageText text={item.text} />
                     </div>
-                  ) : (
-                    <div className="ag-bubble ag-agent" key={item.id}>
-                      <AgentMessage item={item} />
-                    </div>
-                  ),
-                )}
-              </div>
+                  </div>
+                ) : (
+                  <div className="ag-bubble ag-agent" key={item.id}>
+                    <AgentMessage item={item} />
+                  </div>
+                ),
+              )}
             </div>
           </div>
         </div>
-        <div inert>
-          <Composer
-            draftKey={session.id}
-            placeholder="Message…"
-            controlsLocked={opening}
-            disabled
-            mode={session.mode}
-            provider={session.provider}
-            working={false}
-            info={undefined}
-            picker={null}
-            onSend={() => false}
-            onMode={() => {}}
-          />
-        </div>
       </div>
-    </Pane>
+      <div inert>
+        <Composer
+          draftKey={session.id}
+          placeholder="Message…"
+          controlsLocked={opening}
+          disabled
+          mode={session.mode}
+          provider={session.provider}
+          working={false}
+          info={undefined}
+          picker={null}
+          onSend={() => false}
+          onMode={() => {}}
+        />
+      </div>
+    </PaneContent>
   );
 }

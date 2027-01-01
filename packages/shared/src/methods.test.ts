@@ -182,3 +182,10 @@ describe('method param bounds', () => {
     ).toBe(false);
   });
 });
+
+it('still starts a chat for a window that sends the old choice of integrations', () => {
+  const request = { repoId: 'r', provider: 'claude', worktree: 'main' };
+  const old = { ...request, connectorScope: { automation: false, names: ['sentry'] } };
+  expect(METHODS['session.create'].params.safeParse(old).success).toBe(true);
+  expect(METHODS['session.create'].params.safeParse({ ...request, other: 1 }).success).toBe(false);
+});

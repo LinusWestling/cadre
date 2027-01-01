@@ -93,7 +93,7 @@ export function TopBar({ status, home }: { status: GitStatus | undefined; home: 
             }}
           >
             <Icon name={icon} />
-            <span className="tl">{id === 'review' ? 'Review' : label}</span>
+            <span className="tab-label">{id === 'review' ? 'Review' : label}</span>
             {badge > 0 && (
               <span className="badge">
                 <RollingNumber key={repo?.id} value={badge > 999 ? '999+' : badge} />

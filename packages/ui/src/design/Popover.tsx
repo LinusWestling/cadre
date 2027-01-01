@@ -95,6 +95,7 @@ export function Popover({
 export function PortalPopover({
   unfold,
   anchor,
+  from = anchor,
   at,
   width,
   fit,
@@ -107,6 +108,8 @@ export function PortalPopover({
 }: {
   unfold?: 'open' | 'close';
   anchor?: HTMLElement | null;
+  /** Placed next to this part of the anchor instead (a character in its text). Clicks in the anchor stay inside. */
+  from?: HTMLElement | null | undefined;
   at?: { x: number; y: number };
   width: number;
   /**
@@ -122,7 +125,7 @@ export function PortalPopover({
   testId?: string;
 }) {
   const [pos, setPos] = useState<CSSProperties | null>(null);
-  const ref = useMenuEntrance(anchor, !!pos, unfold);
+  const ref = useMenuEntrance(from, !!pos, unfold);
   // At a point the box is placed first and measured after, so its real height keeps it inside the window.
   const [height, setHeight] = useState(0);
   const host = appWindow();
@@ -143,27 +146,27 @@ export function PortalPopover({
     ro.observe(host);
     if (anchor) ro.observe(anchor);
     const onScroll = (e: Event) => {
-      if (anchor && (e.target as Node).contains(anchor)) setResized((n) => n + 1);
+      if (from && (e.target as Node).contains(from)) setResized((n) => n + 1);
     };
     document.addEventListener('scroll', onScroll, true);
     return () => {
       ro.disconnect();
       document.removeEventListener('scroll', onScroll, true);
     };
-  }, [host, anchor]);
+  }, [host, anchor, from]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `resized` places the box again for the window's new size
   useLayoutEffect(() => {
     if (!host) return;
     const h = host.getBoundingClientRect();
     if (x !== undefined && y !== undefined) setPos(atPoint(x, y, h, width, height + 8));
-    else if (anchor) {
-      const a = anchor.getBoundingClientRect();
+    else if (from) {
+      const a = from.getBoundingClientRect();
       setPos(
         fit ? { ...nearAnchor(a, h, width, fit, align), overflowY: 'auto' } : belowAnchor(a, h, width, align),
       );
     }
-  }, [anchor, x, y, host, width, fit, align, height, resized]);
+  }, [from, x, y, host, width, fit, align, height, resized]);
   useLayoutEffect(() => {
     if (at && pos) setHeight(ref.current?.offsetHeight ?? 0);
   });
