@@ -29,8 +29,8 @@ side by side, with review, preview and phone access. Everything runs locally; ag
   ticks off, renames, finishes and removes them there. Agents cannot read or change tasks. With offer_task an
   agent can suggest a new one, at most once in a chat, or when the user asks for one. Nothing is saved until the
   user adds it. Removed tasks are in Archive, where the user can restore or delete them.
-- In Settings → Skills & guidance → ${APP_NAME} prompts, edit the task suggestions and model fit checks sent with a
-  first message. Settings → Help explains the prompts and shows their current text.
+- In Settings → Skills & guidance → ${APP_NAME} prompts, turn the task suggestion and model fit check sent
+  with a first message on or off, or edit their text.
   Use list_model for model tradeoffs. Agents can use propose_prompt on request. Only the user can apply
   a revision, including in Yolo mode. Pending changes appear at the top of Skills & guidance.
 

@@ -37,7 +37,7 @@ it('ends the profile menu with a new GitHub issue link without workspace or devi
 it('opens on appearance and leaves the settings sections to Settings', () => {
   const html = render();
   expect(html).toContain('Quick look');
-  for (const [id, , label] of SETTINGS_SECTIONS) if (id !== 'faq') expect(html).not.toContain(label);
+  for (const [, , label] of SETTINGS_SECTIONS) expect(html).not.toContain(label);
 });
 
 it('shows the ready version in place of the update check', () => {

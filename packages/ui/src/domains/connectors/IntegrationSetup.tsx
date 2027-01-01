@@ -1,10 +1,18 @@
 import type { Connector } from '@aieditor/shared';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
+import { latest } from '../../api/latest.ts';
 import { Modal } from '../../design/Modal.tsx';
 import type { Origin } from '../../design/motion.ts';
 import './connectors.css';
 import { ConnectorForm } from './ConnectorForm.tsx';
-import { type CatalogEntry, catalogDraft, catalogEditDraft, connectorCatalog, entryOf } from './catalog.ts';
+import {
+  type CatalogEntry,
+  catalogDraft,
+  catalogEditDraft,
+  connectorCatalog,
+  endpointEntry,
+  entryOf,
+} from './catalog.ts';
 import { useConnectorChecks, useConnectors, useStartConnectorSetup } from './data.ts';
 import { canSaveConnector } from './health.ts';
 import { IntegrationMark } from './IntegrationMark.tsx';
@@ -17,7 +25,15 @@ export function setupFor(name: string | undefined, connectors: readonly Connecto
   const connector = connectors.find((c) => c.name === name);
   const entry = connector ? entryOf(connector) : connectorCatalog.find((e) => e.id === name);
   // A known service only needs its key. Everything else about it stays as it was saved.
-  const keyOnly = connector?.keyRejected && catalogEditDraft(connector).secrets.length === 1;
+  const keys = connector ? catalogEditDraft(connector).secrets : [];
+  const [key] = keys;
+  const [expected] = endpointEntry(connector?.url)?.setup?.secrets ?? [];
+  const keyOnly =
+    connector?.keyRejected &&
+    key &&
+    expected &&
+    keys.length === 1 &&
+    key.key.toLowerCase() === expected.key.toLowerCase();
   return connector && !keyOnly
     ? ({ kind: 'form', connector } as const)
     : entry
@@ -38,7 +54,7 @@ export function IntegrationSetup({
 }: {
   name?: string | undefined;
   origin?: Origin | null;
-  onDone: (name: string) => void;
+  onDone: (name: string, enabled: boolean) => void;
   onRemove?: (connector: Connector) => void;
   onClose: () => void;
 }) {
@@ -47,11 +63,14 @@ export function IntegrationSetup({
   const startInChat = useStartConnectorSetup();
   const [target] = useState(() => setupFor(name, connectors));
   const { connector } = target;
+  const [completion] = useState(latest);
+  useLayoutEffect(() => completion.cancel, [completion]);
   const onTest = (d: ConnectorDraft) => testDraft(d, connector);
-  const onSave = async (d: ConnectorDraft, check: Parameters<typeof record>[1]) => {
+  const onSave: Parameters<typeof useTestedSave>[1] = async (d, check) => {
+    const current = completion.begin();
     if (!(await save(d, connector))) return false;
-    record(d.name.trim(), check);
-    onDone(d.name.trim());
+    if (check) record(d.name.trim(), check);
+    if (current()) onDone(d.name.trim(), d.enabled);
     return true;
   };
   if (target.kind === 'service')
@@ -67,6 +86,7 @@ export function IntegrationSetup({
           onClose();
           startInChat(target.entry.name);
         }}
+        onRemove={connector && onRemove ? () => onRemove(connector) : undefined}
         onClose={onClose}
       />
     );
@@ -77,15 +97,21 @@ export function IntegrationSetup({
       saveLabel={connector ? 'Save' : 'Connect'}
       origin={origin}
       taken={connectors.filter((c) => c.name !== connector?.name).map((c) => c.name)}
-      lead={
+      lead={(disabled) =>
         connector ? (
           onRemove && (
-            <button type="button" className="btn ghost danger" onClick={() => onRemove(connector)}>
+            <button
+              type="button"
+              className="btn ghost danger"
+              disabled={disabled}
+              onClick={() => onRemove(connector)}
+            >
               Remove
             </button>
           )
         ) : (
           <SetupInChat
+            disabled={disabled}
             onClick={() => {
               onClose();
               startInChat(name);
@@ -109,6 +135,7 @@ function ServiceSetup({
   onTest,
   onSave,
   onChat,
+  onRemove,
   onClose,
 }: {
   entry: CatalogEntry;
@@ -118,6 +145,7 @@ function ServiceSetup({
   onTest: Parameters<typeof useTestedSave>[0];
   onSave: Parameters<typeof useTestedSave>[1];
   onChat: () => void;
+  onRemove: (() => void) | undefined;
   onClose: () => void;
 }) {
   const formId = useId();
@@ -146,14 +174,12 @@ function ServiceSetup({
               Cancel
             </button>
             <button type="button" className="btn pri" onClick={onChat}>
-              Set up in chat
+              Use chat
             </button>
           </>
         }
       >
-        <p className="m0 t2">
-          {entry.name} needs a browser sign-in. An agent sets it up in a chat and you approve it.
-        </p>
+        <p className="m0 t2">An agent sets this up. You review it and add any keys yourself.</p>
       </Modal>
     );
   return (
@@ -168,11 +194,21 @@ function ServiceSetup({
       footer={
         <SetupFooter
           form={formId}
-          label={renew ? 'Save' : 'Connect'}
+          label={renew || !draft.enabled ? 'Save' : 'Connect'}
           setup={setup}
           signIn={signIn}
           disabled={!!secret && !value.trim()}
-          lead={!renew && <SetupInChat onClick={onChat} />}
+          lead={(disabled) =>
+            renew ? (
+              onRemove && (
+                <button type="button" className="btn ghost danger" onClick={onRemove} disabled={disabled}>
+                  Remove
+                </button>
+              )
+            ) : (
+              <SetupInChat onClick={onChat} disabled={disabled} />
+            )
+          }
           onClose={close}
         />
       }
@@ -188,7 +224,7 @@ function ServiceSetup({
       >
         {secret ? (
           <label className="cn-fld">
-            <span className="cn-lbl">{entry.keyLabel}</span>
+            <span className="sm t2">{entry.keyLabel ?? secret.key}</span>
             <span className="in">
               <input
                 type="password"
@@ -205,7 +241,10 @@ function ServiceSetup({
             </span>
           </label>
         ) : (
-          <p className="m0 mono sm t2 cn-address">{draft.url || draft.command}</p>
+          <div className="stack gap-1">
+            <code className="sm t2 cn-address">{draft.url || draft.command}</code>
+            {draft.transport === 'stdio' && <span className="sm warn-t">Only run commands you trust.</span>}
+          </div>
         )}
         <SetupFailure check={setup.check} saveFailed={setup.saveFailed} />
       </form>

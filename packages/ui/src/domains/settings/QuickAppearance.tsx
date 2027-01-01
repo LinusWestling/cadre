@@ -6,7 +6,7 @@ import { useApp } from '../../state/app.tsx';
 import { skins } from '../../state/appearance.ts';
 import { styles, Thumbnail } from './AppearancePreview.tsx';
 import { type LookPatch, lookEditor, surpriseLook } from './quickLook.ts';
-import { AccentSwatches, hues } from './ThemeControl.tsx';
+import { AccentSwatches, hues, themeOptions } from './ThemeControl.tsx';
 import './appearance.css';
 
 /** The profile menu's look controls. A click changes the app at once; Undo takes back the last one. */
@@ -20,7 +20,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
     try {
       setCanUndo(await change());
     } catch {
-      throw new Error('Could not save appearance. Please try again.');
+      throw new Error('Couldn’t save appearance.');
     }
   });
   const edit = (patch: LookPatch) => void run(() => editor.edit(patch));
@@ -46,11 +46,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
         ariaLabel="Theme"
         value={appearance.theme}
         onChange={(theme) => edit({ theme })}
-        options={[
-          { value: 'system', label: 'System' },
-          { value: 'dark', label: 'Dark' },
-          { value: 'light', label: 'Light' },
-        ]}
+        options={themeOptions}
       />
       <AccentSwatches value={appearance} edit={edit} />
       <div className="look-options">
@@ -59,7 +55,6 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
             type="button"
             className="bare"
             key={skin}
-            title={styles[skin][2]}
             onClick={() => edit({ skin })}
             aria-pressed={appearance.skin === skin}
           >
@@ -78,8 +73,7 @@ export function QuickAppearance({ onMore }: { onMore: () => void }) {
           Surprise me
         </button>
         <button type="button" className="btn ghost sm" onClick={onMore}>
-          Open in Settings
-          <Icon name="cr" size="s" />
+          Open settings
         </button>
       </div>
     </div>

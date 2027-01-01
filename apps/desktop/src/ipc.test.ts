@@ -6,10 +6,11 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   openPath: vi.fn(async () => ''),
+  showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['/chosen'] })),
 }));
 
 vi.mock('electron', () => ({
-  dialog: {},
+  dialog: { showOpenDialog: mocks.showOpenDialog },
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) =>
       mocks.handlers.set(channel, handler),
@@ -58,5 +59,19 @@ describe('desktop:openPath', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+it('labels the native folder picker for its caller', async () => {
+  const pick = mocks.handlers.get('desktop:pickFolder');
+  await expect(pick?.({})).resolves.toBe('/chosen');
+  expect(mocks.showOpenDialog).toHaveBeenLastCalledWith({
+    properties: ['openDirectory'],
+    title: 'Open repository',
+  });
+  await expect(pick?.({}, 'worktrees')).resolves.toBe('/chosen');
+  expect(mocks.showOpenDialog).toHaveBeenLastCalledWith({
+    properties: ['openDirectory'],
+    title: 'Choose worktree folder',
   });
 });

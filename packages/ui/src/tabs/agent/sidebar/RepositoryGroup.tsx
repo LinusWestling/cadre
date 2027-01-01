@@ -15,6 +15,7 @@ export function RepositoryGroup({
   onNew,
   onReview,
   draft,
+  tasks,
   children,
 }: {
   name: string;
@@ -28,6 +29,7 @@ export function RepositoryGroup({
   onNew: () => void;
   onReview: (() => void) | undefined;
   draft: ReactNode;
+  tasks?: ReactNode;
   children?: ReactNode;
 }) {
   const motion = useFoldMotion(folded);
@@ -81,6 +83,7 @@ export function RepositoryGroup({
             {tally}
           </span>
         )}
+        {tasks}
         <IconButton
           icon="plus"
           label={`New session in ${name}`}

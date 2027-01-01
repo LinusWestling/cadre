@@ -6,19 +6,21 @@ import type {
   RemoteStatus,
 } from '@aieditor/shared';
 import { useEffect, useState } from 'react';
+import { useApiContext } from '../../api/context.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
+import { createLiveStore, createLiveValue, useLiveList, useLiveValue } from '../../api/live.ts';
 
 const OFF: RemoteStatus = { provider: null, state: 'off', connectedDevices: 0 };
 
-/** Live `remote.status` (pill, settings, onboarding). */
+// Opening setup from Settings must keep the same provider and failure while the view changes.
+export const remoteStatus = createLiveValue({
+  method: 'remote.status',
+  params: {},
+  on: { 'remote.status': (status) => status },
+});
+
 export function useRemoteStatus(): RemoteStatus {
-  const rpc = useRpc('remote.status', {});
-  const [s, setS] = useState<RemoteStatus>(OFF);
-  useEffect(() => {
-    if (rpc.data) setS(rpc.data);
-  }, [rpc.data]);
-  useEvent('remote.status', setS);
-  return s;
+  return useLiveValue(remoteStatus).value ?? OFF;
 }
 
 /** Paired devices (desktop only), live via `devices.changed`. */
@@ -54,14 +56,18 @@ export function useProviders(): {
   return { info, error, loading, reload };
 }
 
-/** Phones waiting for the word check on this computer. */
+// A keyed store forgets the words as soon as the panel closes or the desktop disconnects.
+export const pendingPairings = createLiveStore<'pairing.list', PendingPairing>({
+  method: 'pairing.list',
+  params: () => ({}),
+  id: (p) => p.pairingId,
+  upsertOn: { 'pairing.pending': true },
+  removeOn: { 'pairing.resolved': (r) => r.pairingId },
+});
+
 export function usePendingPairings(): PendingPairing[] {
-  const [list, setList] = useState<PendingPairing[]>([]);
-  useEvent('pairing.pending', (p) =>
-    setList((cur) => [...cur.filter((x) => x.pairingId !== p.pairingId), p]),
-  );
-  useEvent('pairing.resolved', (r) => setList((cur) => cur.filter((x) => x.pairingId !== r.pairingId)));
-  return list;
+  const { conn } = useApiContext();
+  return useLiveList(pendingPairings, conn === 'open' ? '' : null).list;
 }
 
 export function ago(iso: string | undefined, now = Date.now()): string {

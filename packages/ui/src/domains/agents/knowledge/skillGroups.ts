@@ -1,13 +1,12 @@
 import type { SkillInfo } from '@aieditor/shared';
 
-export function skillsForScope<T extends Pick<SkillInfo, 'scope' | 'name' | 'description'>>(
+export function filterInstalledSkills<T extends Pick<SkillInfo, 'scope' | 'name' | 'description'>>(
   skills: readonly T[],
-  scope: SkillInfo['scope'],
   query: string,
 ): T[] {
   const match = query.trim().toLowerCase();
   return skills.filter(
-    (s) => s.scope === scope && (!match || `${s.name} ${s.description}`.toLowerCase().includes(match)),
+    (s) => s.scope === 'user' && `${s.name} ${s.description}`.toLowerCase().includes(match),
   );
 }
 
@@ -31,14 +30,9 @@ export function groupSkills<T extends GroupableSkill>(
   return { own, plugins };
 }
 
-/** Shared skills live under `.agents/skills`. Claude's own folders and plugins are listed separately. */
-export const othersRead = (s: GroupableSkill): boolean => !s.source;
-
 /** Shared skill folders can be linked; loose Markdown and Claude-owned skills cannot. */
 export function canManageSkillLink(skill: GroupableSkill & { name: string; claude: string }): boolean {
   return (
-    othersRead(skill) &&
-    !/\.md$/i.test(skill.name) &&
-    (skill.claude === 'missing' || skill.claude === 'linked')
+    !skill.source && !/\.md$/i.test(skill.name) && (skill.claude === 'missing' || skill.claude === 'linked')
   );
 }

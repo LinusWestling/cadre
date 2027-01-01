@@ -1595,29 +1595,19 @@ button.mode.ag-wt:hover {
   display: flex;
   flex: 0 0 clamp(240px, 42vw, 340px);
 }
-.sx-tasks {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  width: 100%;
-  min-height: 36px;
-  padding: 0 var(--s3);
-  margin-bottom: var(--s1);
-  border: 1px solid var(--line-2);
-  border-radius: var(--r2);
-  background: var(--glass);
-  color: var(--text);
-  font-size: var(--t-sm);
-  cursor: pointer;
+.btn.ghost.sx-tasks-on,
+.ib.sx-tasks-on {
+  color: var(--ac);
 }
-.sx-tasks:hover,
-.sx-tasks:focus-visible {
-  border-color: var(--ac-line);
-  color: var(--ac-text);
-}
-.sx-rg-new {
+.sx-rg-new,
+.sx-rg-tasks {
   flex: none;
+}
+.btn.ghost:is(.sx-rg-new, .sx-rg-tasks:not(.sx-tasks-on)) {
   color: var(--text-2);
+}
+.sx-rg-tasks + .sx-rg-new {
+  margin-left: -4px;
 }
 .sx-rgh {
   display: flex;

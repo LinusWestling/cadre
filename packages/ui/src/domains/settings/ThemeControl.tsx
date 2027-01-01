@@ -3,6 +3,7 @@ import { useAction } from '../../api/action.ts';
 import { Segmented } from '../../design/controls.tsx';
 import { HueSlider } from '../../design/HueSlider.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import { SettingsRow } from '../../design/layout.tsx';
 import { useApp } from '../../state/app.tsx';
 import {
   type Appearance,
@@ -27,7 +28,13 @@ export const hues = {
   Pink: 318,
 };
 export type Edit = (patch: AppearancePatch) => void;
-type Controls = { value: Appearance; edit: Edit; quick: boolean };
+type Controls = { value: Appearance; edit: Edit };
+
+export const themeOptions = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const;
 
 export function AccentSwatches({ value, edit }: { value: Appearance; edit: Edit }) {
   return (
@@ -59,52 +66,42 @@ export function AccentSwatches({ value, edit }: { value: Appearance; edit: Edit 
   );
 }
 
-function Colours({ value, edit, quick }: Controls) {
-  const swatch = Object.entries(hues).find(([, h]) => h === value.hue)?.[0];
+function Colours({ value, edit }: Controls) {
   return (
     <>
-      <div className="look-label">
-        <b>Colour scheme</b>
-        {!quick && (
-          <select
-            className="in"
-            aria-label="Base palette"
-            value={value.base}
-            onChange={(e) => edit({ base: e.target.value as Appearance['base'] })}
-          >
-            {bases.map((base) => (
-              <option key={base}>{base}</option>
-            ))}
-          </select>
-        )}
-      </div>
-      <Segmented
-        ariaLabel="Theme"
-        value={value.theme}
-        onChange={(theme) => edit({ theme })}
-        options={[
-          { value: 'system', label: 'System' },
-          { value: 'dark', label: 'Dark' },
-          { value: 'light', label: 'Light' },
-        ]}
-      />
+      <SettingsRow label="Theme">
+        <Segmented
+          ariaLabel="Theme"
+          value={value.theme}
+          onChange={(theme) => edit({ theme })}
+          options={themeOptions}
+        />
+      </SettingsRow>
+      <SettingsRow label="Base palette" control>
+        <select
+          className="in"
+          value={value.base}
+          onChange={(e) => edit({ base: e.target.value as Appearance['base'] })}
+        >
+          {bases.map((base) => (
+            <option key={base}>{base}</option>
+          ))}
+        </select>
+      </SettingsRow>
       <div className="look-label">
         <b>Accent</b>
-        <span className="t2 sm">{value.off ? 'No accent' : (swatch ?? 'Custom')}</span>
       </div>
       <AccentSwatches value={value} edit={edit} />
-      {!quick && (
-        <HueSlider
-          value={value.hue}
-          defaultValue={defaults.hue}
-          onChange={(hue) => edit({ hue, off: false })}
-        />
-      )}
+      <HueSlider
+        value={value.hue}
+        defaultValue={defaults.hue}
+        onChange={(hue) => edit({ hue, off: false })}
+      />
     </>
   );
 }
 
-function Material({ value, edit, quick }: Controls) {
+function Material({ value, edit }: Controls) {
   const id = useId();
   const level = value.levels[value.skin];
   return (
@@ -121,7 +118,7 @@ function Material({ value, edit, quick }: Controls) {
             onClick={() => edit({ skin })}
             aria-pressed={value.skin === skin}
           >
-            {!quick && <Thumbnail value={{ ...value, skin }} />}
+            <Thumbnail value={{ ...value, skin }} />
             <span>
               {styles[skin][0]}
               {value.skin === skin && <Icon name="check" size="s" />}
@@ -129,25 +126,22 @@ function Material({ value, edit, quick }: Controls) {
           </button>
         ))}
       </div>
-      {!quick && (
-        <>
-          <div className="look-label">
-            <label htmlFor={id}>{styles[value.skin][1]}</label>
-            <output htmlFor={id} className="sm t2 mono">
-              {level}%
-            </output>
-          </div>
-          <input
-            id={id}
-            className="look-level"
-            type="range"
-            min="0"
-            max="100"
-            value={level}
-            onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
-          />
-        </>
-      )}
+      <div className="look-label">
+        <label htmlFor={id}>{styles[value.skin][1]}</label>
+        <output htmlFor={id} className="sm t2 mono" aria-hidden="true">
+          {level}%
+        </output>
+      </div>
+      <input
+        id={id}
+        className="look-level"
+        type="range"
+        min="0"
+        max="100"
+        value={level}
+        aria-valuetext={`${level}%`}
+        onChange={(e) => edit({ levels: { [value.skin]: e.currentTarget.valueAsNumber } })}
+      />
     </>
   );
 }
@@ -160,19 +154,14 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
           ariaLabel="Gallery theme"
           value={value.theme}
           onChange={(theme) => edit({ theme })}
-          options={[
-            { value: 'system', label: 'System' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
+          options={themeOptions}
         />
       </div>
       <div className="look-gallery">
         {skins.map((skin) => (
           <div key={skin}>
             <AppearancePreview value={{ ...value, skin }} components />
-            <div className="look-label">
-              <b>{styles[skin][0]}</b>
+            <SettingsRow label={styles[skin][0]}>
               <button
                 type="button"
                 className="btn sm"
@@ -181,8 +170,7 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
               >
                 Customise
               </button>
-            </div>
-            <div className="sm t2">{styles[skin][2]}</div>
+            </SettingsRow>
           </div>
         ))}
       </div>
@@ -191,14 +179,13 @@ function Gallery({ value, edit }: { value: Appearance; edit: Edit }) {
 }
 
 /** Local drafts never change the active document. The provider owns a save after a menu closes. */
-export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
+export function ThemeControl() {
   const { appearance, commitAppearance } = useApp();
   const [draft, dispatch] = useReducer(editDraft, cleanDraft);
-  const [view, setView] = useState(grouped ? 'studio' : 'quick');
+  const [view, setView] = useState('studio');
   const [before, setBefore] = useState(false);
   const [scene, setScene] = useState('workspace');
   const { result } = draft;
-  const quick = view === 'quick';
   const value = mergeAppearance(appearance, draftChanges(draft));
   const dirty = JSON.stringify(value) !== JSON.stringify(appearance);
   const edit: Edit = (change) => {
@@ -213,23 +200,22 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
     dispatch('revert');
     setBefore(false);
   }
-  const control = { value, edit, quick };
+  const control = { value, edit };
   return (
-    <div className={`look${quick ? ' quick' : ''}`} data-testid="appearance">
+    <div className="look" data-testid="appearance">
       <div className="look-label">
         <Segmented
           value={view}
           onChange={setView}
           ariaLabel="Appearance view"
           options={[
-            ...(!grouped ? [{ value: 'quick', label: 'Quick' }] : []),
             { value: 'studio', label: 'Studio' },
             { value: 'gallery', label: 'Gallery' },
           ]}
         />
         {view !== 'gallery' && (
           <button type="button" className="btn ghost sm" disabled={busy || !dirty} onClick={revert}>
-            Revert
+            Discard edits
           </button>
         )}
       </div>
@@ -243,53 +229,43 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
         />
       ) : (
         <div className="look-grid">
-          {!quick && (
-            <div className="look-preview">
-              <div className="look-label">
-                <Segmented
-                  ariaLabel="Preview content"
-                  value={scene}
-                  onChange={setScene}
-                  options={[
-                    { value: 'workspace', label: 'Workspace' },
-                    { value: 'parts', label: 'Components' },
-                  ]}
-                />
-                <Segmented
-                  ariaLabel="Compare appearance"
-                  value={before ? 'before' : 'after'}
-                  onChange={(v) => setBefore(v === 'before')}
-                  options={[
-                    { value: 'before', label: 'Before' },
-                    { value: 'after', label: 'After' },
-                  ]}
-                />
-              </div>
-              <AppearancePreview value={before ? appearance : value} components={scene === 'parts'} />
-              <div className="look-caption">
-                <b>{styles[(before ? appearance : value).skin][0]}</b>{' '}
-                {styles[(before ? appearance : value).skin][2]}
-              </div>
+          <div className="look-preview">
+            <div className="look-label">
+              <Segmented
+                ariaLabel="Preview content"
+                value={scene}
+                onChange={setScene}
+                options={[
+                  { value: 'workspace', label: 'Workspace' },
+                  { value: 'parts', label: 'Components' },
+                ]}
+              />
+              <Segmented
+                ariaLabel="Compare appearance"
+                value={before ? 'before' : 'after'}
+                onChange={(v) => setBefore(v === 'before')}
+                options={[
+                  { value: 'before', label: 'Before' },
+                  { value: 'after', label: 'After' },
+                ]}
+              />
             </div>
-          )}
+            <AppearancePreview value={before ? appearance : value} components={scene === 'parts'} />
+          </div>
           <div className="look-controls">
-            {quick && <Thumbnail value={value} />}
             <Material {...control} />
             <Colours {...control} />
-            {!quick && (
-              <div className="look-label">
-                <b>Spacing</b>
-                <Segmented
-                  value={value.compact ? 'compact' : 'roomy'}
-                  onChange={(v) => edit({ compact: v === 'compact' })}
-                  ariaLabel="Spacing"
-                  options={[
-                    { value: 'roomy', label: 'Roomy' },
-                    { value: 'compact', label: 'Compact' },
-                  ]}
-                />
-              </div>
-            )}
+            <SettingsRow label="Spacing">
+              <Segmented
+                value={value.compact ? 'compact' : 'roomy'}
+                onChange={(v) => edit({ compact: v === 'compact' })}
+                ariaLabel="Spacing"
+                options={[
+                  { value: 'roomy', label: 'Roomy' },
+                  { value: 'compact', label: 'Compact' },
+                ]}
+              />
+            </SettingsRow>
             <button
               type="button"
               className="btn pri block lg"
@@ -299,19 +275,11 @@ export function ThemeControl({ grouped = false }: { grouped?: boolean }) {
               aria-busy={busy}
               aria-live="polite"
             >
-              {busy
-                ? 'Saving…'
-                : result === 'failed'
-                  ? 'Retry save'
-                  : !dirty && result === 'saved'
-                    ? 'Saved'
-                    : 'Apply appearance'}
+              {busy ? 'Saving' : result === 'failed' ? 'Retry' : 'Apply'}
             </button>
-            {!quick && (
-              <button type="button" className="btn ghost" onClick={() => edit(defaults)}>
-                Restore defaults
-              </button>
-            )}
+            <button type="button" className="btn ghost" onClick={() => edit(defaults)}>
+              Restore defaults
+            </button>
           </div>
         </div>
       )}

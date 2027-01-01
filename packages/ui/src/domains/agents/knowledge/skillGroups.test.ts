@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canManageSkillLink, groupSkills, othersRead, skillsForScope } from './skillGroups.ts';
+import { canManageSkillLink, filterInstalledSkills, groupSkills } from './skillGroups.ts';
 
 describe('skill groups', () => {
   it('isolates repository and installed skills before searching names and descriptions', () => {
@@ -8,10 +8,10 @@ describe('skill groups', () => {
     const plugin = { ...installed, name: 'more', source: 'plugin' };
     const claude = { ...repo, name: 'inspect', source: 'claude' };
     const all = [installed, repo, plugin, claude];
-    expect(skillsForScope(all, 'repo', '  ')).toEqual([repo, claude]);
-    expect(skillsForScope(all, 'repo', ' REVIEW ')).toEqual([repo]);
-    expect(skillsForScope(all, 'user', 'Shared')).toEqual([installed, plugin]);
-    expect(skillsForScope(all, 'user', 'local')).toEqual([]);
+    expect(filterInstalledSkills(all, '  ')).toEqual([installed, plugin]);
+    expect(filterInstalledSkills(all, ' REVIEW ')).toEqual([installed]);
+    expect(filterInstalledSkills(all, 'Shared')).toEqual([installed, plugin]);
+    expect(filterInstalledSkills(all, 'local')).toEqual([]);
   });
 
   it('keeps shared and Claude-only skills in order and folds plugin skills per plugin', () => {
@@ -28,12 +28,6 @@ describe('skill groups', () => {
       ['aardvark', ['x']],
       ['zebra', ['k2', 'basin']],
     ]);
-  });
-
-  it('only skills in .agents/skills are read by the other agents', () => {
-    expect(othersRead({})).toBe(true);
-    expect(othersRead({ source: 'claude' })).toBe(false);
-    expect(othersRead({ source: 'plugin', plugin: 'p' })).toBe(false);
   });
 });
 

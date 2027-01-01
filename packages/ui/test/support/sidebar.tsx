@@ -3,7 +3,7 @@ import '../../src/design/components.css';
 import '../../src/design/app.css';
 import '../../src/tabs/agent/agent.css';
 
-import type { SessionSummary } from '@aieditor/shared';
+import type { SessionSummary, SessionTask } from '@aieditor/shared';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ApiClient } from '../../src/api/client.ts';
@@ -12,6 +12,7 @@ import { PortalPopover } from '../../src/design/Popover.tsx';
 import { Composer } from '../../src/tabs/agent/Composer.tsx';
 import { writeRepoFolds } from '../../src/tabs/agent/scope.ts';
 import { SidebarHead } from '../../src/tabs/agent/sidebar/SidebarHead.tsx';
+import { TaskList } from '../../src/tabs/agent/sidebar/TaskList.tsx';
 import { useSidebarState } from '../../src/tabs/agent/sidebar/useSidebarState.ts';
 import { FakeApi } from './fakeApi.ts';
 
@@ -140,6 +141,59 @@ async function checkComposer() {
   return { slashVisibility, slashFollowsResize, slashResizeStopped };
 }
 
+/** Removes the first task, fails on the second, then removes the last one. */
+async function checkTaskRemoval() {
+  const area = document.body.appendChild(document.createElement('div'));
+  const list = createRoot(area);
+  const errors: string[] = [];
+  const opened: string[] = [];
+  let open = ['a', 'b', 'c'].map(
+    (title): SessionTask => ({ id: title, title, criteria: [], completed: false }) as unknown as SessionTask,
+  );
+  const render = () =>
+    list.render(
+      <ApiContext.Provider
+        value={{ api: new FakeApi() as unknown as ApiClient, conn: 'open', toast: (t) => errors.push(t) }}
+      >
+        <TaskList
+          name="Shop"
+          tasks={{
+            open,
+            finished: [],
+            add: async () => {
+              throw new Error('not used');
+            },
+            remove: async (task) => {
+              if (task.title === 'b') throw new Error('offline');
+              open = open.filter((t) => t !== task);
+              render();
+            },
+          }}
+          needs={0}
+          onOpen={(t) => opened.push(t.title)}
+          onClose={() => {}}
+          rowRef={() => {}}
+          backRef={null}
+          addRef={null}
+        />
+      </ApiContext.Provider>,
+    );
+  await act(async () => render());
+  const removed = async (title: string) => {
+    await act(async () => area.querySelector<HTMLButtonElement>(`[aria-label="Remove ${title}"]`)!.click());
+    const focus = document.activeElement;
+    return {
+      left: [...area.querySelectorAll('[data-testid="task-row"]')].map((row) => row.textContent),
+      focus: focus instanceof HTMLInputElement ? 'add' : focus?.textContent,
+      errors: errors.length,
+    };
+  };
+  const steps = [await removed('a'), await removed('b'), await removed('c')];
+  act(() => list.unmount());
+  area.remove();
+  return { steps, opened };
+}
+
 async function run() {
   writeRepoFolds({ repo: true });
   const folds = [show(null), show('last'), show('next')];
@@ -158,6 +212,7 @@ async function run() {
     defaults,
     below: [rect.left, rect.bottom + 4],
     ...(await checkComposer()),
+    removal: await checkTaskRemoval(),
   };
 }
 run()

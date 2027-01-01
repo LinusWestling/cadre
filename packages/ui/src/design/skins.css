@@ -34,11 +34,6 @@
   --settings-canvas:var(--skin-base);
   --settings-surface:var(--skin-raised);
   --us-bg:var(--skin-raised);
-  --acct-card:var(--sunk);
-  --acct-card-bd:var(--line);
-  --acct-btn:var(--btn);
-  --acct-btn-bd:var(--line-2);
-  --acct-btn-hv:var(--hover);
   --sel:color-mix(in srgb,var(--skin-raised),var(--ac) 9%);
   --sel-ring:inset 0 0 0 1px var(--ac-edge);
 }

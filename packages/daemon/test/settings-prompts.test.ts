@@ -75,7 +75,6 @@ describe('Cadre prompt consent', () => {
     expect(settings.get().prompts).toEqual(DEFAULT_PROMPTS);
     const { guide } = await service.callTool(parent.id, 'app_guide', {});
     expect(guide).toContain('Settings → Skills & guidance');
-    expect(guide).toContain('Settings → Help');
     expect(guide).not.toContain(revision.text);
     expect(events.some((e) => e.topic === 'settings.changed')).toBe(false);
     expect(await respond(request_id, 'apply')).toEqual({ ok: true, result: null });
