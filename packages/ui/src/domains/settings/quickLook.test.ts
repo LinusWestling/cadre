@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { type Appearance, defaults, mergeAppearance, skins } from '../../state/appearance.ts';
 import { type LookPatch, lookChange, lookEditor, surpriseLook } from './quickLook.ts';
 
-const value = { ...defaults, theme: 'dark' as const, skin: 'opaque' as const, hue: 354 };
+const value = { ...defaults, theme: 'dark' as const, skin: 'opaque' as const, hue: 354, off: false };
 
 it('undoes only what the click changed, so a newer change elsewhere survives', () => {
   const change = lookChange(value, { hue: 216, off: false });
