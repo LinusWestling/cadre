@@ -5,8 +5,9 @@ Read this before writing code. Then read the README of the area you touch. Archi
 
 ## Website
 
-Edit and deploy `cadre.norrbits.com`, including its docs, from `LinusWestling/norrbits-web` in
-`apps/cadre`. Keep installer names and release links in sync there when changing release packaging.
+Edit and deploy `cadre.norrbits.com`, including its docs, from the Cadre app in
+[LinusWestling/norrbits-web](https://github.com/LinusWestling/norrbits-web) under apps/cadre.
+Keep installer names and release links in sync there when changing release packaging.
 
 ## Phone UI lives only in cadrePhone
 
