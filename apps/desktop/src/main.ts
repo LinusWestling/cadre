@@ -122,6 +122,11 @@ app.whenReady().then(async () => {
     );
     if (crashReports.choice() !== undefined) {
       process.on('uncaughtExceptionMonitor', (error) => crashReports?.mainError(error, mainFiles));
+      // Electron only prints these, so they never reach the monitor above.
+      process.on('unhandledRejection', (reason) => {
+        crashReports?.mainError(reason, mainFiles);
+        console.error('Unhandled rejection:', reason);
+      });
       crashReports.subscribe((generation) => send('desktop:crash-generation', generation));
     }
   }
