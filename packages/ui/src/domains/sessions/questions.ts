@@ -46,7 +46,18 @@ export function typeOther(q: AskQuestion, d: QuestionDraft, text: string): Quest
  * then the own text, joined with ", ". Undefined while nothing is chosen.
  */
 export function answerOf(q: AskQuestion, d: QuestionDraft): string | undefined {
-  const parts = q.options.map((o) => o.label).filter((l) => d.picked.includes(l));
+  return answerText(q, d, false);
+}
+
+/** Keep original labels on the wire and custom text literal in both places. */
+export function answerSummary(q: AskQuestion, d: QuestionDraft): string | undefined {
+  return answerText(q, d, true);
+}
+
+function answerText(q: AskQuestion, d: QuestionDraft, summary: boolean) {
+  const parts = q.options
+    .filter((o) => d.picked.includes(o.label))
+    .map((o) => (summary ? displayLabel(o.label) : o.label));
   const own = d.otherOn ? d.other.trim() : '';
   if (own) parts.push(own);
   return parts.length ? parts.join(', ') : undefined;
