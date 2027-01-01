@@ -1,10 +1,35 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { assert, expect, it, vi } from 'vitest';
 import { APP_SLUG, APP_NAME as name } from '../../packages/shared/src/app.ts';
 import { PROVIDERS } from '../../packages/shared/src/domain/agents.ts';
 
 const publicFile = (name: string) => new URL(`../../website/public/${name}`, import.meta.url);
+
+// Decode two passes to include the loop boundary. The original 25 fps file held frames for up to 160 ms.
+it.skipIf(spawnSync('ffmpeg', ['-version']).error)('keeps the Agent map moving throughout the loop', () => {
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-stream_loop',
+      '1',
+      '-i',
+      fileURLToPath(publicFile('agent-map.mp4')),
+      '-vf',
+      // Measure the rotating orb so the static background doesn't dilute the motion.
+      'crop=280:280:44:382,freezedetect=n=-50dB:d=0.075',
+      '-f',
+      'null',
+      '-',
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).not.toContain('freeze_start');
+});
 
 it('publishes the README download target on the custom domain only', () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
