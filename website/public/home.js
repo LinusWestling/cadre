@@ -79,22 +79,41 @@ services.forEach(([name, label], i) => {
 });
 selectService(0);
 const slides = {
-  workspace: ['Chat', 'Pick up any conversation from the sidebar, with its history and checkout intact.'],
-  map: ['Agent map', 'Follow four delegated sessions from the chat that started them.'],
-  review: ['Code review', 'Compare branches, inspect the split diff and stage the hunks you want to commit.'],
-  preview: ['Preview', 'Open a running dev server or inspect a local file from the same checkout.'],
+  workspace: [
+    'Chat',
+    'Follow two delegated checks in Orbit while relay-api runs a test and trail-mobile waits for approval.',
+  ],
+  map: ['Agent map', 'Follow the weekly totals and CSV export checks while both sessions run.'],
+  review: [
+    'Code review',
+    'Review the zero-visit fix and the weekly comparison as separate hunks in metrics.ts.',
+  ],
+  preview: [
+    'Preview',
+    'Open insights.html from the Orbit checkout to compare this week’s activity with last week’s.',
+  ],
   staged: [
     'Staged fix',
     'Only the zero-visit check is staged. The weekly comparison is still in the working tree.',
   ],
-  integrations: ['Shared MCP', 'Discover and configure MCP servers for your agents.'],
+  integrations: [
+    'Shared MCP',
+    'See which automations use PostHog, GitHub and Sentry, alongside the Linear and Figma server hosts.',
+  ],
   automations: ['Automations', 'Run a monthly product insights review with PostHog.'],
   github: ['GitHub triage', 'Review open GitHub issues each morning and draft next steps.'],
   sentry: ['Sentry errors', 'Check unresolved production issues every six hours and surface regressions.'],
 };
 // Detail images open at the matching chapter without interrupting the main tour.
 const chapter = { staged: 'review', github: 'automations', sentry: 'automations' };
-const automationAlt = {
+const shotAlt = {
+  workspace:
+    'Orbit’s Launch readiness chat with the weekly totals and CSV export checks expanded in the sidebar',
+  map: 'Agent map with two running checks and their activity feed',
+  review: 'Split diff for metrics.ts with controls to stage each hunk',
+  preview: 'The Orbit dashboard in Preview with visits, signups, conversion and a weekly chart',
+  staged: 'Only the zero-visit guard is visible in the staged diff for metrics.ts',
+  integrations: 'Integrations settings listing five enabled MCP servers and four available connections',
   automations: 'Automation editor showing Monthly product insights with PostHog and a monthly schedule',
   github: 'Automation editor showing Triage GitHub issues with a daily schedule',
   sentry: 'Automation editor showing Review production errors with Sentry every six hours',
@@ -135,7 +154,7 @@ function seek(ms) {
   const [title, description] = slides[key];
   const image = $('.shots img');
   image.src = '/' + key + '.png';
-  image.alt = automationAlt[key] ?? `${title} — Cadre UI with sample project data`;
+  image.alt = shotAlt[key];
   $('.tourbar strong').textContent = i + 1 + ' / ' + keys.length + '   ' + title;
   $('dialog p').textContent = description;
   range.setAttribute('aria-valuetext', title);
@@ -217,7 +236,7 @@ for (const item of all('[data-example]')) {
     const img = art.querySelector('img');
     art.dataset.see = key;
     art.setAttribute('aria-label', `Enlarge the ${slides[key][0]} screenshot`);
-    img.alt = automationAlt[key];
+    img.alt = shotAlt[key];
     img.src = `/${key}.png`;
     if (!reduce.matches) img.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 280 });
   });

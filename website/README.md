@@ -27,7 +27,7 @@ subscribers. The Monthly / Yearly switch is plain CSS, so it works without JavaS
 ## Assets and downloads
 
 The homepage and tour show Cadre with sample project data from mock-agent QA. No app process or account is required.
-`iphone.webp` is the phone app from `cadrePhone` with the same mock-agent data, in a drawn status bar.
+`iphone.webp` is a separate Orbit example from the `cadrePhone` app with a drawn status bar.
 Keep screenshots and the Agent map video in `public/` and icon attribution in `public/credits.txt`.
 Installer links resolve from the public GitHub release at page load. When a matching asset
 is absent, the link opens the release page. Keep file names aligned with the release workflow.
