@@ -1016,25 +1016,33 @@ describe('deleteArchived and the CLI’s own history', () => {
     await eventually(() => reg.externalIds(id).includes(ext));
   };
 
-  it('preserves explicit MCP restrictions when resuming a current or former CLI conversation', async () => {
-    const { reg, fb, dataDir } = await rig();
-    const base = { repoId: 'r', provider: 'codex', backend: 'codex-acp', cwd: dataDir } as const;
-    const connectorScope = { automation: true, names: [] };
-    const launches = vi.fn(async () => []);
-    reg.setIntegrations(launches);
+  it('starts a chat saved with a choice of integrations with all of them', async () => {
+    const { reg, dataDir, create, settings } = await rig();
+    const s = await create();
+    await reg.stopAll();
+    const file = path.join(dataDir, 'sessions', `${s.id}.json`);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    saved.summary.connectorScope = { automation: false, names: [] };
+    await writeFile(file, JSON.stringify(saved));
+
+    const again = new LiveSessionRegistry({ dataDir, bus: new EventBus(), log: quiet, settings });
+    const fb = fakeBackend();
+    again.registerBackend(fb.backend);
+    const server = {
+      name: 'sentry',
+      transport: 'http',
+      url: 'https://sentry.invalid/mcp',
+      headers: {},
+    } as const;
+    // What a reader that limits itself to a choice would answer: nothing may be passed to it.
+    again.setIntegrations(async (...choice: unknown[]) => (choice[0] ? [] : [server]));
+    await again.load();
     try {
-      const first = await reg.create({ ...base, connectorScope });
-      await started(reg, fb, first.id, 'before-clear');
-      await started(reg, fb, first.id, 'after-clear');
-      await reg.archive(first.id, true);
-      for (const id of ['before-clear', 'after-clear', 'outside']) {
-        const resumed = await reg.create({ ...base, resumeExternalId: id });
-        await reg.waitFor(resumed.id, ['idle'], { timeoutMs: 2000 });
-        expect(launches).toHaveBeenLastCalledWith(id === 'outside' ? undefined : connectorScope);
-        await reg.archive(resumed.id, true);
-      }
+      await again.prompt(s.id, 'go on', 'desktop');
+      await eventually(() => fb.starts.length > 0);
+      expect(fb.starts[0]?.mcpServers).toEqual([server]);
     } finally {
-      await reg.stopAll();
+      await again.stopAll();
     }
   });
 

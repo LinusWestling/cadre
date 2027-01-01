@@ -510,7 +510,6 @@ export class LiveSessionRegistry implements SessionRegistry {
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: parent.summary.repoId,
-      ...(parent.summary.connectorScope ? { connectorScope: parent.summary.connectorScope } : {}),
       ...(parent.summary.taskRepoId ? { taskRepoId: parent.summary.taskRepoId } : {}),
       worktreePath: parent.summary.worktreePath,
       provider: parent.summary.provider,
@@ -637,19 +636,9 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (req.resumeExternalId && this.#erasing.has(`${backendId}:${req.resumeExternalId}`))
       fail('conflict', 'This conversation is being deleted');
     const t = now();
-    // Resume can wrap an existing CLI conversation in a new Cadre chat, including a former /clear ID.
-    const external = req.resumeExternalId;
-    const resumed =
-      external && !from
-        ? this.list().find(
-            (s) => s.connectorScope && s.backend === backendId && this.externalIds(s.id).includes(external),
-          )
-        : undefined;
-    const connectorScope = req.connectorScope ?? from?.connectorScope ?? resumed?.connectorScope;
     const summary: SessionSummary = {
       id: randomUUID(),
       repoId: req.repoId,
-      ...(connectorScope ? { connectorScope } : {}),
       ...(root !== req.repoId ? { taskRepoId: root } : {}),
       worktreePath: req.cwd,
       provider: req.provider,
@@ -753,7 +742,7 @@ export class LiveSessionRegistry implements SessionRegistry {
     });
     const stopped = () => e.closing || this.#stopping || signal?.aborted;
     try {
-      const mcpServers = (await this.#integrations?.(e.summary.connectorScope)) ?? [];
+      const mcpServers = (await this.#integrations?.()) ?? [];
       if (stopped()) return;
       const hub = this.#hub?.(e.summary) ?? null;
       e.launched = true;

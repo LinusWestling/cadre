@@ -81,7 +81,7 @@ export function registerConnectors(router: Router, ctx: DaemonContext): Connecto
       revision++;
     });
   });
-  ctx.sessions.setIntegrations(async (scope) => toLaunch(await load(), scope));
+  ctx.sessions.setIntegrations(async () => toLaunch(await load()));
 
   router.register('connectors.list', async (_, caller) => {
     const servers = await list();
