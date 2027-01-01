@@ -138,7 +138,7 @@ Every session gets the hub MCP server. Through it an agent can:
   GitHub Copilot takes no API key. Keys are typed there only: never ask for one in chat.
 
 ## Phone (remote access)
-- Connect (Settings → Remote & devices) links the iPhone app through our relay, with nothing to set up on the network.
+- Connect (Settings → Remote & devices) links the iPhone app through our relay: pair with one QR.
   Up to five phones. The relay passes on encrypted data it cannot read. The computer must be awake and online. Each phone has Full access
   (the same as on your own network) or Limited (read, reply and stop), changed in the device list or on the phone.
   Copy the recovery code to move Connect to another computer. Turning it off removes its phones and the account.

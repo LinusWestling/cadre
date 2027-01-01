@@ -1,14 +1,33 @@
-import { buildConnectQr, type ConnectStatus, newConnectSecret, type PairedDevice } from '@aieditor/shared';
+import {
+  buildConnectQr,
+  type ConnectPlan,
+  type ConnectStatus,
+  newConnectSecret,
+  type PairedDevice,
+} from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { checkoutCurrency, connectSummary } from '../../domains/remote/logic.ts';
-import { ConnectAccessRow, ConnectSettings } from './ConnectSettings.tsx';
+import {
+  checkoutCurrency,
+  connectSummary,
+  manageUrl,
+  problemText,
+  subscriptionText,
+  turnOffWarning,
+} from '../../domains/remote/logic.ts';
+import { ConnectAccessRow, ConnectSettings, TurnOffModal } from './ConnectSettings.tsx';
+import { PairConnect } from './PairPhone.tsx';
 import { QrCode } from './QrCode.tsx';
 
 const app = vi.hoisted(() => ({
   api: { call: vi.fn(() => new Promise(() => {})), on: () => () => {} },
   toast: vi.fn(),
+  plan: undefined as ConnectPlan | undefined,
+}));
+vi.mock('../../domains/remote/data.ts', async (original) => ({
+  ...(await original<typeof import('../../domains/remote/data.ts')>()),
+  useConnectPlan: () => ({ data: app.plan, loading: false, reload: () => {} }),
 }));
 vi.mock('../../state/app.tsx', () => ({ useApp: () => app }));
 vi.mock('../../api/context.ts', () => ({ useApiContext: () => ({ ...app, conn: 'open' }) }));
@@ -34,10 +53,75 @@ it('leaves turning on and pairing to Pair phone, and has no word of payment whil
 
 it('offers Monthly and Annual only when the relay asks for a subscription, and no pairing', () => {
   const html = render(status({ needsPlan: true, link: 'offline' }));
-  expect(html).toMatch(/A subscription is needed/);
+  expect(html).toMatch(/Connect needs an active subscription/);
   expect(html).toMatch(/Annual/);
   expect(html).toMatch(/Monthly/);
   expect(html).not.toContain('connect-pair');
+});
+
+it('warns before Connect is turned off that the subscription goes on, and says where to cancel it', () => {
+  for (const [store, where] of [
+    ['app_store', 'App Store'],
+    ['play_store', 'Google Play'],
+    ['rc_billing', 'receipt'],
+    [undefined, 'where you bought it'],
+  ] as const) {
+    const text = turnOffWarning({ access: 'active', ...(store ? { store } : {}) });
+    expect(text).toContain('does not cancel your subscription');
+    expect(text).toContain(where);
+  }
+  expect(turnOffWarning({ access: 'pending' })).toContain('does not cancel');
+  // No answer is not "no subscription".
+  for (const plan of [undefined, { access: 'unavailable' } as const])
+    expect(turnOffWarning(plan)).toContain('If you have a Connect subscription');
+  expect(turnOffWarning({ access: 'free' })).toBeNull();
+  expect(turnOffWarning({ access: 'inactive' })).toBeNull();
+  const modal = (warning: string | null) =>
+    renderToStaticMarkup(
+      createElement(TurnOffModal, {
+        title: 'Turn Connect off?',
+        body: 'Every phone is removed.',
+        warning,
+        confirmLabel: 'Turn off',
+        onConfirm: () => {},
+        onCancel: () => {},
+      }),
+    );
+  expect(modal('It keeps renewing.')).toContain('It keeps renewing.');
+  expect(modal(null)).not.toContain('role="status"');
+});
+
+it('sells nothing beside a subscription that gives no access, and links to the store that has it', () => {
+  app.plan = { access: 'pending', store: 'play_store' };
+  const html = render(status({ needsPlan: true, link: 'offline' }));
+  expect(html).toContain('Subscription needs attention');
+  expect(html).toContain(manageUrl('play_store'));
+  expect(html).not.toMatch(/Annual|Monthly|being processed|pending/i);
+  expect(problemText({ access: 'pending' })).toContain('where you bought it');
+  app.plan = { access: 'inactive' };
+  const offer = render(status({ needsPlan: true, link: 'offline' }));
+  expect(offer).toMatch(/New subscribers get 14 days free/);
+  expect(offer).toMatch(/Annual/);
+  app.plan = undefined;
+});
+
+it('keeps the pairing code open while Connect asks for a subscription: the phone can buy it', () => {
+  const html = renderToStaticMarkup(
+    createElement(PairConnect, {
+      status: status({ needsPlan: true, pairing: 'joined' }),
+      onBack: () => {},
+      onDone: () => {},
+    }),
+  );
+  expect(html).toContain('14 days free');
+  expect(html).toContain('data-testid="pair-panel"');
+  expect(html).toContain('Phone found');
+});
+
+it('says until when Connect is active, without calling a trial paid', () => {
+  const text = subscriptionText({ access: 'active', until: 1_900_000_000_000, store: 'play_store' });
+  expect(text).toMatch(/^Active until .*2030.*Google Play/);
+  expect(subscriptionText({ access: 'active' })).toBe('Change or cancel it where you bought it.');
 });
 
 it('explains a missing password store and an account that moved away, with a way forward', () => {

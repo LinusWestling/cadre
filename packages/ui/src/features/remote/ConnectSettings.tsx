@@ -7,7 +7,14 @@ import { Disclosure, SettingsGroup } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { copyText } from '../../domains/CopyButton.tsx';
 import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
-import { checkoutCurrency, connectSummary } from '../../domains/remote/logic.ts';
+import {
+  checkoutCurrency,
+  connectSummary,
+  manageUrl,
+  problemText,
+  subscriptionText,
+  turnOffWarning,
+} from '../../domains/remote/logic.ts';
 import { useApp } from '../../state/app.tsx';
 
 /** The managed relay. Pairing a phone turns it on (`PairPhone`); this is its state, recovery and end. */
@@ -89,7 +96,7 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
               </button>
             )}
           </Line>
-          {data.needsPlan && <Subscription />}
+          <Subscription needed={data.needsPlan === true} />
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
@@ -106,15 +113,15 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
         </>
       )}
       {turnOff && (
-        <ConfirmModal
+        <TurnOff
           title={data.state === 'no-storage' ? 'Start over?' : 'Turn Connect off?'}
+          // Without its keys this computer cannot ask the relay.
+          askPlan={data.state === 'on'}
           body={
             data.state === 'no-storage'
               ? 'Every phone paired through Connect is removed from this computer. The old Connect account cannot be opened here, so it is not deleted now. It expires by itself when nobody uses it. Your chats stay on this computer.'
               : 'Every phone paired through Connect is removed and the Connect account is deleted. The recovery code stops working. Your chats stay on this computer.'
           }
-          glyph="phone"
-          glyphTone="bad"
           confirmLabel={
             data.state === 'no-storage'
               ? turningOff
@@ -124,14 +131,53 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
                 ? 'Turning off…'
                 : 'Turn off'
           }
-          danger
           busy={turningOff}
           onConfirm={() => void off()}
           onCancel={() => setTurnOff(false)}
-          testId="connect-off-modal"
         />
       )}
     </SettingsGroup>
+  );
+}
+
+type TurnOffProps = Pick<
+  Parameters<typeof ConfirmModal>[0],
+  'title' | 'confirmLabel' | 'busy' | 'onConfirm' | 'onCancel'
+> & { body: string };
+
+function TurnOff({ askPlan, ...modal }: TurnOffProps & { askPlan: boolean }) {
+  return askPlan ? (
+    <TurnOffPaid {...modal} />
+  ) : (
+    <TurnOffModal {...modal} warning={turnOffWarning(undefined)} />
+  );
+}
+
+/** The store goes on charging for an account that no longer exists, so say it before the account is deleted. */
+function TurnOffPaid(modal: TurnOffProps) {
+  const { data } = useConnectPlan();
+  return <TurnOffModal {...modal} warning={turnOffWarning(data)} />;
+}
+
+export function TurnOffModal({ body, warning, ...modal }: TurnOffProps & { warning: string | null }) {
+  return (
+    <ConfirmModal
+      {...modal}
+      body={
+        <>
+          {body}
+          {warning && (
+            <b className="stack mt-2" role="status">
+              {warning}
+            </b>
+          )}
+        </>
+      }
+      glyph="phone"
+      glyphTone="bad"
+      danger
+      testId="connect-off-modal"
+    />
   );
 }
 
@@ -216,8 +262,8 @@ function Recover({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Mounted only while the relay asks for a subscription. */
-export function Subscription() {
+/** What the relay asks for (`needed`) or what is paid. Nothing while Connect is free. */
+export function Subscription({ needed }: { needed: boolean }) {
   const { api } = useApp();
   const plan = useConnectPlan();
   const [open, busy] = useAction(async (choice: 'monthly' | 'annual') => {
@@ -227,12 +273,37 @@ export function Subscription() {
     });
     window.open(url, '_blank', 'noopener');
   });
+  const manage = manageUrl(plan.data?.store);
+  const manageLink = manage && (
+    <a className="btn sm" href={manage} target="_blank" rel="noopener noreferrer">
+      Manage
+    </a>
+  );
+  const again = (
+    <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
+      {plan.loading ? 'Checking…' : 'Check again'}
+    </button>
+  );
+  if (plan.data?.access === 'active' && !needed)
+    return (
+      <Line title="Subscription" text={subscriptionText(plan.data)}>
+        {manageLink}
+      </Line>
+    );
+  // Nothing to buy: a second subscription would not repair the first.
+  if (plan.data?.access === 'pending')
+    return (
+      <Line title="Subscription needs attention" text={problemText(plan.data)} warn>
+        {manageLink}
+        {again}
+      </Line>
+    );
+  if (!needed && plan.data?.access !== 'inactive') return null;
   return (
     <div className="settings-block stack gap-2">
       <span className="sm">
-        {plan.data?.access === 'pending'
-          ? 'Your payment is being processed. This can take a few minutes.'
-          : 'Connect needs a subscription, which pays for the relay. You choose and pay in your browser. Tailscale and Cloudflare work without one.'}
+        New subscribers get 14 days free. Then it renews until you cancel. Your browser shows the price before
+        you pay. Tailscale and Cloudflare stay free.
       </span>
       <div className="row">
         <button type="button" className="btn sm pri" disabled={busy} onClick={() => void open('annual')}>
@@ -241,9 +312,7 @@ export function Subscription() {
         <button type="button" className="btn sm" disabled={busy} onClick={() => void open('monthly')}>
           Monthly
         </button>
-        <button type="button" className="btn sm ghost" disabled={plan.loading} onClick={plan.reload}>
-          {plan.loading ? 'Checking…' : 'I have paid'}
-        </button>
+        {again}
       </div>
     </div>
   );

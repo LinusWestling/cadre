@@ -27,6 +27,23 @@ it('pairs two phones with one QR each, and losing one never disturbs the other',
   expect(await c.status()).toMatchObject({ phones: 1 });
 });
 
+it('goes on with the same code when the subscription is bought on the phone in the middle of pairing', async () => {
+  const relay = await fakeRelay();
+  const c = await computer(relay);
+  await c.ok('connect.turnOn');
+  const { qr } = await c.ok<ConnectInvitation>('connect.pair');
+  const phone = await testPhone(relay, qr);
+  relay.state.reply = (operation) => (operation === 'grant' ? { status: 402 } : undefined);
+  await phone.join();
+  await c.state({ pairing: 'joined', needsPlan: true });
+  // Nobody touches the computer: it finds the purchase by itself, while the code still works.
+  relay.state.reply = undefined;
+  await c.state({ pairing: 'joined', needsPlan: false });
+  await phone.dial();
+  await phone.next('pairing');
+  expect(relay.routes()).toHaveLength(1);
+});
+
 it.each(['another phone', 'a wrong proof'])('stops when the relay hands over %s', async (kind) => {
   const relay = await fakeRelay();
   const c = await computer(relay);

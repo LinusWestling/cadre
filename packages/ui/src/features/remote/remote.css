@@ -34,3 +34,4 @@
 .rback{align-self:flex-start}
 .rsub{gap:var(--s3)}
 
+.settings-row>a.btn{text-decoration:none}
