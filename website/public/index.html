@@ -12,7 +12,7 @@
     <meta property="og:description" content="Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review. Available for macOS, Windows and Linux." />
     <meta property="og:url" content="https://cadre.norrbits.com/" />
     <meta property="og:image" content="https://cadre.norrbits.com/social.png" />
-    <meta property="og:image:alt" content="Cadre desktop workspace with a release review open" />
+    <meta property="og:image:alt" content="Cadre desktop workspace with Orbit’s Launch readiness chat and a sidebar of project sessions" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Cadre — Run Claude Code, Codex &amp; Gemini Side by Side" />
     <meta name="twitter:description" content="Run AI coding agents in parallel with Git worktrees, shared MCP servers, code review. Available for macOS, Windows and Linux." />
@@ -204,8 +204,8 @@
             <img
               src="/workspace.png"
               srcset="/workspace.webp 1280w, /workspace.png 2560w"
-              sizes="(max-width: 600px) 132vw, (max-width: 1300px) 90vw, 1152px"
-              alt="Five conversations in Orbit with a release review open in Cadre Chat"
+              sizes="(max-width: 1195px) 90vw, 1076px"
+              alt="Orbit’s Launch readiness chat with two expanded sub-sessions and the relay-api and trail-mobile repositories in the sidebar"
               width="2560"
               height="1700"
               fetchpriority="high"
@@ -217,12 +217,12 @@
             <span class="kicker" id="chat-label"
               ><svg aria-hidden="true"><use href="#bubble" /></svg>Chat</span
             >
-            <h2>One repo.<br /><em>Parallel conversations.</em></h2>
+            <h2>Multiple repos.<br /><em>Parallel conversations.</em></h2>
           </div>
           <div>
             <p>
-              Keep a bug investigation open while another agent builds a feature. Switch chats from the
-              sidebar and pick up the conversation with its model and checkout already selected.
+              Review a dashboard release while an API test runs and a mobile session waits for approval.
+              Switch chats from the sidebar and pick up the conversation with its model and checkout already selected.
             </p>
             <p>
               Use your current checkout or give a session a <a href="/features/git-worktrees/">separate Git worktree</a> so two changes can progress
@@ -238,8 +238,8 @@
           >
           <h2>Delegate without <em>losing the thread.</em></h2>
           <p>
-            Ask one agent to coordinate a release review. It can split the export tests, accessibility audit
-            and API checks across agents from different providers.
+            Ask one agent to coordinate a release review. In Orbit, Claude Code delegates the weekly totals
+            check to Gemini and the CSV export check to Codex.
           </p>
           <p>
             See which checks are still running, open a session to inspect its work, then read the combined
@@ -260,7 +260,7 @@
               src="/agent-map.mp4"
               width="1124"
               height="1000"
-              aria-label="Two of four delegated sessions are complete in the Agent map"
+              aria-label="Agent map showing two delegated sessions running tests for weekly totals and CSV export"
             ></video>
           </button>
           <button type="button" class="film-toggle" aria-label="Pause Agent map">
@@ -295,7 +295,7 @@
               sizes="(max-width: 600px) 90vw, 565px"
               width="2560"
               height="1340"
-              alt="A split diff in metrics.ts with a separate Stage hunk control for each change"
+              alt="Split diff for metrics.ts showing separate hunks for the zero-visit fix and weekly comparison"
             />
           </button>
         </div>
@@ -322,7 +322,7 @@
               src="/preview.png"
               width="1280"
               height="850"
-              alt="Orbit’s weekly activity chart rendered from insights.html inside Cadre Preview"
+              alt="Cadre Preview rendering Orbit’s insights.html with this week’s and last week’s activity"
             />
           </button>
         </div>
@@ -447,7 +447,7 @@
                 sizes="1240px"
                 width="2560"
                 height="1700"
-                alt="The Launch readiness chat in Cadre on a computer"
+                alt="Launch readiness with its weekly totals and CSV export sessions expanded in the Cadre sidebar"
                 loading="lazy"
               />
             </div>
@@ -484,7 +484,7 @@
                 src="/iphone.webp"
                 width="804"
                 height="1748"
-                alt="The same chat in the Cadre iPhone app. The agent asks to run npm test, with the buttons Deny and Allow once."
+                alt="An Orbit chat in the Cadre iPhone app asking for permission to run npm test"
                 loading="lazy"
               />
             </div>
