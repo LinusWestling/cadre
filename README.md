@@ -4,7 +4,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in your own 
 
 [Download Cadre](https://cadre.norrbits.com/#download) · [Setup guide](https://cadre.norrbits.com/docs/) · [Build from source](#run-from-source) · [Develop](#develop) · [Architecture](docs/ARCHITECTURE.md) · [License](#license)
 
-[![Cadre desktop showing an agent session and a release review](website/public/workspace.png)](https://cadre.norrbits.com/)
+[![Cadre desktop showing an agent session and a release review](https://cadre.norrbits.com/workspace.png)](https://cadre.norrbits.com/)
 
 ## Working with agents
 
@@ -16,7 +16,7 @@ Run Claude Code, Codex, Gemini and other coding agents side by side in your own 
 <details>
 <summary>Watch an agent delegate a release review (8 seconds)</summary>
 
-![The Agent map shows delegated checks finishing in a sample release review](website/agent-map.gif)
+![The Agent map shows delegated checks finishing in a sample release review](docs/agent-map.gif)
 
 Recorded with the [mock agent](packages/mock-agent/README.md).
 

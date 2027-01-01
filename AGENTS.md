@@ -3,6 +3,12 @@
 Read this before writing code. Then read the README of the area you touch. Architecture: `docs/ARCHITECTURE.md`
 (§2 module map, §9 known gaps). Decisions: `docs/DECISIONS.md`. Background research: `docs/research/`.
 
+## Website
+
+Edit and deploy `cadre.norrbits.com`, including its docs, from the Cadre app in
+[LinusWestling/norrbits-web](https://github.com/LinusWestling/norrbits-web) under apps/cadre.
+Keep installer names and release links in sync there when changing release packaging.
+
 ## Phone UI lives only in cadrePhone
 
 **This repo has no phone UI. Do not add any.** It holds the desktop UI, the daemon and the shared contracts the

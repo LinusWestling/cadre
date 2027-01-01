@@ -33,6 +33,12 @@ function artifact(template: string, ext: string, arch = 'x64', os = 'win'): stri
   return template.replace(/\$\{(\w+)\}/g, (_m, key: string) => values[key] ?? '');
 }
 
+it('links the README to the public download section and hosted screenshot', () => {
+  const site = `https://${app.APP_SLUG}.norrbits.com`;
+  expect(readme).toContain(`[Download ${app.APP_NAME}](${site}/#download)`);
+  expect(readme).toContain(`](${site}/workspace.png)`);
+});
+
 describe('scripts/install.ps1', () => {
   it('names the product and the repository as the rest of the repo does (D20)', () => {
     expect(assigned('app')).toBe(app.APP_NAME);
