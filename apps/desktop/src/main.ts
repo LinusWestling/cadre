@@ -80,6 +80,7 @@ const updater = createUpdater(
     await requestDaemonShutdown();
     daemonStopped = true;
   },
+  () => currentWindow()?.getNativeWindowHandle(),
 );
 
 async function openWindow(): Promise<void> {
@@ -193,6 +194,7 @@ app.on('before-quit', (e) => {
     return;
   }
   crashReports?.setChoice(false);
+  updater.stop();
   markQuitting();
   if (daemonStopped) return;
   e.preventDefault();

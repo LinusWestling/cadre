@@ -1,12 +1,5 @@
-import {
-  type AgentBackendInfo,
-  APP_NAME,
-  type ApprovalMode,
-  type SessionSummary,
-  type TerminalInfo,
-} from '@aieditor/shared';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { useEvent } from '../../../api/hooks.ts';
+import { type AgentBackendInfo, APP_NAME, type SessionSummary } from '@aieditor/shared';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { IconButton } from '../../../design/controls.tsx';
 import { Dot } from '../../../design/Dot.tsx';
 import { usePref } from '../../../design/hooks/usePref.ts';
@@ -15,7 +8,7 @@ import { Empty } from '../../../design/layout.tsx';
 import { Pane, PaneContent, PaneSibling } from '../../../design/Pane.tsx';
 import { useModels } from '../../../domains/agents/data.ts';
 import { ModelControl } from '../../../domains/agents/ModelControl.tsx';
-import { type DraftPreset, rememberMode } from '../../../domains/agents/picks.ts';
+import type { DraftPreset } from '../../../domains/agents/picks.ts';
 import { ConnectorOffer } from '../../../domains/connectors/ConnectorOffer.tsx';
 import { NativeAsk } from '../../../domains/sessions/components/NativeAttention.tsx';
 import { PendingSends } from '../../../domains/sessions/components/PendingSends.tsx';
@@ -41,6 +34,7 @@ import {
 } from '../../../domains/sessions/logic.ts';
 import { useStopping } from '../../../domains/sessions/stopping.ts';
 import { useMarkSessionOpened } from '../../../domains/sessions/visits.ts';
+import { useSessionTerminal } from '../../../domains/terminal/data.ts';
 import { XtermView } from '../../../domains/terminal/XtermView.tsx';
 import { UsageStrip } from '../../../domains/usage/UsageStrip.tsx';
 import { useUsageInspector } from '../../../domains/usage/useUsageInspector.ts';
@@ -49,7 +43,7 @@ import { AutomationOffer } from '../automations/AutomationOffer.tsx';
 import { Composer, type ComposerHandle, type ComposerImage } from '../Composer.tsx';
 import { useDraftSends } from '../draftSends.ts';
 import { FinishBar, useFinishBar } from '../FinishBar.tsx';
-import { YoloConfirm } from '../Modes.tsx';
+import { useSessionMode } from '../Modes.tsx';
 import { RelaunchNotice } from '../RelaunchNotice.tsx';
 import { ActivityRail } from './ActivityRail.tsx';
 import './native.css';
@@ -92,7 +86,6 @@ export function NativeSessionView({
   const controlLock = sessionControlLock(s);
   const attention = useAttention(s.id);
   const composer = useRef<ComposerHandle>(null);
-  const [yoloAsk, setYoloAsk] = useState(false);
   const termHost = useRef<HTMLDivElement>(null);
   const focusTerminal = () =>
     termHost.current?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus();
@@ -100,15 +93,12 @@ export function NativeSessionView({
   // item the daemon appends; a send that does not go out comes back into the box and stays here with Retry.
   const send = (text: string, images?: ComposerImage[]) => draftSends.send(text, images);
   const { stopping, stop } = useStopping(s.id, isBusy(s.state), actions.cancel);
-  const setMode = async (m: ApprovalMode, confirmYolo = false) => {
-    if (m === 'yolo' && !confirmYolo) return setYoloAsk(true);
-    if (await actions.setMode(m, { confirmYolo })) rememberMode(s.provider, m);
-  };
+  const { modePending, setMode, confirmation } = useSessionMode(s, info, actions);
   const children = useMemo(() => sessions.filter((x) => x.parentId === s.id), [sessions, s.id]);
   const perms = usePermissions(
     useMemo(() => new Set([s.id, ...children.map((c) => c.id)]), [s.id, children]),
   );
-  const terminal = useSessionTerminal(desktop ? s : null);
+  const terminal = useSessionTerminal(desktop && conn === 'open' ? s : null);
 
   const tools = useMemo(() => toolCalls(items), [items]);
   const failed = useMemo(() => failedPrompt(items), [items]);
@@ -239,6 +229,7 @@ export function NativeSessionView({
               ? 'Sent once you have logged in…'
               : 'Message Claude… /btw for a side question'
           }
+          modePending={modePending}
           mode={s.mode}
           info={info}
           provider="claude"
@@ -252,18 +243,7 @@ export function NativeSessionView({
           onStop={stop}
           onMode={(m) => void setMode(m)}
         />
-        {yoloAsk && (
-          <YoloConfirm
-            title={s.title}
-            provider="claude"
-            native={info?.modes.find((m) => m.mode === 'yolo')?.native}
-            onCancel={() => setYoloAsk(false)}
-            onConfirm={() => {
-              setYoloAsk(false);
-              void setMode('yolo', true);
-            }}
-          />
-        )}
+        {confirmation}
       </PaneContent>
       <PaneSibling>
         <div ref={usage.overlayHost} className="usage-overlay-host" />
@@ -326,39 +306,4 @@ function TermPlaceholder({ s, connected }: { s: SessionSummary; connected: boole
       <span>Claude Code is not running{s.statusLine ? ` · ${s.statusLine}` : ''}.</span>
     </Empty>
   );
-}
-
-/* ---------------- data ---------------- */
-
-/** The PTY of this session; a restart (mode switch, Start again) opens a new one. */
-function useSessionTerminal(s: SessionSummary | null): TerminalInfo | null {
-  const { api, conn } = useApp();
-  const [term, setTerm] = useState<TerminalInfo | null>(null);
-  const id = s?.id;
-  const repoId = s?.repoId;
-  // Refetch when the state changes too: a restart reuses no terminal id.
-  const state = s?.state;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `state` is the refetch trigger
-  useEffect(() => {
-    if (!id || !repoId || conn !== 'open') {
-      setTerm(null);
-      return;
-    }
-    let live = true;
-    api.call('terminal.list', { repoId }).then(
-      (l) => {
-        if (!live) return;
-        const mine = l.filter((t) => t.sessionId === id);
-        setTerm((cur) => mine.find((t) => t.id === cur?.id) ?? mine.at(-1) ?? null);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, conn, id, repoId, state]);
-  useEvent('terminal.opened', (t) => {
-    if (id && t.sessionId === id) setTerm(t);
-  });
-  return term;
 }

@@ -14,6 +14,7 @@ export const fsMethods = {
         path: relPath,
         content: z.string().max(10_000_000),
         expectedMtimeMs: z.number().optional(),
+        expectedVersion: z.string().min(1).max(256).nullable().optional(),
       })
       .strict(),
     'desktop',

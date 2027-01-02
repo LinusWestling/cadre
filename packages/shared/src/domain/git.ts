@@ -198,6 +198,8 @@ export interface GitOpResult {
   stdout: string;
   stderr: string;
   exitCode: number;
+  /** Single discard only. A null value means Undo must create a new file exclusively. */
+  undoVersion?: string | null;
   /** Fresh status after the op, when cheap to include. */
   status?: GitStatus;
 }

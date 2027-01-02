@@ -97,8 +97,9 @@ export class AttentionFeed {
     const dialog = parsed ?? { title: null, options: [] };
     // A live permission must use its own card. Never send input to the chat box,
     // even if a hook is late or the conversation contains dialog-like text.
-    if (gate.injecting) this.schedule(); // Recheck when prompt delivery releases the keyboard.
-    if (!context || st.input.found || gate.injecting || gate.permissions.size) {
+    const writing = gate.injecting === true;
+    if (writing) this.schedule(); // Recheck when prompt delivery releases the keyboard.
+    if (!context || st.input.found || writing || gate.permissions.size) {
       this.#reply = null;
       return dialog;
     }

@@ -70,3 +70,10 @@ it('renders the entrance beside the laid-out workspace as a pointer-transparent 
     /\.setup-departure,\.workspace-entrance\{[^}]*position:absolute[^}]*pointer-events:none/,
   );
 });
+
+it('covers the wallpaper before the handshake and through restoration', () => {
+  expect(read('shell/Shell.tsx')).toMatch(
+    /setup === undefined\) \{\s*return \(\s*<div className="win app startup"/,
+  );
+  expect(read('design/panes.css')).toMatch(/\.win\.app\.startup\s*\{\s*background:\s*var\(--skin-base\)/);
+});

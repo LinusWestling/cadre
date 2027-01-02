@@ -59,7 +59,12 @@ async function openWindow(url, results, preload) {
     show: false,
     width: WIDTH,
     height: HEIGHT,
-    webPreferences: { offscreen: true, backgroundThrottling: false, ...(preload ? { preload } : {}) },
+    webPreferences: {
+      partition: crypto.randomUUID(),
+      offscreen: true,
+      backgroundThrottling: false,
+      ...(preload ? { preload } : {}),
+    },
   });
   const wc = win.webContents;
   wc.setFrameRate(60);
@@ -158,9 +163,43 @@ async function openWindow(url, results, preload) {
     console.log(`${worst > LIMIT ? 'LEAK' : 'ok  '} ${(worst * 100).toFixed(1).padStart(5)}%  ${name}`);
   };
 
-  await win.loadURL(url);
-  // CI computers ask for reduced motion, which would leave nothing to check.
+  await win.loadURL('about:blank');
   wc.debugger.attach('1.3');
+  if (preload) {
+    // Hold the mock handshake and mark the wallpaper before the first workspace exists.
+    await wc.debugger.sendCommand('Page.enable');
+    await wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function(data) {
+        if (JSON.parse(data).type !== 'hello') return send.call(this,data);
+        WebSocket.prototype.send = send;
+        window.welcome = () => send.call(this,data);
+      };
+      const observer = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        document.documentElement.style.setProperty('--bg','#f0f','important');
+        observer.disconnect();
+      });
+      observer.observe(document,{childList:true});
+    `,
+    });
+  }
+  await win.loadURL(url);
+  if (preload) {
+    await until("!!window.welcome && !!document.querySelector('.win')");
+    await settled();
+    assert.equal(
+      await js("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()"),
+      '#f0f',
+    );
+    assert(
+      !frames.some((frame) => frame.filter((value) => value > 220).length > frame.length * 0.01),
+      'wallpaper exposed at startup',
+    );
+    await js('document.documentElement.style.removeProperty("--bg"); window.welcome()');
+  }
+  // CI computers ask for reduced motion, which would leave nothing to check.
   await wc.debugger.sendCommand('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
   });
@@ -256,10 +295,45 @@ async function documents({ fresh, freeze, js, until, click, watch, type, glass, 
   // Replace the onboarding question so the chat has the expected title.
   await js(`${css('[data-testid=composer] textarea')}.select()`);
   await type('Write a tide note #scenario:preview-link');
+  // Simulate a slow PNG read. Neither the button nor Enter may send a partial draft.
+  await js(`(()=>{
+    const read=FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL=function(blob){
+      FileReader.prototype.readAsDataURL=read;
+      window.finishRead=()=>read.call(this,blob);
+    };
+    const input=document.querySelector('[data-testid=composer] input[type=file]');
+    const dt=new DataTransfer();
+    const png=atob(document.createElement('canvas').toDataURL().split(',')[1]);
+    dt.items.add(new File([Uint8Array.from(png,c=>c.charCodeAt(0))],'test.png',{type:'image/png'}));
+    input.files=dt.files;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await until(shown(id('image-progress')));
+  assert(await js(`${id('send')}.disabled`));
+  await js(
+    `document.querySelector('[data-testid=composer] textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));window.finishRead()`,
+  );
+  await until(`${shown(id('attachments'))} && !${id('send')}.disabled`);
+  assert.equal(
+    await js(`${css('[data-testid=composer] textarea')}.value`),
+    'Write a tide note #scenario:preview-link',
+  );
+  await click(label('Remove image'));
   await agent(
     'First send → chat',
     async () => {
+      if (freeze) freeze(1100);
       await click(id('send'));
+      if (freeze) {
+        await until(`${id('attach')}?.disabled`);
+        await js(`(()=>{
+          const dt=new DataTransfer();
+          dt.items.add(new File(['x'],'late.png',{type:'image/png'}));
+          ${id('composer')}.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt}));
+        })()`);
+        await until("document.querySelector('.ag-attach-err')?.textContent.includes('Image not attached')");
+      }
       let handledTrust = false;
       for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
         const trust = text('[data-testid=native-ask] button', 'Trust folder');
@@ -284,6 +358,7 @@ async function documents({ fresh, freeze, js, until, click, watch, type, glass, 
     [{backgroundColor:'transparent',backdropFilter:'none'},{}],300);0`),
     link,
   );
+  const firstChat = await js(`${id('session-row')}.dataset.sessionId`);
   assert.equal(await js(`!!${id('native-view-toggle')}`), false, 'Claude chat has no terminal toggle');
   await click(id('usage-toggle'));
   await until(shown(id('usage-panel')));
@@ -305,8 +380,8 @@ async function documents({ fresh, freeze, js, until, click, watch, type, glass, 
     async () => {
       await click(otherChat);
       await until(`!${shown(link)}`);
-      // By name: the row just clicked can still count as the other one.
-      await click(text('[data-testid=session-row]', 'Write a tide note'));
+      // By ID: the row just clicked can still count as the other one.
+      await click(css(`[data-session-id="${firstChat}"]`));
     },
     link,
   );
@@ -370,13 +445,30 @@ async function workspaces({ until, settled, click, watch }) {
   await watch('Close Settings', label('Close settings'));
 }
 
-async function review({ js, click, flash, until, watch }) {
+async function review({ js, click, flash, until, watch, glass }) {
   await click(tab(1));
   await watch('Code review: Commits', id('tab-commits'), shown(id('log-view')));
   await watch('Code review: Files', id('tab-files'));
   await watch('Code review: Changes', id('tab-changes'));
   await watch('Code review: hide the sidebar', label('Hide review sidebar'));
   await watch('Code review: show the sidebar', label('Show review sidebar'));
+  // Fail just the first launch, before spawning. Reopening must retry without a manual New shell click.
+  await js(`(()=>{
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function(data) {
+      const msg=JSON.parse(data);
+      if(msg.method!=='terminal.open')return send.call(this,data);
+      WebSocket.prototype.send=send;
+      msg.params.cwd='/proc/invalid-setup-checkout';
+      return send.call(this,JSON.stringify(msg));
+    };
+  })()`);
+  await click(id('terminal-button'));
+  await until(
+    "document.querySelector('.term-drawer .empty') && !document.querySelector('.term-drawer').innerText.includes('Starting a shell')",
+  );
+  await click(id('terminal-button'));
+  await until("!document.querySelector('.term-drawer')");
   await watch('Open the terminal', id('terminal-button'));
   await until(css('.term-drawer [role=tab]'));
   const failure = await js(`(async () => {
@@ -389,6 +481,25 @@ async function review({ js, click, flash, until, watch }) {
   await until(`document.querySelector('.term-drawer').innerText.includes(${literal(failure)})`);
   await click(css('.term-drawer [role=tab]'));
   await until(`!document.querySelector('.term-drawer').innerText.includes(${literal(failure)})`);
+  // Use the same striped-glass check as chat. Both the terminal and review replace their text here.
+  const restore = await glass();
+  await js("window.drawerBeforeSwitch=document.querySelector('.term-drawer');0");
+  const project = css('[data-testid=repo-switcher] button.it:not(.on):has([data-testid=repo-status])');
+  const old = await js(`${id('repo-pill')}.innerText`);
+  await watch(
+    'Switch projects with the terminal open',
+    async () => {
+      await click(id('repo-pill'));
+      await until(project);
+      await click(project);
+    },
+    `${id('repo-pill')}.innerText!==${literal(old)} && document.querySelector('.term-drawer [role=tab][aria-selected=true]')`,
+  );
+  assert(
+    await js("window.drawerBeforeSwitch===document.querySelector('.term-drawer')"),
+    'terminal pane remounted',
+  );
+  await restore();
   await watch('Close the terminal', id('terminal-button'));
   const animate = (selector, frames) => () =>
     js(`document.querySelectorAll(${literal(selector)}).forEach(e=>e.animate(${literal(frames)},300));0`);
@@ -446,6 +557,7 @@ async function test() {
         consent,
         `let saved;
         require('electron').contextBridge.exposeInMainWorld('desktopBridge', {
+          readAppearance: () => JSON.stringify({skin:'liquid',theme:'dark'}),
           crashReportChoice: null,
           saveCrashReportChoice: async (choice) => { saved = choice; },
           getSavedCrashChoice: () => saved,

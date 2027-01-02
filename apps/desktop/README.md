@@ -31,6 +31,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | `src/quit.ts` | Quit confirmation state and renderer/native fallback prompts; `requestQuit`, `confirmQuit`, `quitNow`. |
 | `src/shutdown.ts` | Bounded child-process shutdown handshake; `shutdownProcess`. |
 | `src/updater.ts` | Update support/feed policy, polling and `electron-updater` events; `createUpdater`. |
+| `src/storeUpdate.ts`, `store/Program.cs` | Microsoft Store checks and user-requested installation via Windows.Services.Store. |
 | `src/install.ts` | Ordered update installation/recovery and macOS Squirrel staging; `createInstaller`, `squirrelStage`. |
 | `src/updateReplay.ts` | Prevents a replayed update state from overtaking a live event; `createUpdateReplayGate`. |
 | `src/connectVault.ts` | Seals and opens the daemon’s Connect record (account and phone keys) and its account session with Electron safeStorage over private utility IPC. Each kind has its own prefix inside the seal, so one never opens as the other. Refuses when the system has no protected storage (some Linux desktops). |
@@ -154,6 +155,16 @@ reserve the app in Partner Center and copy the title and Product identity values
 | Package/Identity/Name | `CADRE_WIN_STORE_IDENTITY_NAME` |
 | Package/Identity/Publisher | `CADRE_WIN_STORE_PUBLISHER` |
 | Package/Properties/PublisherDisplayName | `CADRE_WIN_STORE_PUBLISHER_DISPLAY_NAME` |
+
+The AppX build uses the .NET SDK (8+) to compile a .NET Framework 4.8 helper. It runs under
+the installed package identity and associates Store prompts with the desktop window. Automatic
+updates remain managed by Windows. The in-app Update button checks Store availability again
+before requesting download and installation. The Store controls consent and restart. Store builds
+never read a GitHub update feed. Submit each Store version separately.
+
+Verify with two versions in a private Store flight. Start on the older one, check for updates,
+cancel the Windows dialog, then try again and accept. Confirm the new version after relaunch.
+A locally sideloaded package cannot verify Store entitlement or rollout.
 
 Pull requests check the manifest against the configured identity, using test values for missing settings.
 Run **Windows Store package** on a vX.Y.Z tag containing that workflow. Download the artifact,

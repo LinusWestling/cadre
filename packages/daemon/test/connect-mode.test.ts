@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { registerSessions } from '../src/modules/sessions/index.ts';
 import { setupAcp } from './support/acp.ts';
@@ -45,7 +47,7 @@ it.each(['queue', 'fallback'])('drops %s turns before the elevated mode reply', 
     expect(await send(id, 'fresh')).toMatchObject(denied);
     expect(reg.items(id).some((i) => i.kind === 'agent')).toBe(false);
   } finally {
-    await reg.prompt(id, 'release-mode', 'desktop');
+    await writeFile(join(cwd, 'release-mode'), '');
     await changing;
   }
 });
@@ -70,7 +72,7 @@ it.each(['queue', 'interrupt'] as const)(
     } finally {
       await reg.cancel(id);
       await idle(id);
-      await reg.prompt(id, 'release-mode', 'desktop');
+      await writeFile(join(cwd, 'release-mode'), '');
       await Promise.all([up, down]);
     }
     await idle(id);
@@ -200,7 +202,7 @@ it('treats a full access prompt like any paired phone through a mode change, unt
     scope = 'limited';
     await expect.poll(() => card(id)).toMatchObject({ delivery: 'not-sent' });
   } finally {
-    await reg.prompt(id, 'release-mode', 'desktop');
+    await writeFile(join(cwd, 'release-mode'), '');
     await changing;
   }
   await idle(id);

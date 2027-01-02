@@ -155,7 +155,7 @@ export function Shell() {
   );
   if (setup === undefined) {
     return (
-      <div className="win app">
+      <div className="win app startup">
         {startup === 'connection' && (
           <SetupConnection onRetry={conn === 'open' ? () => void reload().catch(() => {}) : undefined} />
         )}

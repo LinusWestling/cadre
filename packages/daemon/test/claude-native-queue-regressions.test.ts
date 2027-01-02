@@ -95,6 +95,41 @@ async function queuedPrompt(r: Rig): Promise<void> {
 
 const userTexts = (r: Rig) => r.sinkLog.items.filter((i) => i.item.kind === 'user').map((i) => i.item.text);
 
+it('keeps an unrelated terminal message and leaves the queued prompt waiting for its own hook', async () => {
+  const r = await rig();
+  await submit(r, 'first');
+  const onStart = vi.fn();
+  const sent = r.session.prompt('go', 'desktop', { itemId: 'go', whileWorking: 'queue', onStart });
+  await until(() => r.pty.written.at(-1) === '\r');
+  await submit(r, 'look at the logo');
+  expect(onStart).not.toHaveBeenCalled();
+  expect(userTexts(r)).toContain('look at the logo');
+  await submit(r, 'go');
+  await sent;
+  expect(onStart).toHaveBeenCalledOnce();
+  expect(userTexts(r)).not.toContain('go');
+});
+
+it('confirms collapsed queued pastes one at a time in Enter order', async () => {
+  const r = await rig();
+  await submit(r, 'first');
+  const order: string[] = [];
+  const pending = ['a', 'b'].map((itemId) =>
+    r.session.prompt(itemId.repeat(850), 'desktop', {
+      itemId,
+      whileWorking: 'queue',
+      onStart: () => order.push(itemId),
+    }),
+  );
+  await until(() => r.pty.written.filter((w) => w === '\r').length === 2);
+  await submit(r, 'Do what the pasted text asks: [Pasted text #1 +4 lines]');
+  expect(order).toEqual(['a']);
+  await submit(r, 'Do what the pasted text asks: [Pasted text #2 +4 lines]');
+  await Promise.all(pending);
+  expect(order).toEqual(['a', 'b']);
+  expect(userTexts(r)).toEqual(['first']);
+});
+
 describe('Claude native queued switch wording', () => {
   it('Stop on a queued effort switch calls it an effort switch', async () => {
     const r = await rig();
@@ -207,7 +242,9 @@ describe('Claude native sends during work', () => {
     );
     await until(() => escapes(r).length === 1);
     // Interrupted in its queue: typed again, and taken.
-    await until(() => r.pty.written.filter((w) => w.includes('second')).length === 2);
+    await until(
+      () => r.pty.written.filter((w) => w.includes('second')).length === 2 && r.pty.written.at(-1) === '\r',
+    );
     await submit(r, 'second');
   });
 
@@ -470,7 +507,9 @@ describe('Claude native restart', () => {
     await until(() => r.pty.killed);
     r.pty.emit(tui());
     await r.session.onHook({ hook_event_name: 'SessionStart', source: 'resume' }, signal());
-    await until(() => r.pty.written.slice(before).some((w) => w.includes('second')));
+    await until(
+      () => r.pty.written.slice(before).some((w) => w.includes('second')) && r.pty.written.at(-1) === '\r',
+    );
     await submit(r, 'second');
     await sent;
   });
