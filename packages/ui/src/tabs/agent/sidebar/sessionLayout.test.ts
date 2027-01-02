@@ -31,7 +31,6 @@ const draft = () =>
   renderToStaticMarkup(
     createElement(DraftChat, {
       agents: [],
-      busyRepos: new Set(['repo']),
       onProvider: vi.fn(),
       onStarting: vi.fn(),
       onCreated: vi.fn(),
@@ -39,10 +38,10 @@ const draft = () =>
     }),
   );
 
-it('keeps only the project and checkout controls above a fresh draft', () => {
+it('defaults a fresh draft to Checkout and offers Worktree as an opt-in', () => {
   const html = draft();
   expect(html).toContain('draft-repo"');
-  expect(html).toMatch(/ag-cmp-where.*>Checkout<.*Worktree</);
+  expect(html).toMatch(/ag-cmp-where.*aria-pressed="true">Checkout<.*aria-pressed="false".*Worktree</);
   expect(html).not.toMatch(/<h1|<p[ >]|starter-tasks|>Where<|draft-repo-add/);
   expect(html).not.toMatch(/Integrations|Another session/);
 });
