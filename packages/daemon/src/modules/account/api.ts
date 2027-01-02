@@ -10,7 +10,11 @@ export const ticket = z.string().regex(/^[A-Za-z0-9_-]{80}$/);
 /** All of an account that this computer keeps and shows. */
 export const view = z.object({ email: z.string().min(1), way: z.enum(ACCOUNT_WAYS) });
 export type View = { email: string; way: AccountWay };
-const account = view.extend({ user: z.string().regex(/^[A-Za-z0-9_-]{22}$/) });
+/** The account ID. Only what is made from it ever leaves the sealed record (`device.ts`). */
+export const user = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+const account = view.extend({ user });
+/** What an answer about the account says. */
+export type Person = View & { user: string };
 
 /** `status` 0: no answer, or not in time. `body` is null unless it was JSON. */
 export interface Answer {
@@ -20,23 +24,22 @@ export interface Answer {
 }
 
 /** Only our own JSON counts. A hotel's sign-in page or a proxy can answer with any status. */
-const ours = ({ type }: Answer) => type?.split(';')[0]?.trim().toLowerCase() === 'application/json';
+export const ours = ({ type }: Answer) => type?.split(';')[0]?.trim().toLowerCase() === 'application/json';
 
 /** What the answer about a session means. Only the service's own 401 ends it. */
-export function readAccount(answer: Answer): View | 'out' | 'keep' {
+export function readAccount(answer: Answer): Person | 'out' | 'keep' {
   if (!ours(answer)) return 'keep';
-  if (answer.status === 200)
-    return account.transform(({ email, way }) => ({ email, way })).safeParse(answer.body).data ?? 'keep';
+  if (answer.status === 200) return account.safeParse(answer.body).data ?? 'keep';
   const refusal = z.object({ error: z.literal('session') }).safeParse(answer.body);
   return answer.status === 401 && refusal.success ? 'out' : 'keep';
 }
 
 /** A session can arrive in an answer that is otherwise unusable. Then somebody has to end it. */
-export function readGrant(answer: Answer): { session?: string; view?: View } {
+export function readGrant(answer: Answer): { session?: string; person?: Person } {
   if (!ours(answer) || answer.status !== 200) return {};
   const session = z.object({ session: ticket }).safeParse(answer.body).data?.session;
-  const shown = readAccount(answer);
-  return { session, ...(typeof shown === 'object' ? { view: shown } : {}) };
+  const person = readAccount(answer);
+  return { session, ...(typeof person === 'object' ? { person } : {}) };
 }
 
 /** Whether the public list of open apps names this one. Undefined: no usable list. */
@@ -45,6 +48,12 @@ export function readOpen(answer: Answer, client: string): boolean | undefined {
   const open = ours(answer) && answer.status === 200 ? list.safeParse(answer.body).data?.open : undefined;
   return open && Object.hasOwn(open, client) ? open[client]!.length > 0 : open && false;
 }
+
+/** Whether the same list says that something is sold. Nothing in the app speaks of a subscription before that. */
+export const readSelling = (answer: Answer): boolean =>
+  ours(answer) &&
+  answer.status === 200 &&
+  z.object({ v: z.literal(1), selling: z.literal(true) }).safeParse(answer.body).success;
 
 async function bounded(response: Response): Promise<unknown> {
   const parts: Uint8Array[] = [];
@@ -99,10 +108,18 @@ export class AccountApi {
     });
   }
 
-  /** The page where the person signs in. It gets the hash of the verifier, never the verifier. */
-  loginUrl(fields: { client: string; system: string; redirect: string; challenge: string; state: string }) {
-    return `${this.#origin}/login?${new URLSearchParams(fields)}`;
+  /**
+   * The page where the person signs in. It gets the hash of the verifier, never the verifier. `subscribe`: the page that
+   * goes on to the plans afterwards.
+   */
+  loginUrl(
+    fields: { client: string; system: string; redirect: string; challenge: string; state: string },
+    page: 'login' | 'subscribe' = 'login',
+  ) {
+    return `${this.#origin}/${page}?${new URLSearchParams(fields)}`;
   }
+  /** For somebody who is signed in. The mark stays in the browser: what follows # is never sent. */
+  subscribeUrl = (mark: string) => `${this.#origin}/subscribe#${mark}`;
 
   token = (
     grant: { client: string; redirect: string; code: string; verifier: string },
@@ -110,5 +127,15 @@ export class AccountApi {
   ) => this.#post('/token', grant, signal);
   account = (session: string, signal: AbortSignal) => this.#post('/account', {}, signal, session);
   end = (session: string, signal: AbortSignal) => this.#post('/session/end', {}, signal, session);
+  /** `fresh`: ask whoever takes the money again, instead of what is known from today. */
+  subscription = (session: string, fresh: boolean, signal: AbortSignal) =>
+    this.#post('/subscription', { fresh: fresh ? '1' : '0' }, signal, session);
+  proof = (
+    session: string,
+    body: { room: string; self: string; phones: string; add: string; replace: string },
+    signal: AbortSignal,
+  ) => this.#post('/proof', body, signal, session);
+  removeDevice = (session: string, id: string, signal: AbortSignal) =>
+    this.#post('/devices/remove', { id }, signal, session);
   accounts = (signal: AbortSignal) => this.#ask('/accounts.json', signal, { method: 'GET' });
 }

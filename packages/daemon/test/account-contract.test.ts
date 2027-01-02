@@ -3,14 +3,16 @@ import path from 'node:path';
 import { envVar } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { readAccount, readGrant } from '../src/modules/account/api.ts';
+import { deviceOf, markOf, roomOf, standIn } from '../src/modules/account/device.ts';
+import { readDevices, readProof, readSubscription } from '../src/modules/account/subscriptionApi.ts';
 import { answers, calls, code, otherState, port, state } from './support/accountExamples.ts';
 
 describe('answers about a session', () => {
   it.each(answers)('$status $type $body → $does', ({ does, ...answer }) => {
     const meaning = readAccount(answer);
     expect(typeof meaning === 'object' ? 'show' : meaning).toBe(does);
-    // The account ID is checked and then left behind.
-    if (typeof meaning === 'object') expect(Object.keys(meaning).sort()).toEqual(['email', 'way']);
+    // Nothing else of an answer is taken.
+    if (typeof meaning === 'object') expect(Object.keys(meaning).sort()).toEqual(['email', 'user', 'way']);
   });
 });
 
@@ -88,7 +90,7 @@ describe.skipIf(!folder)('the service’s own examples', () => {
     const tokens = lines.filter((l) => l.path === '/token');
     expect(tokens.length).toBeGreaterThan(4);
     for (const line of tokens)
-      expect(Boolean(readGrant(answer(line)).session && readGrant(answer(line)).view), line.case).toBe(
+      expect(Boolean(readGrant(answer(line)).session && readGrant(answer(line)).person), line.case).toBe(
         line.status === 200,
       );
     const good = tokens.find((l) => l.status === 200)!;
@@ -100,5 +102,42 @@ describe.skipIf(!folder)('the service’s own examples', () => {
       const want = { 200: 'show', 401: 'out' }[line.status] ?? 'keep';
       expect(typeof meaning === 'object' ? 'show' : meaning, line.case).toBe(want);
     }
+  });
+
+  it('are all understood where they are about a subscription', () => {
+    const readers: Record<string, (said: { status: number; type: string; body: unknown }) => unknown> = {
+      '/subscription': readSubscription,
+      '/proof': readProof,
+      '/devices/remove': readDevices,
+    };
+    const own = ['session', 'route', 'unpaid', 'places'];
+    const seen = new Set<string>();
+    for (const line of read('selling.json')) {
+      const reader = readers[line.path];
+      if (!reader) continue;
+      const said = reader({ status: line.status, type: 'application/json', body: line.answer });
+      const word = line.answer?.error;
+      seen.add(`${line.path} ${word ?? 'ok'}`);
+      if (line.status === 200) expect(typeof said, line.case).toBe('object');
+      else expect(said, line.case).toBe(own.includes(word) ? word : 'later');
+    }
+    for (const one of [
+      '/subscription ok',
+      '/proof ok',
+      '/proof unpaid',
+      '/proof places',
+      '/devices/remove ok',
+    ])
+      expect(seen).toContain(one);
+  });
+
+  it('call a device, a room and an account the same', () => {
+    const { room, devices, paired } = read('proof.json');
+    expect(roomOf(room.id)).toBe(room.digest);
+    for (const { user, mark, value, ref } of devices) {
+      expect(markOf(user)).toBe(mark);
+      expect(deviceOf(user, value)).toBe(ref);
+    }
+    expect(deviceOf(devices[0].user, standIn(paired.peer))).toBe(paired.ref);
   });
 });

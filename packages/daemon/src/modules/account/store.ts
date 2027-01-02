@@ -2,11 +2,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import { readJson, writeJson } from '../../core/jsonFile.ts';
 import type { Sealer } from '../remote/index.ts';
-import { ticket, view } from './api.ts';
+import { ticket, user, view } from './api.ts';
 
 const FILE = 'account.json';
 
-const secret = view.extend({ session: ticket });
+/** An earlier version kept no `user`. The next answer about the account brings it. */
+const secret = view.extend({ session: ticket, user: user.optional() });
 /** The session and what is shown of its account. Always saved together. */
 export type Kept = z.infer<typeof secret>;
 
@@ -23,7 +24,10 @@ const record = z
     /** The last good answer about the session, the last question, and how many failed in a row since. */
     asked: z.object({ good: time, tried: time, failures: z.int().nonnegative() }).catch(EMPTY.asked),
     /** The last look at the list of open apps, and whether it named this one. No `open`: no usable list so far. */
-    list: z.object({ tried: time, open: z.boolean().optional() }).nullable().catch(null),
+    list: z
+      .object({ tried: time, open: z.boolean().optional(), selling: z.boolean().optional() })
+      .nullable()
+      .catch(null),
   })
   .catch({ ...EMPTY, sealed: FOREIGN });
 type Saved = z.infer<typeof record>;
@@ -31,13 +35,18 @@ type Notes = Partial<Omit<Saved, 'sealed'>>;
 
 /** A look at the list that brought none leaves what was known before. */
 const merged = <T extends Partial<Saved>>(known: T, change: Partial<Saved>): T => {
-  const list = change.list && { ...change.list, open: change.list.open ?? known.list?.open };
+  const list = change.list && {
+    ...change.list,
+    open: change.list.open ?? known.list?.open,
+    // Written only if it is so. Until something is sold, the file stays as it was.
+    selling: (change.list.selling ?? known.list?.selling) || undefined,
+  };
   return { ...known, ...change, ...(list && { list }) };
 };
 
 /**
- * `<dataDir>/account.json`, and its only writer. Sealed: the session, and the address and way shown with
- * it. Not sealed: times, counts and whether the list names this app. A development build shares the installed app's data
+ * `<dataDir>/account.json`, and its only writer. Sealed: the session, the account ID, and the address and way shown with
+ * it. Not sealed: times, counts and what the list says (whether it names this app, and whether something is sold). A development build shares the installed app's data
  * folder, so it passes `memory` and never touches the file.
  */
 export class AccountStore {
@@ -54,7 +63,7 @@ export class AccountStore {
   #reads: Promise<unknown> = Promise.resolve();
   readonly #news: () => void;
 
-  /** `news`: called each time `available` changes, whatever changed it, and when a removal is made up for. */
+  /** `news`: called each time `available` or `selling` changes, whatever changed it, and when a removal is made up for. */
   constructor(vault: Sealer | 'memory', dataDir: string, news: () => void) {
     this.#news = news;
     this.#sealer = vault === 'memory' ? null : vault;
@@ -70,6 +79,10 @@ export class AccountStore {
   /** Whether the public list names this app, as far as is known. */
   get available(): boolean {
     return this.list?.open ?? false;
+  }
+  /** Whether the same list says that something is sold. */
+  get selling(): boolean {
+    return this.list?.selling ?? false;
   }
   /** What was removed is still on disk, because it refused. */
   get owed(): boolean {
@@ -119,9 +132,9 @@ export class AccountStore {
   }
 
   #keep(saved: Partial<Saved>): void {
-    const before = this.available;
+    const before = [this.available, this.selling].join();
     this.#saved = saved;
-    if (this.available !== before) this.#news();
+    if ([this.available, this.selling].join() !== before) this.#news();
   }
 
   /**

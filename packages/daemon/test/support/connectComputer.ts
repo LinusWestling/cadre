@@ -1,13 +1,19 @@
 import type { ConnectInvitation, ConnectStatus, PairedDevice } from '@aieditor/shared';
 import { expect, onTestFinished } from 'vitest';
-import { registerRemote } from '../../src/modules/remote/index.ts';
+import { type ConnectRoom, registerRemote } from '../../src/modules/remote/index.ts';
 import { WsServer } from '../../src/server/ws.ts';
 import { type FakeRelay, memoryVault, testPhone } from './connectRelay.ts';
 import { TEST_TOKEN, testContext } from './context.ts';
 import { eventually } from './eventually.ts';
 
 /** A daemon's remote module and WebSocket server, connected to the fake relay. */
-export async function computer(relay: FakeRelay, vault = memoryVault(), dataDir?: string) {
+export async function computer(
+  relay: FakeRelay,
+  vault = memoryVault(),
+  dataDir?: string,
+  /** The account, which needs Connect. Registered after it, as in the app. */
+  account?: (t: Awaited<ReturnType<typeof testContext>>, room: ConnectRoom | null) => void,
+) {
   const t = await testContext({ dataDir });
   const { ctx, router, call, events } = t;
   const logged: string[] = [];
@@ -23,7 +29,7 @@ export async function computer(relay: FakeRelay, vault = memoryVault(), dataDir?
     desktopToken: TEST_TOKEN,
     appInfo: (role, connect) => ({ role, ...(connect ? { connect } : {}) }) as never,
   });
-  const stopRemote = registerRemote(router, ctx, {
+  const { stop: stopRemote, room } = registerRemote(router, ctx, {
     connect: {
       vault,
       origin: relay.origin,
@@ -36,6 +42,7 @@ export async function computer(relay: FakeRelay, vault = memoryVault(), dataDir?
       accept: (socket) => server.connect(socket),
     },
   });
+  account?.(t, room);
   const stop = async () => {
     await stopRemote();
     for (const hook of ctx.onStop.splice(0)) await hook();
@@ -52,6 +59,7 @@ export async function computer(relay: FakeRelay, vault = memoryVault(), dataDir?
   return {
     ...t,
     vault,
+    room,
     logged,
     server,
     stop,

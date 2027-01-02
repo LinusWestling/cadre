@@ -9,12 +9,12 @@ import type { ConnectSocket } from '../../server/connect.ts';
 import { NativeActivityNotifier } from './activity.ts';
 import { loadOrCreateRelayKeys, NativePushSender, type RelayFetch } from './apns.ts';
 import { CloudflareProvider } from './cloudflare.ts';
-import { type ConnectDeps, ConnectService } from './connect.ts';
+import { type ConnectDeps, ConnectService, type RoomPhone } from './connect.ts';
 
 export type { ConnectDeps } from './connect.ts';
 export { type ConnectVault, connectVault, type Sealer, type SealerPort, sealer } from './connectVault.ts';
 
-import { Devices } from './devices.ts';
+import { Devices, type StoredDevice } from './devices.ts';
 import { cloudflareScript, FakeRunner, tailscaleScript } from './fake.ts';
 import { PushNotifier } from './notify.ts';
 import { type ProcessRunner, realRunner } from './proc.ts';
@@ -30,6 +30,20 @@ export interface RemoteModuleOptions {
   /** Can the parent agent answer this request (hub policy)? Then the user is notified only if it does not. */
   agentMayAnswer?: (request: PermissionRequest) => boolean;
   nativeFetch?: RelayFetch;
+}
+
+/** A phone that is paired over Connect. */
+export type ConnectPhone = RoomPhone &
+  Pick<StoredDevice, 'name' | 'createdAt' | 'lastSeenAt' | 'installation'>;
+
+/** What the subscription of the account needs of Connect. `connect.changed` and `devices.changed` say when to read again. */
+export interface ConnectRoom {
+  /** Null while Connect is off. */
+  read(): Promise<{ object: string; phones: ConnectPhone[] } | null>;
+  /** Connect turns phones away until it gets a proof of the account's subscription. */
+  needed(): boolean;
+  /** The relay's status. 200: it took the proof. 0: nobody knows. */
+  entitle(token: string, routes: string[]): Promise<number>;
 }
 
 /** Dev/QA only: `<PREFIX>_MOCK_REMOTE=1` fakes both CLIs as installed and ready (see fake.ts). */
@@ -60,7 +74,7 @@ export function registerRemote(
   router: Router,
   ctx: DaemonContext,
   opts: RemoteModuleOptions = {},
-): () => Promise<void> {
+): { stop: () => Promise<void>; room: ConnectRoom | null } {
   const log = ctx.log.child('remote');
   const runner = opts.runner ?? mockRunner(ctx) ?? realRunner;
   const mocked = runner !== realRunner && !opts.runner;
@@ -212,6 +226,11 @@ export function registerRemote(
     await loaded;
     return devices.setAccess(caller.deviceId ?? fail('forbidden', 'Phones only'), { access }, 'device');
   });
+  router.register('devices.identify', async (installation, caller) => {
+    await loaded;
+    await devices.identify(caller.deviceId ?? fail('forbidden', 'Phones only'), installation);
+    return null;
+  });
   router.register('devices.revoke', async ({ deviceId }) => {
     const peer = devices.get(deviceId)?.connectPeer;
     try {
@@ -289,9 +308,33 @@ export function registerRemote(
     };
   });
 
-  return async () => {
-    // Drop direct origins and stop Connect synchronously, before waiting for
-    // either store or session shutdown.
-    await Promise.all([service.stop(), connect?.close()]);
+  const room: ConnectRoom | null = connect
+    ? {
+        async read() {
+          await opened;
+          const now = connect.room();
+          return (
+            now && {
+              object: now.object,
+              phones: now.phones.flatMap(({ route, peer, deviceId }) => {
+                const device = devices.get(deviceId);
+                if (!device) return [];
+                const { name, createdAt, lastSeenAt, installation } = device;
+                return [{ route, peer, deviceId, name, createdAt, lastSeenAt, installation }];
+              }),
+            }
+          );
+        },
+        needed: () => connect.status().needs === 'account',
+        entitle: (token, routes) => connect.entitle(token, routes),
+      }
+    : null;
+  return {
+    async stop() {
+      // Drop direct origins and stop Connect synchronously, before waiting for
+      // either store or session shutdown.
+      await Promise.all([service.stop(), connect?.close()]);
+    },
+    room,
   };
 }

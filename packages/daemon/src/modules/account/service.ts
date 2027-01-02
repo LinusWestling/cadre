@@ -17,7 +17,12 @@ export interface AccountDeps {
   origin?: string;
   now?: () => number;
   elapsed?: () => number;
+  /** Between 0 and 1, so that not everybody asks at the same time. */
+  random?: () => number;
 }
+
+/** `subscribe`: the page goes on to the plans. `connect`: to use a subscription that is there already. */
+export type Purpose = 'subscribe' | 'connect';
 
 /** How long closing the app waits for the service to hear that somebody signed out. */
 const FAREWELL_MS = 1500;
@@ -32,6 +37,8 @@ interface Attempt {
   listener?: Listener;
   url?: string;
   finishing?: true;
+  /** What it is for, if more than signing in. */
+  to?: Purpose;
   /** Received and not being saved. Whoever drops the attempt ends it at the service. */
   session?: string;
 }
@@ -84,6 +91,8 @@ export class AccountService {
     this.#stop.signal.addEventListener('abort', reject);
   });
   readonly #farewell = new AbortController();
+  /** Somebody signed in on this computer just now, for more than that. */
+  onPurpose?: (kept: SignedIn, to: Purpose) => void;
   /** A session can still arrive with these, or ends with them. Closing waits for them. */
   readonly #pending = new Set<Promise<unknown>>();
 
@@ -130,9 +139,10 @@ export class AccountService {
     if (coming) return { state: 'finishing', number: coming.number, available };
     if (attempt?.url) return { state: 'waiting', number: attempt.number, url: attempt.url, available };
     if (this.#kept) {
-      const { stale, shown, email, way } = this.#kept;
+      const { stale, shown } = this.#kept;
+      const { email, way } = shown ?? this.#kept;
       const checkedAt = this.#store.asked.good;
-      return { state: 'in', number, email, way, ...shown, checkedAt, stale, available };
+      return { state: 'in', number, email, way, checkedAt, stale, available };
     }
     // Before what became of a sign-in since: it is still here, and only its number removes it.
     if (this.#locked) return { state: 'out', why: 'locked', number, available };
@@ -195,12 +205,12 @@ export class AccountService {
 
   /* ---------------- signing in ---------------- */
 
-  async signIn(): Promise<{ url: string; number: number }> {
+  async signIn(to?: Purpose): Promise<{ url: string; number: number }> {
     if (this.#closed) return fail('conflict', 'The app is closing.');
     const number = this.#next();
     this.#takeBack();
     const tries = this.#tries;
-    const attempt: Attempt = { number, verifier: secret(), state: secret() };
+    const attempt: Attempt = { number, verifier: secret(), state: secret(), to };
     const gone = () => fail('conflict', 'This sign-in was cancelled.');
     await this.#inTurn(async () => {
       // What somebody is leaving goes first. If the disk refuses, nobody signs in, and every window still sees it.
@@ -237,13 +247,14 @@ export class AccountService {
       return listener.redirect;
     });
     const redirect = await step(listening, 'conflict', 'Sign-in could not start. Try again.');
-    attempt.url = this.#api.loginUrl({
+    const fields = {
       client: this.#client,
       system: { darwin: 'macos', win32: 'windows' }[process.platform as string] ?? 'linux',
       redirect,
       challenge: createHash('sha256').update(attempt.verifier).digest('base64url'),
       state: attempt.state,
-    });
+    };
+    attempt.url = this.#api.loginUrl(fields, to === 'subscribe' ? 'subscribe' : 'login');
     this.#changed();
     return { url: attempt.url, number };
   }
@@ -259,13 +270,13 @@ export class AccountService {
       code,
       verifier: attempt.verifier,
     };
-    const { session, view } = readGrant(await this.#awaited(this.#api.token(grant, this.#stop.signal)));
+    const { session, person } = readGrant(await this.#awaited(this.#api.token(grant, this.#stop.signal)));
     const good = this.#now();
     if (!session) return this.#failed(attempt);
     if (this.#attempt !== attempt) return this.#end(session);
     attempt.session = session;
-    if (!view) return this.#failed(attempt);
-    const kept = { ...view, session };
+    if (!person) return this.#failed(attempt);
+    const kept = { ...person, session };
     // The system can ask the person for a password here. Cancel still works meanwhile.
     const sealed = await this.#store.seal(kept).catch(() => null);
     if (!sealed) return this.#failed(attempt);
@@ -282,7 +293,10 @@ export class AccountService {
         this.#disk = number;
         this.#locked = false;
         this.#leaving = saving.left && 'busy';
-        if (!saving.left) this.#kept = { ...kept, stale: false };
+        if (!saving.left) {
+          this.#kept = { ...kept, stale: false };
+          if (attempt.to) this.onPurpose?.(this.#kept, attempt.to);
+        }
       } else if (!saving.left) {
         this.#end(session);
         this.#why = 'unfinished';
@@ -379,6 +393,30 @@ export class AccountService {
     await Promise.all([listing, !this.#closed && this.#kept && this.#questions.account(this.#kept)]);
     return this.#status();
   }
+
+  /* ---------------- for the subscription ---------------- */
+
+  /** Who is signed in, as far as that was opened. The same object as long as it is the same sign-in. */
+  get kept(): SignedIn | null {
+    return this.#closed ? null : this.#kept;
+  }
+  /** Whether the public list says that something is sold. */
+  get selling(): boolean {
+    return this.#store.selling;
+  }
+  /** The service knows nothing of a subscription, whatever the list said. The next list says more. */
+  async notSelling(): Promise<void> {
+    await this.#store.note(() => {
+      const { list } = this.#store;
+      return list ? { list: { ...list, selling: false } } : undefined;
+    });
+  }
+  /** The service no longer knows this session, or not for this. A new sign-in is the way on for both. */
+  async refused(kept: SignedIn): Promise<void> {
+    if (this.#kept === kept) await this.#ended();
+  }
+  /** Reads what is known without asking anybody, and never opens the protected storage. */
+  load = (): Promise<void> => this.#store.load().catch(() => {});
 
   /* ---------------- closing ---------------- */
 

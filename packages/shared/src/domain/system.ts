@@ -212,6 +212,8 @@ export interface ConnectStatus {
   link: 'idle' | 'connecting' | 'ready' | 'offline';
   /** The relay asks for a subscription before it connects phones again. */
   needsPlan: boolean;
+  /** What it asks for is the subscription of a Cadre account (`account.subscription`). Without this: one of its own. */
+  needs?: 'account';
   phones: number;
   maxPhones: number;
   /** The open invitation. `joined`: a phone scanned it. The last three have ended. */
@@ -230,6 +232,8 @@ export interface ConnectPlan {
   until?: number;
   /** Where it was bought, and so where it is cancelled. Absent from a relay that does not say. */
   store?: 'app_store' | 'play_store' | 'rc_billing';
+  /** As in `ConnectStatus`. */
+  needs?: 'account';
 }
 
 /** A phone that sent a valid code and waits for the desktop to compare words (ob-pair step 3). */

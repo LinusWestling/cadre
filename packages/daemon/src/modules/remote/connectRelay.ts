@@ -39,7 +39,9 @@ const plan = z.object({
   until: z.int().positive().optional(),
   // A store this version does not know is no reason to lose the rest of the answer.
   store: z.enum(['app_store', 'play_store', 'rc_billing']).optional().catch(undefined),
+  needs: z.literal('account').optional().catch(undefined),
 });
+const entitled = z.object({ until: z.int().positive(), phones: z.int().nonnegative() });
 const checkout = z.object({ url: z.string().max(2048).refine(isCheckoutUrl) });
 
 /** The only page the app opens for a payment. */
@@ -137,6 +139,9 @@ export class ConnectRelay {
   revoke = (session: string, id: string) => this.#post('revoke', session, { route: id }, ok);
   remove = (session: string) => this.#post('remove', session, {}, ok);
   plan = (session: string) => this.#post('plan', session, {}, plan);
+  /** `token`: what the account service signed for this computer. `routes`: the phones that it lets through. */
+  entitle = (session: string, token: string, routes: string[]) =>
+    this.#post('entitle', session, { token, routes }, entitled);
   checkout = (session: string, choice: ParsedParams<'connect.checkout'>) =>
     this.#post('checkout', session, choice, checkout);
 }
