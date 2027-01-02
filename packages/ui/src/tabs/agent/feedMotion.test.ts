@@ -28,6 +28,23 @@ it('compensates for a pinned append, even at the fixed history cap', () => {
     ),
   ).toBe(80);
 });
+it('holds the same visible update when a new one arrives above a reader', () => {
+  const before = frame(70, [
+    ['b', 0],
+    ['a', 80],
+  ]);
+  expect(
+    feedShift(
+      before,
+      frame(70, [
+        ['c', 0],
+        ['b', 60],
+        ['a', 140],
+      ]),
+    ),
+  ).toBe(-60);
+});
+
 it('keeps the reading anchor when older rows change, with or without browser anchoring', () => {
   const before = frame(140, [
     ['a', 0],

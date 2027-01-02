@@ -1,4 +1,4 @@
-import { type ChatItem, type PermissionRequest, PROVIDERS, type SessionSummary } from '@aieditor/shared';
+import type { AgentBackendInfo, ChatItem, PermissionRequest, SessionSummary } from '@aieditor/shared';
 import {
   memo,
   type ReactNode,
@@ -11,15 +11,19 @@ import {
 } from 'react';
 import { Segmented } from '../../design/controls.tsx';
 import { Icon } from '../../design/Icon.tsx';
+import type { Agents } from '../../domains/agents/data.ts';
+import { effortName } from '../../domains/agents/effort.ts';
 import { useTranscript } from '../../domains/sessions/data.ts';
-import { statusText } from '../../domains/sessions/list.ts';
+import { agentParts } from '../../domains/sessions/list.ts';
 import { Art } from './MapArt.tsx';
 import { type FeedTarget, MapFeed, type OpenTranscript } from './MapFeed.tsx';
 import {
   type Activity,
   activity,
+  branchMessage,
   excerpt,
   mapFamily,
+  mapTitles,
   merged,
   moving,
   phase,
@@ -29,14 +33,18 @@ import {
   tint,
   unread,
   visibleRequests,
-  words,
 } from './mapActivity.ts';
 import { useMapMotion, useWires } from './mapMotion.ts';
 import './agentMap.css';
 
 export { directBranches } from './mapActivity.ts';
 
-export function useAgentView(lead: SessionSummary, sessions: SessionSummary[], perms: PermissionRequest[]) {
+export function useAgentView(
+  lead: SessionSummary,
+  sessions: SessionSummary[],
+  perms: PermissionRequest[],
+  byBackend?: Agents['byBackend'],
+) {
   const { groups, branches } = useMemo(() => mapFamily(sessions, lead.id), [sessions, lead.id]);
   const agents = useMemo(() => [lead, ...branches], [lead, branches]);
   const requests = useMemo(
@@ -98,6 +106,7 @@ export function useAgentView(lead: SessionSummary, sessions: SessionSummary[], p
   );
   return {
     lead,
+    byBackend,
     groups,
     branches,
     agents,
@@ -158,10 +167,40 @@ const symbols: Record<Activity, string> = {
   Done: 'check',
 };
 
+function ModelLine({ session, backend }: { session: SessionSummary; backend: AgentBackendInfo | undefined }) {
+  const { model, effort } = agentParts(session, backend?.models);
+  const child = session.origin === 'subagent';
+  const level = effort ?? (child ? undefined : backend?.defaultEffort);
+  const label = level
+    ? `${effortName(level)} effort`
+    : child
+      ? 'Effort unknown'
+      : backend && !backend.efforts?.length
+        ? 'No effort setting'
+        : 'Default effort';
+  return (
+    <span className="am-model" title={`${model} · ${label}`}>
+      <span className="ell">{model}</span>
+      <span className="am-effort" data-level={level}>
+        {level && (
+          <span className="am-bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        {label}
+      </span>
+    </span>
+  );
+}
+
 function Node({
   active,
   s,
   snapshot,
+  name,
+  backend,
   worker,
   working,
   status,
@@ -172,6 +211,8 @@ function Node({
 }: {
   s: SessionSummary;
   worker: boolean;
+  name: string;
+  backend: AgentBackendInfo | undefined;
   working: number;
   snapshot: Snapshot | undefined;
   status: ReturnType<typeof activity>;
@@ -182,24 +223,8 @@ function Node({
   count: number | undefined;
 }) {
   const { visual } = status;
+  const message = branchMessage(s, snapshot, working, request);
   const tone = moving(visual) ? 'working' : tint(visual);
-  const last =
-    snapshot?.items.findLast(
-      (i) => i.kind === 'hub' && i.direction === 'report' && i.fromSessionId === s.id,
-    ) ?? snapshot?.items.findLast((i) => i.kind === 'agent' && !!i.text.trim());
-  const tool = status.tool ?? snapshot?.items.findLast((i) => i.kind === 'tool')?.toolCall;
-  const message =
-    request?.title ??
-    (working ? `${working} ${working === 1 ? 'worker' : 'workers'} active` : undefined) ??
-    s.plan?.step ??
-    (last ? (last.kind === 'hub' ? `Report · “${last.text}”` : words(last)) : statusText(s, false).text);
-  const evidence = [
-    request ? [request.kind, 'permission'].join(' ') : (tool?.title ?? s.recent?.at(-1)?.title),
-    s.plan?.total ? `${s.plan.done}/${s.plan.total} steps` : null,
-    s.changes?.files ? `${s.changes.files} ${s.changes.files === 1 ? 'file' : 'files'}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
   return (
     <button
       type="button"
@@ -213,23 +238,16 @@ function Node({
       <span className="row gap-2">
         {!worker && <Icon name={symbols[visual]} />}
         <b className="ell" title={s.title}>
-          {s.title}
+          {name}
         </b>
         <Badge count={count} />
         <Tag status={visual} />
       </span>
+      <ModelLine session={s} backend={backend} />
       {!worker && (
-        <>
-          <span className="am-message ell" title={message}>
-            {message}
-          </span>
-          <span className="am-evidence row gap-1">
-            <Icon name={request ? 'lock' : tool ? 'term' : 'file'} size="s" />
-            <span className="ell" title={evidence}>
-              {evidence || `${PROVIDERS[s.provider].label} · ${s.toolCount ?? 0} tool calls`}
-            </span>
-          </span>
-        </>
+        <span className="am-message ell" title={message}>
+          {message}
+        </span>
       )}
       <Art active={active} state={visual} branch={s.id} />
     </button>
@@ -303,9 +321,14 @@ const Graph = memo(
     );
     const done = branches.filter((s) => state(s) === 'Done').length;
     const tools = agents.reduce((n, s) => n + (s.toolCount ?? 0), 0);
-    const latest = snapshots.get(lead.id)?.items.findLast((i) => i.kind === 'agent');
-    const update =
-      summary(agents, requests) ?? (latest ? words(latest).trim() : statusText(lead, false).text);
+    const titles = useMemo(
+      () =>
+        mapTitles(
+          lead,
+          view.groups.map((g) => g.parent),
+        ),
+      [lead, view.groups],
+    );
     const toggle = (s: SessionSummary) => choose(filter === s.id ? '' : s.id);
     const card = (s: SessionSummary, workers: SessionSummary[] = []) => {
       const node = nodes.get(s.id);
@@ -315,6 +338,8 @@ const Graph = memo(
           active={active}
           key={s.id}
           {...node}
+          name={titles.name(s)}
+          backend={view.byBackend?.get(s.backend)}
           worker={s.parentId !== lead.id}
           working={workers.filter((w) => state(w) === 'Working').length}
           request={requests.find((r) => r.sessionId === s.id)}
@@ -329,24 +354,23 @@ const Graph = memo(
         {active && watched.map((s) => <Reader key={s.id} id={s.id} report={report} />)}
         <div className="am-field">
           <div className="am-paper" />
-          <div className="am-brief">
-            <div className="row gap-2">
-              <span className="am-label">
-                <Icon name="bolt" size="s" />
-                Session update
-              </span>
-              <span className="am-progress">
-                {branches.slice(0, 10).map((s, i) => (
-                  <i key={s.id} className={i < done ? 'on' : ''} />
-                ))}
-              </span>
-              <span className="sm t2">
-                {done} of {branches.length} done
-              </span>
-            </div>
-            <b className="ell" title={update}>
-              {update}
+          <div className="am-brief row">
+            <Icon name="hub" />
+            <span className="am-label">
+              Agent map <span aria-hidden="true">/</span>
+            </span>
+            <b className="ell" title={lead.title}>
+              {titles.heading}
             </b>
+            <span className="sp" />
+            <span className="am-progress" aria-hidden="true">
+              {branches.slice(0, 10).map((s) => (
+                <i key={s.id} className={state(s) === 'Done' ? 'on' : ''} />
+              ))}
+            </span>
+            <span className="sm t2" title={summary(agents, requests)}>
+              {done} of {branches.length} done
+            </span>
           </div>
           <div className="am-viewport">
             <div className="am-graph" ref={graph}>
@@ -370,9 +394,8 @@ const Graph = memo(
                 <span className="am-caption">
                   <b>Lead agent</b>
                   <Badge count={unseen.get(lead.id)} />
-                  <span className="sm t2">
-                    {PROVIDERS[lead.provider].label} · {state(lead)}
-                  </span>
+                  <ModelLine session={lead} backend={view.byBackend?.get(lead.backend)} />
+                  <Tag status={state(lead)} />
                 </span>
               </button>
               <div className="am-stack">
@@ -391,14 +414,14 @@ const Graph = memo(
           </div>
           <div className="am-count row gap-2 sm t2">
             <Icon name="hub" size="s" />
-            {branches.length} {branches.length === 1 ? 'agent' : 'agents'} · {tools} tool calls
+            {branches.length} {branches.length === 1 ? 'sub-agent' : 'sub-agents'} · {tools} tool calls
             <span className="sp" />
             {filter ? (
               <button className="bare acc" type="button" onClick={() => choose('')}>
                 Show all
               </button>
             ) : (
-              <span>Select an agent to follow</span>
+              <span>Select an agent to filter activity</span>
             )}
           </div>
         </div>
@@ -406,6 +429,8 @@ const Graph = memo(
           active={active}
           key={filter}
           agents={agents}
+          name={titles.name}
+          visual={(id) => nodes.get(id)?.status.visual}
           events={events}
           requests={requests.filter((r) => !filter || r.sessionId === filter)}
           filter={filter}
