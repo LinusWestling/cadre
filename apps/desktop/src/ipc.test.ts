@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  listeners: new Map<string, (event: unknown, ...args: unknown[]) => void>(),
   openPath: vi.fn(async () => ''),
   openExternal: vi.fn(async (_url: string) => {}),
   showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['/chosen'] })),
@@ -15,14 +16,16 @@ vi.mock('electron', () => ({
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) =>
       mocks.handlers.set(channel, handler),
-    on: () => {},
+    on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) =>
+      mocks.listeners.set(channel, listener),
   },
   shell: { openPath: mocks.openPath, openExternal: mocks.openExternal },
 }));
 
 import { registerIpc } from './ipc.ts';
 
-registerIpc({} as Parameters<typeof registerIpc>[0]);
+const deps = { comeForward: vi.fn(), quit: vi.fn() };
+registerIpc(deps as unknown as Parameters<typeof registerIpc>[0]);
 const dir = mkdtempSync(path.join(tmpdir(), 'ipc-open-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -91,4 +94,25 @@ it('opens only https pages in the browser, and says whether it did', async () =>
   expect(mocks.openExternal.mock.calls).toEqual([['https://example.test/a']]);
   mocks.openExternal.mockRejectedValueOnce(new Error('no browser'));
   await expect(open?.({}, 'https://example.test/a')).resolves.toBe(false);
+});
+
+it('brings the window forward when the page asks, and does nothing else then', () => {
+  mocks.listeners.get('desktop:comeForward')?.({});
+  expect(deps.comeForward.mock.calls).toEqual([[]]);
+  expect(deps.quit).not.toHaveBeenCalled();
+});
+
+it('answers every channel that the page’s bridge uses, in the way it is used', () => {
+  const preload = readFileSync(new URL('./preload.cts', import.meta.url), 'utf8');
+  const used = (how: string) =>
+    [...preload.matchAll(new RegExp(`ipcRenderer\\.(?:${how})\\(\\s*'(desktop:[^']+)'`, 'g'))]
+      .map((found) => found[1]!)
+      // Crash reports have their own registration and test.
+      .filter((channel) => !channel.startsWith('desktop:crash-'));
+  const invoked = used('invoke');
+  const sent = used('send|sendSync');
+  expect(invoked).toContain('desktop:openInBrowser');
+  expect(sent).toContain('desktop:comeForward');
+  for (const channel of invoked) expect(mocks.handlers.has(channel), channel).toBe(true);
+  for (const channel of sent) expect(mocks.listeners.has(channel), channel).toBe(true);
 });

@@ -4,12 +4,14 @@ import { ACCOUNT_ORIGIN, type AccountStatus, type AccountWay, APP_NAME } from '@
 export interface AccountHere {
   /** Waiting for the daemon or the system. */
   busy?: 'signIn' | 'cancel' | 'check' | 'signOut' | undefined;
-  /** What the last press here failed with. `storage`: this computer can't keep a sign-in safely. */
-  problem?: 'signIn' | 'storage' | 'signOut' | undefined;
+  /** What the last sign-in from here failed with. `storage`: this computer can't keep one safely. */
+  problem?: 'signIn' | 'storage' | undefined;
   /** The link that the system did not open. */
   unopened?: string | undefined;
   /** How many sign-ins that began in this window have arrived. */
   arrived: number;
+  /** Since Settings was opened, or its account section, the daemon has looked and said what is true now. */
+  looked: boolean;
 }
 
 /** `askSignOut`: after a question. */
@@ -38,13 +40,11 @@ const WAYS: Record<AccountWay, string> = {
 };
 
 /**
- * Whether the app says anything about accounts. Without the service's word for it (`available`), only to somebody who has
- * a sign-in here or had one that ended badly: they must still see it, and be able to remove what is left.
+ * Whether the app says anything about accounts. Without the service's word for it (`available`), only while something of
+ * a sign-in is on this computer: somebody must still see it, and be able to remove it.
  */
-export function accountShown(status: AccountStatus | null | undefined, here: AccountHere): boolean {
-  if (!status) return false;
-  return status.available || status.state !== 'out' || status.why !== undefined || here.problem === 'signOut';
-}
+export const accountShown = (status: AccountStatus | null | undefined): boolean =>
+  !!status && (status.available || status.state !== 'out' || status.why === 'locked');
 
 /** "at 10:42", or the day when it was not today. */
 function when(time: number, now: number): string {
@@ -56,12 +56,9 @@ function when(time: number, now: number): string {
 
 function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, mac: boolean): AccountRow {
   const busy = here.busy === 'signIn';
-  const leaving = here.busy === 'signOut';
-  // Nobody can sign in again while the service does not offer it. What is left can still be removed.
-  const again = (label: string): AccountButton[] =>
-    status.available
-      ? [{ does: 'signIn', label: busy ? 'Opening…' : label, busy }]
-      : [{ does: 'signOut', label: leaving ? 'Signing out…' : 'Sign out', ghost: true, busy: leaving }];
+  const again = (label: string): AccountButton[] => [
+    { does: 'signIn', label: busy ? 'Opening…' : label, busy },
+  ];
   if (status.why === 'locked' && !busy)
     return {
       title: 'Your sign-in is locked',
@@ -76,7 +73,7 @@ function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, 
         },
       ],
     };
-  if (here.problem === 'storage' && status.available)
+  if (here.problem === 'storage')
     return {
       title: `${APP_NAME} can’t sign you in here`,
       hint: 'Turn on your computer’s password storage, then try again.',
@@ -99,7 +96,8 @@ export function accountRow(
   here: AccountHere,
   { mac, now = Date.now() }: { mac: boolean; now?: number },
 ): AccountRow {
-  if (here.problem === 'signOut')
+  if (status.state === 'leaving' && !status.stuck) return { title: 'Signing you out', buttons: [] };
+  if (status.state === 'leaving')
     return {
       title: 'Sign-out didn’t finish',
       hint: 'Your sign-in is still saved on this computer.',

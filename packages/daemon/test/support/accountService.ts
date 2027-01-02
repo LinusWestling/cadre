@@ -158,8 +158,8 @@ export async function accountComputer(service: FakeAccounts, options: Options = 
   ctx.log = log;
   const stop = registerAccount(router, ctx, { vault, origin: service.origin, ...deps });
   onTestFinished(stop);
-  const ok = async <T = AccountStatus>(method: string) => {
-    const r = await call(method);
+  const ok = async <T = AccountStatus>(method: string, params?: object) => {
+    const r = await call(method, params);
     if (!r.ok) throw new Error(r.error.message);
     return r.result as T;
   };
@@ -172,6 +172,12 @@ export async function accountComputer(service: FakeAccounts, options: Options = 
       },
       { what: state, intervalMs: 5 },
     );
+  /** Which sign-in the window shows now. */
+  const number = async () => {
+    const now = await status();
+    if (!('number' in now)) throw new Error(`nothing to end: ${JSON.stringify(now)}`);
+    return now.number;
+  };
   const signIn = async () => {
     await ok('account.refresh');
     return (await ok<{ url: string }>('account.signIn')).url;
@@ -195,6 +201,9 @@ export async function accountComputer(service: FakeAccounts, options: Options = 
     ok,
     status,
     until,
+    number,
+    /** Cancel, or Sign out: about what the window shows now, or what it showed before. That one is sent at once. */
+    leave: async (about?: number) => ok('account.signOut', { number: about ?? (await number()) }),
     /** Settings is opened and Sign in pressed. */
     signIn,
     async signedIn() {

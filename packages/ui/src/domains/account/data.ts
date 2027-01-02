@@ -9,8 +9,8 @@ const UNREAD: LiveSnapshot<undefined> = { data: undefined, loaded: false, loadin
 
 export interface Account {
   flow: AccountFlow;
-  /** The daemon answered, so `shown` counts. */
-  known: boolean;
+  /** The daemon looked since Settings was opened, so what is not `shown` is not there. */
+  settled: boolean;
   /** What to show. Undefined: nothing about accounts. */
   shown:
     | { status: NonNullable<ReturnType<AccountFlow['status']['getSnapshot']>['data']>; row: AccountRow }
@@ -25,10 +25,10 @@ export function useAccount(read = true): Account {
   const computer = api.role !== 'device';
   const { data, loaded } = useLiveStore(read && computer ? flow.status : null, UNREAD);
   const here = useSyncExternalStore(flow.subscribe, flow.here);
-  const shown = data && accountShown(data, here);
+  const shown = data && accountShown(data);
   return {
     flow,
-    known: loaded || !computer,
+    settled: (loaded && here.looked) || !computer,
     shown: shown ? { status: data, row: accountRow(data, here, { mac: isMac }) } : undefined,
   };
 }

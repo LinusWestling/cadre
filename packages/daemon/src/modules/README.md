@@ -188,10 +188,11 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Owns:** the optional account on this computer: one sign-in at a time, its loopback port, the session in
   `<dataDir>/account.json`, and when the account service is asked about it. Nothing else in the app may need an account.
 - **Entry / public:** `account/index.ts` → `registerAccount` (returns its stop), `accountDeps`, `AccountDeps`.
-- **Files:** `service.ts` states, sign-in, sign-out and questions; `listener.ts` the port that waits for the browser, and
+- **Files:** `service.ts` states, sign-in and sign-out; `questions.ts` when the service is asked and what its answers
+  change; `listener.ts` the port that waits for the browser, and
   for how long; `api.ts` the HTTPS calls and what each answer means; `store.ts` the only writer of `account.json`.
-- **RPCs:** `account.status/refresh/signIn/cancel/signOut` (all desktop only). Without the desktop app `signIn` fails with
-  `unsupported` and the other four answer null.
+- **RPCs:** `account.status/refresh/signIn/signOut` (all desktop only). `signOut` is also Cancel. Without the desktop app
+  `signIn` fails with `unsupported` and the other three answer null.
 - **Events:** `account.changed` (desktop only, carries nothing: read `account.status`).
 - **Talks to:** **remote** for the sealer only. `daemon.ts` stops it beside remote access, before it waits
   for the agents. See Account below.
@@ -350,7 +351,7 @@ Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on
 ## Account
 
 Optional. Nothing is read, sent or written before the window calls one of its methods. The UI says nothing about accounts
-until `available`, unless a sign-in is saved here or ended badly.
+until `available`, unless something of a sign-in is on this computer.
 
 1. `account.refresh` (Settings or its Account page was opened) reads the public list of open apps, at most once an hour.
    `available` says whether this app is in it. `account.signIn` refuses otherwise.
@@ -358,23 +359,32 @@ until `available`, unless a sign-in is saved here or ended badly.
    The UI opens it in the browser. A new sign-in ends the one before.
 3. The page posts `code` and `state` to `/signed-in` and gets a 204, so the browser stays on that page, which says what
    comes next. Every other call gets a 404 and changes nothing. The wait ends
-   after an hour, on `account.cancel` and when the app closes. The hour is measured on a clock that nobody can set and that
+   after an hour, on `account.signOut` with its number and when the app closes. The hour is measured on a clock that nobody can set and that
    goes on during sleep. Whoever notices first that it is over, a call to the port, the status or the timer, ends the wait
    once and tells the window.
 4. The daemon exchanges the code together with its verifier, seals the session and writes it. Only then is the state
    `in`. A session that arrives and cannot be kept is ended at the service, once. Nothing is sent a second time.
 
 **Rules**
-- Each sign-in, cancel, sign-out and stop takes a number before it waits for anything, and that ends the sign-in before it.
-  What is saved is opened, replaced and removed in turns (`#inTurn`). So a save that has begun is finished, and a sign-out
-  after it removes what it saved. Closing finishes both and throws away everything else.
+- Each press of Sign in takes a number before it waits for anything, and that ends the sign-in before it. The sign-in has
+  that number while it waits, is saved, is `in` and is removed (`leaving`). What the file already had when the daemon
+  started gets one too. The number lives in this process only, begins anywhere and says nothing about the account.
+- `account.signIn` returns the number, `account.status` shows it, and `account.signOut` names it. One that is over is refused
+  with `conflict`, so a button, a question or a retry about one sign-in never ends the next one, even if the window has not
+  heard of that yet. A window counts an arrival only when the number that is `in` is the one it started.
+- The last press about a sign-in wins. Before its save begins, nothing of it is on disk and what was saved stays. During the
+  save the service is told at once, the save is finished and removed again, and the state goes from `finishing` to `leaving`
+  without an `in`. What that save replaced, something `locked`, is gone then.
+- What is saved is opened, replaced and removed in turns (`#inTurn`). Closing finishes a save and a sign-out that have begun
+  and throws away everything else.
 - Never put the session, verifier, code or account ID in a log, error, event, status or argument. Only the link goes to
   the window. The account ID is checked and not kept.
-- Signing out tells the service once, at once if the session is known, and removes the session here. If the disk refuses,
-  the call fails, the status is `out`, and the next refresh, sign-in, cancel or sign-out removes it without opening it. A
+- Signing out tells the service once, at once if the session is known, and removes the session here. Meanwhile the status is
+  `leaving`. If the disk refuses, the call fails and the status stays `leaving` and `stuck`, for every window, until a later
+  write removed it or a new session took its place. The next refresh, sign-in or sign-out tries that without opening it. A
   restart before that finds it again. Without a network the session stays in the person's list on the website.
-- The same holds when the service ended the session and the disk keeps it. After a restart the service says 401 again at the
-  next question, and that is enough, so the window is not told about it.
+- When the service ended the session and the disk keeps it, the next write removes it too. After a restart the service says
+  401 again at the next question, and that is enough, so the window is not told about it.
 - Closing waits for the disk at most 3 seconds altogether, and then at most 1.5 seconds for the service to hear of a
   sign-out. The desktop app gives the daemon 5.
 - The service is asked about a session only from `account.refresh`, when the last good answer is a day old. Failures in a
@@ -388,9 +398,12 @@ until `available`, unless a sign-in is saved here or ended badly.
   of the last questions and answers, the failures in a row, and whether the public list names this app (`list.open`, so
   that `available` is known without asking).
 - `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
+- Whether the list has to be asked for is decided in the turn that notes the question, after the file was read if that is
+  possible at all. What a disk gives late counts for that and for the account in the same look. Nothing is noted after closing.
 - Only a missing file is an empty one. One that can't be read blocks writing and is tried again by the next action. What is
   known by then is added to it, and a guess never replaces what it says. One that is not ours, or does not open, stays
-  until a new session is saved or somebody signs out (`locked`). A bad time or count never costs the session.
+  until a new session is saved or somebody signs out (`locked`, which goes before `unfinished` where no account is
+  offered). A bad time or count never costs the session.
 - Only the installed desktop app keeps the file: it starts the daemon with `--keep-account`. An unpackaged Electron shell
   shares its folder, so that daemon keeps everything in memory. A daemon on plain Node (`npm run dev`) has no account.
 

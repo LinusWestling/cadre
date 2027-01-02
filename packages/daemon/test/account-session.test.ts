@@ -52,7 +52,10 @@ describe('who may ask, and what they hear', () => {
     await c.until('in');
     await callAll();
     const [session] = service.sessions;
-    for (const m of ['account.cancel', 'account.signOut']) heard.push(JSON.stringify(await c.call(m)));
+    for (let i = 0; i < 2; i++) {
+      heard.push(JSON.stringify(await c.leave()));
+      if (!i) await c.signedIn();
+    }
     const { verifier } = service.requests.find((r) => r.path === '/api/token')!.body;
     const all = heard.join() + JSON.stringify(c.events) + c.logged.join();
     for (const hidden of [session!, verifier!, form.code, person.user]) expect(all).not.toContain(hidden);
@@ -68,7 +71,6 @@ describe('who may ask, and what they hear', () => {
     await c.signedIn();
     const requests = service.requests.length;
     expect(methods.sort()).toEqual([
-      'account.cancel',
       'account.refresh',
       'account.signIn',
       'account.signOut',
@@ -92,8 +94,11 @@ describe('who may ask, and what they hear', () => {
     onTestFinished(() => d.stop());
     const window = await connect(d.url, { token: TEST_TOKEN });
     await window.next();
-    for (const m of ['account.status', 'account.refresh', 'account.cancel', 'account.signOut'])
-      expect(await window.call(m)).toMatchObject({ ok: true, result: null });
+    for (const m of ['account.status', 'account.refresh', 'account.signOut'])
+      expect(await window.call(m, m === 'account.signOut' ? { number: 1 } : {})).toMatchObject({
+        ok: true,
+        result: null,
+      });
     expect(await window.call('account.signIn')).toMatchObject({ ok: false, error: { code: 'unsupported' } });
   });
 });
@@ -203,7 +208,8 @@ describe('where the secrets are', () => {
     expect(readFileSync(fileOf(installed), 'utf8')).toBe(before);
     const again = await accountComputer(service, { vault: 'memory', dataDir: installed.dataDir });
     expect(await again.status()).toMatchObject({ state: 'out' });
-    await again.ok('account.signOut');
+    await again.signedIn();
+    await again.leave();
     expect(readFileSync(fileOf(installed), 'utf8')).toBe(before);
   });
 
@@ -259,7 +265,7 @@ describe('protected storage and signing out', () => {
     await moved.stop();
     const gone = await accountComputer(service, { dataDir: c.dataDir });
     expect(await gone.status()).toMatchObject({ state: 'out', why: 'locked' });
-    expect(await gone.ok('account.signOut')).toEqual({ state: 'out', available: true });
+    expect(await gone.leave()).toEqual({ state: 'out', available: true });
     expect(JSON.parse(readFileSync(fileOf(c), 'utf8')).sealed).toBeNull();
   });
 
@@ -295,11 +301,11 @@ describe('protected storage and signing out', () => {
       const file = path.join(dataDir, 'account.json');
       writeFileSync(file, text);
       const c = await accountComputer(service, { dataDir });
-      expect(await c.status()).toEqual({ state: 'out', why: 'locked', available: false });
+      expect(await c.status()).toMatchObject({ state: 'out', why: 'locked', available: false });
       await c.ok('account.refresh');
       expect(readFileSync(file, 'utf8')).toBe(text);
       if (text) await c.signedIn();
-      else expect(await c.ok('account.signOut')).toEqual({ state: 'out', available: true });
+      else expect(await c.leave()).toEqual({ state: 'out', available: true });
       expect(saved(c).sealed === null).toBe(!text);
     }
   });
@@ -315,9 +321,8 @@ describe('protected storage and signing out', () => {
     for (const code of ['EIO', 'EACCES', 'EMFILE']) {
       disk.noReads = code;
       const c = await accountComputer(service, { vault, dataDir: old.dataDir });
-      expect(await c.ok('account.refresh')).toEqual({ state: 'out', why: 'locked', available: true });
+      expect(await c.ok('account.refresh')).toMatchObject({ state: 'out', why: 'locked', available: true });
       expect(await c.call('account.signIn')).toMatchObject({ ok: false, error: { code: 'conflict' } });
-      await c.ok('account.cancel');
       expect(readFileSync(fileOf(c), 'utf8')).toBe(before);
       disk.noReads = undefined;
       expect(await c.ok('account.refresh')).toMatchObject({ state: 'in', email: person.email });
@@ -327,8 +332,8 @@ describe('protected storage and signing out', () => {
     // Signed out meanwhile: that holds once the file can be read.
     disk.noReads = 'EIO';
     const c = await accountComputer(service, { vault, dataDir: old.dataDir });
-    expect(await c.call('account.signOut')).toMatchObject({ ok: false, error: { code: 'conflict' } });
-    expect(await c.status()).toMatchObject({ state: 'out' });
+    await expect(c.leave()).rejects.toThrow('could not be saved');
+    expect(await c.status()).toMatchObject({ state: 'leaving', stuck: true });
     expect(saved(c).sealed).not.toBeNull();
     disk.noReads = undefined;
     expect(await c.ok('account.refresh')).toEqual({ state: 'out', available: true });
@@ -345,9 +350,9 @@ describe('protected storage and signing out', () => {
     vault.locked = true;
     const c = await accountComputer(service, { vault, dataDir: old.dataDir });
     disk.noReads = 'EIO';
-    expect(await c.status()).toEqual({ state: 'out', why: 'locked', available: false });
+    expect(await c.status()).toMatchObject({ state: 'out', why: 'locked', available: false });
     disk.noReads = undefined;
-    const now = { state: 'out', why: 'locked', available: true };
+    const now = { state: 'out', why: 'locked', available: true, number: await c.number() };
     expect(await c.ok('account.refresh')).toEqual(now);
     expect(await c.told()).toEqual([now]);
   });
@@ -419,12 +424,17 @@ describe('protected storage and signing out', () => {
     const c = await accountComputer(service);
     await c.signedIn();
     await c.told();
-    expect(await c.ok('account.signOut')).toEqual({ state: 'out', available: true });
+    const number = await c.number();
+    const out = { state: 'out', available: true };
+    // Two windows at once, and one that is late.
+    const both = [c.ok('account.signOut', { number }), c.ok('account.signOut', { number })];
+    expect(await Promise.all(both)).toEqual([out, out]);
     expect(saved(c).sealed).toBeNull();
     await eventually(() => service.sessions.size === 0);
-    await c.ok('account.signOut');
+    expect(await c.call('account.signOut', { number })).toMatchObject({ error: { code: 'conflict' } });
+    await c.stop();
     expect(service.asked('/api/session/end')).toBe(1);
-    expect(await c.told()).toEqual([{ state: 'out', available: true }]);
+    expect(await c.told()).toEqual([{ state: 'leaving', number, stuck: false, available: true }, out]);
   });
 
   it('AP-11.desktop: signing out first thing after a start tells the service too', async () => {
@@ -434,7 +444,7 @@ describe('protected storage and signing out', () => {
     await old.signedIn();
     await old.stop();
     const c = await accountComputer(service, { vault, dataDir: old.dataDir });
-    expect(await c.ok('account.signOut')).toEqual({ state: 'out', available: true });
+    expect(await c.leave()).toEqual({ state: 'out', available: true });
     await eventually(() => service.sessions.size === 0);
     expect(service.asked('/api/session/end')).toBe(1);
     expect(saved(c).sealed).toBeNull();
@@ -461,17 +471,18 @@ describe('protected storage and signing out', () => {
         await bring(form);
       }
       await busy.reached;
-      const leaving = c.ok('account.signOut');
+      const number = await c.number();
+      const leaving = c.leave();
       await eventually(() => service.sessions.size === 0);
       if (what === 'a save that fails') disk.noWrites = 'EIO';
       if (what === 'another write') {
         // The window knows it as early.
-        expect(await c.told()).toEqual([{ state: 'out', available: true }]);
+        expect(await c.told()).toEqual([{ state: 'leaving', number, stuck: false, available: true }]);
         expect(saved(c).sealed).not.toBeNull();
       } else expect(saved(c).sealed).toBeNull();
       busy.go();
-      if (what === 'a save that fails') await expect(leaving).rejects.toThrow('could not be saved');
-      else expect(await leaving).toEqual({ state: 'out', available: true });
+      // Nothing is left here either way, so there is nothing to try again.
+      expect(await leaving).toEqual({ state: 'out', available: true });
       await looking;
       expect(await c.status()).toEqual({ state: 'out', available: true });
       expect(saved(c).sealed).toBeNull();
@@ -486,7 +497,7 @@ describe('protected storage and signing out', () => {
     await hanging.signedIn();
     service.state.reply = (at) => (at === '/api/session/end' ? new Promise<Reply>(() => {}) : undefined);
     const before = Date.now();
-    expect(await hanging.ok('account.signOut')).toEqual({ state: 'out', available: true });
+    expect(await hanging.leave()).toEqual({ state: 'out', available: true });
     expect(Date.now() - before).toBeLessThan(1000);
     // Closing waits a moment for it, not longer.
     await hanging.stop();
@@ -496,7 +507,7 @@ describe('protected storage and signing out', () => {
     const c = await accountComputer(service);
     await c.signedIn();
     service.close();
-    expect(await c.ok('account.signOut')).toEqual({ state: 'out', available: true });
+    expect(await c.leave()).toEqual({ state: 'out', available: true });
     expect(JSON.parse(readFileSync(fileOf(c), 'utf8')).sealed).toBeNull();
     await c.stop();
     const anew = await accountComputer(service, { dataDir: c.dataDir });
@@ -516,8 +527,12 @@ describe('protected storage and signing out', () => {
       const out = { state: 'out', available: true };
       await c.told();
       if (who === 'a person') {
-        expect(await c.call('account.signOut')).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(await c.told()).toEqual([out]);
+        const stays = { state: 'leaving', number: await c.number(), available: true };
+        await expect(c.leave()).rejects.toThrow('could not be saved');
+        expect(await c.told()).toEqual([
+          { ...stays, stuck: false },
+          { ...stays, stuck: true },
+        ]);
         await eventually(() => service.sessions.size === 0);
       } else {
         service.sessions.clear();
@@ -530,6 +545,8 @@ describe('protected storage and signing out', () => {
       // The list is fresh, so nothing else is written now.
       const lists = service.asked('/accounts.json');
       expect(await c.ok('account.refresh')).toMatchObject(out);
+      // Every window hears that nothing is left.
+      expect((await c.told()).at(-1)).toMatchObject(out);
       expect(service.asked('/accounts.json')).toBe(lists);
       expect(saved(c).sealed).toBeNull();
       await c.stop();
@@ -556,11 +573,11 @@ describe('protected storage and signing out', () => {
       disk[broken] = 'EIO';
       // The list is known from here on, and fresh.
       await c.ok('account.refresh');
-      expect(await c.call('account.signOut')).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      await expect(c.leave()).rejects.toThrow('could not be saved');
       expect(saved(c).sealed).not.toBeNull();
       disk[broken] = undefined;
       const opened = vault.opened;
-      await c.ok(`account.${next}`);
+      await (next === 'signOut' ? c.leave() : c.ok(`account.${next}`));
       expect(saved(c).sealed).toBeNull();
       expect(vault.opened).toBe(opened);
       expect(await c.status()).toMatchObject({ state: next === 'signIn' ? 'waiting' : 'out' });
@@ -576,10 +593,9 @@ describe('protected storage and signing out', () => {
     const c = await accountComputer(service);
     await c.signedIn();
     disk.noWrites = 'EACCES';
-    expect(await c.call('account.signOut')).toMatchObject({ ok: false });
-    expect(await c.call('account.signOut')).toMatchObject({ ok: false });
+    for (let i = 0; i < 2; i++) await expect(c.leave()).rejects.toThrow('could not be saved');
     disk.noWrites = undefined;
-    await c.ok('account.signOut');
+    await c.leave();
     expect(saved(c).sealed).toBeNull();
     await c.stop();
     expect(service.asked('/api/session/end')).toBe(1);

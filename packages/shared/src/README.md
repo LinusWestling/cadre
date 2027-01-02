@@ -56,7 +56,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `def.ts` | `MethodDef`, `Access` and the `def` helper. |
 | `schemas.ts` | Shared strict schemas for ids, paths, refs, providers, backends and modes. |
 | `app.ts` | `appMethods`: app information and event subscription. |
-| `account.ts` | `accountMethods`: status, refresh, sign-in link, cancel and sign-out. Desktop only. |
+| `account.ts` | `accountMethods`: status, refresh, sign-in link, and the end of one sign-in by its number (cancel and sign-out). Desktop only. |
 | `repos.ts` | `repoMethods`: recent/open/get/children/forget and first-run discovery/init. |
 | `git.ts` | `gitMethods`: status, diff, review sources and type paths, staging, commits, refs, sync, stash, merge and conflicts. |
 | `worktrees.ts` | `worktreeMethods`: list/create/remove. |

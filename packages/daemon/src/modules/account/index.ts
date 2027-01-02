@@ -1,4 +1,4 @@
-import { type AccountStatus, KEEP_ACCOUNT_ARG } from '@aieditor/shared';
+import { KEEP_ACCOUNT_ARG } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Router } from '../../core/router.ts';
@@ -21,14 +21,9 @@ export const accountDeps = (port: SealerPort, argv: string[]): AccountDeps => ({
  */
 export function registerAccount(router: Router, ctx: DaemonContext, deps?: AccountDeps): () => Promise<void> {
   const account = deps && new AccountService(deps, ctx);
-  const register = (
-    method: 'account.status' | 'account.refresh' | 'account.cancel' | 'account.signOut',
-    run: (account: AccountService) => Promise<AccountStatus>,
-  ) => router.register(method, () => (account ? run(account) : null));
-  register('account.status', (a) => a.status());
-  register('account.refresh', (a) => a.refresh());
-  register('account.cancel', (a) => a.cancel());
-  register('account.signOut', (a) => a.signOut());
+  router.register('account.status', () => account?.status() ?? null);
+  router.register('account.refresh', () => account?.refresh() ?? null);
+  router.register('account.signOut', ({ number }) => account?.signOut(number) ?? null);
   router.register('account.signIn', () =>
     account ? account.signIn() : fail('unsupported', 'Signing in needs the desktop app.'),
   );

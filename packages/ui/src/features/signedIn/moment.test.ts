@@ -1,9 +1,17 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The few parts of a browser that the guard needs. */
 class Page extends EventTarget {
   hidden = false;
   on = new Set<object>();
+  watching = new Set<unknown>();
+  override addEventListener(...args: Parameters<EventTarget['addEventListener']>) {
+    super.addEventListener(...args);
+    this.watching.add(args[1]);
+    (args[2] as AddEventListenerOptions)?.signal?.addEventListener('abort', () =>
+      this.watching.delete(args[1]),
+    );
+  }
   activeElement: { matches(what: string): boolean; blur(): void; focus(): void } | null = null;
   body = { append: (one: object) => void this.on.add(one) };
   createElement = () => {
@@ -51,6 +59,8 @@ const play = async () => {
   await vi.advanceTimersByTimeAsync(50);
   return stop;
 };
+/** How many times the page is listened to for being hidden. */
+const watching = () => page.watching.size;
 const playing = () => page.on.size > 0 && drawn.cleared === 0;
 
 beforeEach(async () => {
@@ -168,6 +178,56 @@ it('ends when the window is hidden, when it goes wrong, when it is told to and a
   expect(page.on.size).toBe(0);
 });
 
+describe('what is left of the input that ended it', () => {
+  const press = () => act('pointerdown');
+  const held = () => key('keydown', 'Enter');
+  const ends: [string, () => void][] = [
+    ['the window is hidden', () => act('visibilitychange', {}, page)],
+    ['the window loses the focus', () => act('blur')],
+  ];
+  it.each(ends)('is not waited for once %s', async (_, end) => {
+    for (const start of [press, held, () => act('wheel')]) {
+      await play();
+      start();
+      end();
+      expect(page.on.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(watching()).toBe(0);
+      expect(act('click')).toBe(false);
+      expect(key('keyup', 'Enter')).toBe(false);
+    }
+  });
+
+  it('is not waited for when the film is told to end', async () => {
+    const stop = await play();
+    press();
+    stop();
+    expect(page.on.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(act('click')).toBe(false);
+  });
+
+  it('is waited for three seconds, and a held key as long as it goes on', async () => {
+    await play();
+    press();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(act('click')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page.on.size).toBe(0);
+    expect(act('click')).toBe(false);
+
+    await play();
+    held();
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(key('keydown', 'Enter', { repeat: true })).toBe(true);
+    }
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(key('keydown', 'Enter', { repeat: true })).toBe(false);
+    expect(watching()).toBe(0);
+  });
+});
+
 it('waits for a hidden window, but not for ever', async () => {
   page.hidden = true;
   await play();
@@ -194,6 +254,7 @@ it('does not play when its file does not come, or when it was ended before', asy
   await vi.advanceTimersByTimeAsync(100);
   expect(page.on.size).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
+  expect(watching()).toBe(0);
 });
 
 it('is calm with reduced motion, follows the size, and gives an embedded page its keys back', async () => {

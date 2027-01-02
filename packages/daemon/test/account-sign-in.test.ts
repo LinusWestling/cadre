@@ -215,7 +215,7 @@ describe('the right answer when nobody waits for it', () => {
     const service = await fakeAccounts();
     const c = await accountComputer(service);
     const first = service.login(await c.signIn());
-    expect(await c.ok('account.cancel')).toEqual({ state: 'out', available: true });
+    expect(await c.leave()).toEqual({ state: 'out', available: true });
     expect((await bring(first)).status).toBe(0);
 
     const second = service.login(await c.signIn());
@@ -334,7 +334,7 @@ describe('who the answer is for', () => {
     for (let i = 0; i < 3; i++) {
       await bring(service.login(await c.signIn()));
       await c.until('in');
-      await c.ok('account.signOut');
+      await c.leave();
     }
     const verifiers = service.requests.flatMap((r) => r.body.verifier ?? []);
     expect(new Set(verifiers).size).toBe(3);

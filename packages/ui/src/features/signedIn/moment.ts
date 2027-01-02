@@ -3,10 +3,11 @@ import type { Box, Film, Given, Places } from './film.ts';
 /**
  * Plays the film over the app once, and protects the app from it. The sign-in is saved by then and nothing waits for
  * this. It ends by itself, with any key, press or wheel, which do nothing else, when the window is hidden, with the first
- * thing that goes wrong, and after `LONGEST` in any case. The film gets places and fixed words, no element of the app.
+ * thing that goes wrong, and after `LONGEST` in any case. What is left of the input that ended it is kept from the app as
+ * long as it goes on, and not longer. The film gets places and fixed words, no element of the app.
  */
 
-/** The film takes 1.2 seconds. */
+/** The film takes 1.2 seconds. Without any more of the input that ended it, that is over by then too. */
 const LONGEST = 3000;
 /** Somebody whose system kept the window back opens it. Later than this, they come for something else. */
 const PATIENCE = 60_000;
@@ -75,6 +76,12 @@ function run(make: (given: Given) => Film): () => void {
     for (const name of names)
       to.addEventListener(name, does, { capture: true, passive: false, signal: until.signal });
   };
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  /** Nothing tells for certain that the input is over, so each part of it is given this long for the next. */
+  const wait = (time = LONGEST) => {
+    clearTimeout(rest);
+    rest = setTimeout(free, time);
+  };
   const swallow = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -92,11 +99,16 @@ function run(make: (given: Given) => Film): () => void {
     clearTimeout(late);
     cancelAnimationFrame(frame);
     over.replaceChildren();
-    if (guard) guard();
-    else free();
+    if (!guard) return free();
+    wait();
+    on(window, ['blur'], guarding, free);
+    on(document, ['visibilitychange'], guarding, free);
+    guard();
   };
   const free = () => {
+    if (guarding.signal.aborted) return;
     guarding.abort();
+    clearTimeout(rest);
     keys = undefined;
     over.remove();
     embedded?.focus({ preventScroll: true });
@@ -115,9 +127,9 @@ function run(make: (given: Given) => Film): () => void {
         if (next.code !== code) return;
         // Without its keyup, as macOS does it beside ⌘, this is a new press and not ours.
         if (next.type === 'keyup' || next.repeat) swallow(next);
-        if (!next.repeat) free();
+        if (next.repeat) wait();
+        else free();
       };
-      on(window, ['blur'], guarding, free);
     });
   };
   on(window, ['pointerdown'], playing, (event) => {
@@ -127,19 +139,17 @@ function run(make: (given: Given) => Film): () => void {
       on(window, ['mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'dblclick'], guarding, swallow);
       on(window, ['pointerup', 'pointercancel'], guarding, (up) => {
         swallow(up);
-        setTimeout(free);
+        wait(0);
       });
-      on(window, ['blur'], guarding, free);
     });
   });
   on(window, ['wheel'], playing, (event) => {
     swallow(event);
     end(() => {
-      let rest = setTimeout(free, STILL);
+      wait(STILL);
       on(window, ['wheel'], guarding, (next) => {
         swallow(next);
-        clearTimeout(rest);
-        rest = setTimeout(free, STILL);
+        wait(STILL);
       });
     });
   });
@@ -175,7 +185,10 @@ function run(make: (given: Given) => Film): () => void {
   } catch {
     end();
   }
-  return () => end();
+  return () => {
+    end();
+    free();
+  };
 }
 
 /** Waits until somebody can see the window, and plays. Returns what ends it, also before it began. */
@@ -198,7 +211,10 @@ export function playMoment(load = () => import('./film.ts')): () => void {
       waiting.abort();
       stop = run(film);
     },
-    () => clearTimeout(tired),
+    () => {
+      clearTimeout(tired);
+      waiting.abort();
+    },
   );
   return () => {
     clearTimeout(tired);

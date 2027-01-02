@@ -66,17 +66,17 @@ describe('a sign-in, step by step', () => {
     expect(await c.told()).toEqual([{ state: 'out', available: true }]);
 
     vault.checking = gate();
-    const link = c.ok<{ url: string }>('account.signIn');
+    const link = c.ok<{ url: string; number: number }>('account.signIn');
     await vault.checking.reached;
     expect(await c.told()).toEqual([{ state: 'out', available: true }]);
     vault.checking.go();
-    const { url } = await link;
-    expect(await c.told()).toEqual([{ state: 'waiting', url, available: true }]);
+    const { url, number } = await link;
+    expect(await c.told()).toEqual([{ state: 'waiting', number, url, available: true }]);
 
     const answer = holdReply(service, '/api/token');
     await bring(service.login(url));
     await answer.reached;
-    expect(await c.told()).toEqual([{ state: 'finishing', available: true }]);
+    expect(await c.told()).toEqual([{ state: 'finishing', number, available: true }]);
 
     vault.sealing = gate();
     answer.go();
@@ -85,22 +85,25 @@ describe('a sign-in, step by step', () => {
     disk.renamed = gate();
     vault.sealing.go();
     await disk.written.reached;
-    expect(await c.status()).toEqual({ state: 'finishing', available: true });
+    expect(await c.status()).toEqual({ state: 'finishing', number, available: true });
     expect(saved(c)).toBeNull();
     disk.written.go();
     await disk.renamed.reached;
-    expect(await c.status()).toEqual({ state: 'finishing', available: true });
+    expect(await c.status()).toEqual({ state: 'finishing', number, available: true });
     expect(saved(c)).not.toBeNull();
     expect(await c.told()).toEqual([]);
     disk.renamed.go();
     await c.news();
     const now = await c.status();
-    expect(now).toMatchObject({ state: 'in', email: person.email });
+    expect(now).toMatchObject({ state: 'in', number, email: person.email });
     expect(await c.told()).toEqual([now]);
     expect(service.asked('/api/account')).toBe(0);
 
-    await c.ok('account.signOut');
-    expect(await c.told()).toEqual([{ state: 'out', available: true }]);
+    await c.leave();
+    expect(await c.told()).toEqual([
+      { state: 'leaving', number, stuck: false, available: true },
+      { state: 'out', available: true },
+    ]);
   });
 
   it('AP-8.desktop: a lost or unusable answer leaves nobody signed in, and a new sign-in works', async () => {
@@ -187,9 +190,9 @@ describe('a sign-in, step by step', () => {
     expect(await c.status()).toMatchObject({ state: 'in', email: other });
   });
 
-  /** Where a sign-in can be when something else ends it. From `written` on it is saved first. */
+  /** Where a sign-in can be when something else ends it. From `written` on, closing the app saves it first. */
   const moments = ['asking', 'sealing', 'written', 'renamed'] as const;
-  const ends = ['cancel', 'signOut', 'stop'] as const;
+  const ends = ['a press', 'stop'] as const;
   it.each(moments.flatMap((moment) => ends.map((end) => [end, moment] as const)))(
     'AP-8.desktop: %s while it is %s: disk, service and window agree',
     async (end, moment) => {
@@ -206,15 +209,18 @@ describe('a sign-in, step by step', () => {
       await here.reached;
       expect(service.sessions.size).toBe(1);
 
-      const ending = end === 'stop' ? c.stop() : c.ok(`account.${end}`);
+      await c.told();
+      const ending = end === 'stop' ? c.stop() : c.leave();
       const saving = moment === 'written' || moment === 'renamed';
-      // Before the save it ends at once. Afterwards the save is finished first.
+      // Before the save it ends at once. Afterwards it is taken back, and only the disk has to be waited for.
       if (!saving) await ending;
+      else if (end !== 'stop') await eventually(() => service.sessions.size === 0);
       here.go();
       const now = await ending;
-      const state = saving && end !== 'signOut' ? 'in' : 'out';
-      if (now) expect(now).toMatchObject({ state });
-      if (now && state === 'out') expect(now).toEqual({ state, available: true });
+      const state = saving && end === 'stop' ? 'in' : 'out';
+      if (now) expect(now).toEqual({ state: 'out', available: true });
+      // Nobody was shown as signed in meanwhile, by any of the news.
+      if (now) expect((await c.told()).map((t) => t.state)).not.toContain('in');
       // What arrives late is given back. A request that the app gave up can have reached the service before.
       const gaveUp = moment === 'asking' && end === 'stop';
       if (moment === 'asking' && !gaveUp) await eventually(() => service.sessions.size === 0);
@@ -277,47 +283,42 @@ describe('a sign-in, step by step', () => {
 });
 
 describe('which action counts', () => {
-  it.each(['cancel', 'signOut'])(
-    'AP-8.desktop: %s right after Sign in wins, through the daemon’s real server',
-    async (end) => {
-      const service = await fakeAccounts();
-      const d = await startDaemon(testConfig(await tempDir()), {
-        keepAwake: () => {},
-        account: { vault: fakeVault(), origin: service.origin },
-      });
-      onTestFinished(() => d.stop());
-      const window = await connect(d.url, { token: TEST_TOKEN });
-      await window.next();
-      await window.call('account.refresh');
-      const out = { state: 'out', available: true };
-      for (let i = 0; i < 20; i++) {
-        const [, ended] = await Promise.all([window.call('account.signIn'), window.call(`account.${end}`)]);
-        expect(ended).toMatchObject({ ok: true, result: out });
-        expect(await window.call('account.status')).toMatchObject({ result: out });
-      }
-    },
-  );
+  it('AP-8.desktop: a press right after the link wins, through the daemon’s real server', async () => {
+    const service = await fakeAccounts();
+    const d = await startDaemon(testConfig(await tempDir()), {
+      keepAwake: () => {},
+      account: { vault: fakeVault(), origin: service.origin },
+    });
+    onTestFinished(() => d.stop());
+    const window = await connect(d.url, { token: TEST_TOKEN });
+    await window.next();
+    await window.call('account.refresh');
+    const out = { state: 'out', available: true };
+    for (let i = 0; i < 20; i++) {
+      const { result } = (await window.call('account.signIn')) as { result: { number: number } };
+      const { number } = result;
+      const pressed = [window.call('account.signOut', { number }), window.call('account.status')];
+      expect(await Promise.all(pressed)).toMatchObject([{ ok: true, result: out }, { result: out }]);
+    }
+  });
 
-  it.each(['cancel', 'signOut', 'signIn'])(
-    'AP-8.desktop: %s ends a sign-in that has only begun',
-    async (next) => {
-      const service = await fakeAccounts();
-      const c = await accountComputer(service);
-      await c.ok('account.refresh');
-      const [first, second] = await Promise.all([c.call('account.signIn'), c.call(`account.${next}`)]);
-      expect(first).toMatchObject({ ok: false, error: { code: 'conflict' } });
-      expect(second.ok).toBe(true);
-      expect(await c.status()).toMatchObject({ state: next === 'signIn' ? 'waiting' : 'out' });
-    },
-  );
+  it('AP-8.desktop: a second press of Sign in ends one that has only begun', async () => {
+    const service = await fakeAccounts();
+    const c = await accountComputer(service);
+    await c.ok('account.refresh');
+    const [first, second] = await Promise.all([c.call('account.signIn'), c.call('account.signIn')]);
+    expect(first).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(second.ok).toBe(true);
+    expect(await c.status()).toMatchObject({ state: 'waiting' });
+  });
 
   it.each(['checks the storage', 'opens the port'])(
-    'AP-8.desktop: cancelled while it %s, a sign-in gives no link and nothing listens',
+    'AP-8.desktop: ended while it %s, a sign-in gives no link and nothing listens',
     async (step) => {
       const service = await fakeAccounts();
       const vault = fakeVault();
       const c = await accountComputer(service, { vault });
-      // One that failed before. Cancel says nothing about it.
+      // One that failed before. The next one says nothing about it.
       service.state.reply = (at) => (at === '/api/token' ? 'lost' : undefined);
       await bring(service.login(await c.signIn()));
       expect(await c.until('out')).toMatchObject({ why: 'unfinished' });
@@ -333,7 +334,8 @@ describe('which action counts', () => {
       if (step === 'checks the storage') vault.checking = here;
       const link = c.call('account.signIn');
       await here.reached;
-      expect(await c.ok('account.cancel')).toEqual({ state: 'out', available: true });
+      expect(await c.status()).toEqual({ state: 'out', available: true });
+      await c.stop();
       here.go();
       expect(await link).toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(servers).toHaveLength(step === 'opens the port' ? 1 : 0);
@@ -346,8 +348,12 @@ describe('which action counts', () => {
     const service = await fakeAccounts();
     const c = await accountComputer(service);
     await c.signedIn();
-    const [, link] = await Promise.all([c.ok('account.signOut'), c.ok<{ url: string }>('account.signIn')]);
-    expect(await c.status()).toEqual({ state: 'waiting', url: link.url, available: true });
+    const number = await c.number();
+    const [, link] = await Promise.all([
+      c.ok('account.signOut', { number }),
+      c.ok<{ url: string; number: number }>('account.signIn'),
+    ]);
+    expect(await c.status()).toEqual({ state: 'waiting', ...link, available: true });
     await eventually(() => service.sessions.size === 0);
     await bring(service.login(link.url));
     await c.until('in');
@@ -404,10 +410,11 @@ describe('which action counts', () => {
       const service = await fakeAccounts();
       const disk = brokenDisk();
       const { vault, c, sealed } = await locked(service);
+      const number = await c.number();
       const opensAgain = onlySeals(vault);
       const { url } = await c.ok<{ url: string }>('account.signIn');
       if (how === 'cancelled') {
-        expect(await c.ok('account.cancel')).toEqual({ state: 'out', why: 'locked', available: true });
+        expect(await c.leave()).toMatchObject({ state: 'out', why: 'locked', number });
       } else {
         service.state.person.email = other;
         disk.noWrites = 'EIO';
@@ -426,7 +433,7 @@ describe('which action counts', () => {
     const disk = brokenDisk();
     const { vault, c } = await locked(service);
     disk.written = gate();
-    const leaving = c.ok('account.signOut');
+    const leaving = c.leave();
     await disk.written.reached;
     vault.locked = false;
     const looking = c.ok('account.refresh');
@@ -449,7 +456,8 @@ describe('closing the app', () => {
     disk.written = gate();
     await bring(form);
     await disk.written.reached;
-    const leaving = c.ok('account.signOut');
+    const number = await c.number();
+    const leaving = c.leave(number);
     const stopping = c.stop();
     disk.written.go();
     await stopping;
@@ -463,7 +471,7 @@ describe('closing the app', () => {
     const service = await fakeAccounts();
     const { vault, c } = await locked(service);
     vault.opening = gate();
-    const leaving = c.ok('account.signOut');
+    const leaving = c.leave();
     await vault.opening.reached;
     await c.stop();
     expect(saved(c)).toBeNull();
@@ -499,7 +507,7 @@ describe('closing the app', () => {
     // One write hangs, and behind it the sign-out with its own.
     const looking = c.ok('account.refresh');
     await disk.written.reached;
-    const leaving = c.ok('account.signOut');
+    const leaving = c.leave();
     await eventually(() => service.sessions.size === 0);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     onTestFinished(() => void vi.useRealTimers());
@@ -528,6 +536,7 @@ describe('closing the app', () => {
     const clock = { now: 20_000 * DAY };
     const c = await accountComputer(service, { vault, now: () => clock.now });
     await c.signedIn();
+    const number = await c.number();
     clock.now += DAY;
     service.state.person.email = other;
     vault.sealing = gate();
@@ -538,8 +547,8 @@ describe('closing the app', () => {
     const requests = service.requests.length;
     clock.now += 5000;
     await c.stop();
-    for (const m of ['signIn', 'signOut'])
-      expect(await c.call(`account.${m}`)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    for (const [m, params] of [['signIn'], ['signOut', { number }]] as const)
+      expect(await c.call(`account.${m}`, params)).toMatchObject({ ok: false, error: { code: 'conflict' } });
     vault.sealing.go();
     await looking;
     await c.ok('account.refresh');

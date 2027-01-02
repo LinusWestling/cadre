@@ -28,17 +28,32 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   const onAccount = settings === 'account';
   const account = useAccount(open);
   // The quietest place to ask whether this app has accounts: somebody opened Settings, or this section of it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each opening asks, and so does a visit to the section.
+  const { flow } = account;
   useEffect(() => {
-    if (open && api.role !== 'device') account.flow.look();
-  }, [open, onAccount, account.flow]);
+    if (api.role !== 'device') flow.visit(!open ? null : onAccount ? 'account' : 'other');
+  }, [api, flow, open, onAccount]);
+  useEffect(() => () => flow.visit(null), [flow]);
   // Without an account to show, its link is an unknown one. Somebody who was on the page stays in Settings.
   const seen = useRef(false);
-  const missing = onAccount && account.known && !account.shown;
+  const gone = useRef(false);
+  const missing = onAccount && account.settled && !account.shown;
   useEffect(() => {
-    if (missing) overlays.insteadOfSettings(seen.current ? 'agents' : null);
-    seen.current = onAccount && !missing && !!account.shown;
+    if (missing) {
+      gone.current = seen.current;
+      overlays.insteadOfSettings(seen.current ? 'agents' : null);
+    }
+    seen.current = onAccount && !!account.shown;
   }, [missing, onAccount, account.shown]);
+  // The section took the keyboard with it. Of these two, the one on the screen has it then.
+  const nav = useRef<HTMLElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (onAccount || !gone.current) return;
+    gone.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    nav.current?.querySelector<HTMLElement>('[aria-current=page]')?.focus();
+    picker.current?.focus();
+  }, [onAccount]);
   useEffect(() => {
     if (settings && scroll.current) scroll.current.scrollTop = 0;
   }, [settings]);
@@ -88,7 +103,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     <>
       <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
-        <nav className="settings-nav-list" aria-label="Settings sections">
+        <nav ref={nav} className="settings-nav-list" aria-label="Settings sections">
           {groups.map(({ label, sections }) => (
             <div className="settings-nav-group" key={label}>
               <h3>{label}</h3>
@@ -118,11 +133,14 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
             backLabel="Close settings"
             actions={
               <select
+                ref={picker}
                 className="in"
                 aria-label="Settings section"
                 value={settings}
                 onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
               >
+                {/* Its link still waits for an answer, so nothing else is chosen either. */}
+                {title === undefined && <option value={settings} hidden />}
                 {groups.map(({ label, sections }) => (
                   <optgroup key={label} label={label}>
                     {sections.map(([id, , name]) => (

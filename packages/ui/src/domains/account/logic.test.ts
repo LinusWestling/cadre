@@ -2,7 +2,7 @@ import { type AccountStatus, APP_NAME } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { type AccountHere, accountMenu, accountNews, accountRow, accountShown } from './logic.ts';
 
-const none: AccountHere = { arrived: 0 };
+const none: AccountHere = { arrived: 0, looked: true };
 const url = 'https://account.example.test/login?x=1';
 const now = new Date(2026, 4, 5, 12).getTime();
 const inside = {
@@ -22,24 +22,21 @@ const row = (status: object, here: Partial<AccountHere> = {}, mac = true) => {
 };
 
 describe('who sees an account', () => {
-  const shown = (status: object | null | undefined, here: Partial<AccountHere> = {}) =>
-    accountShown(status as AccountStatus, { ...none, ...here });
+  const shown = (status: object | null | undefined) => accountShown(status as AccountStatus);
 
   it('is nobody without an answer, without an account and before the service offers it', () => {
     expect(shown(undefined)).toBe(false);
-    expect(shown(null, { problem: 'signOut' })).toBe(false);
-    expect(shown({ state: 'out', available: false })).toBe(false);
-    for (const problem of ['signIn', 'storage'] as const)
-      expect(shown({ state: 'out', available: false }, { problem })).toBe(false);
+    expect(shown(null)).toBe(false);
+    // Somebody whose sign-in ended, or did not finish, has nothing here either.
+    for (const why of [undefined, 'unfinished', 'ended'])
+      expect(shown({ state: 'out', available: false, why }), why).toBe(false);
   });
 
   it('is everybody who is offered one, and whoever still has something here', () => {
     expect(shown({ state: 'out', available: true })).toBe(true);
-    for (const why of ['locked', 'unfinished', 'ended'])
-      expect(shown({ state: 'out', available: false, why }), why).toBe(true);
-    for (const state of ['waiting', 'finishing', 'in'])
+    expect(shown({ state: 'out', available: false, why: 'locked' })).toBe(true);
+    for (const state of ['waiting', 'finishing', 'in', 'leaving'])
       expect(shown({ state, available: false }), state).toBe(true);
-    expect(shown({ state: 'out', available: false }, { problem: 'signOut' })).toBe(true);
   });
 });
 
@@ -89,9 +86,10 @@ it.each([
   ],
   [{ state: 'finishing' }, {}, 'Signing you in', '', '', 'Cancel>cancel'],
   [inside, {}, 'a•••@example.com', 'Google', '', 'Sign out>askSignOut'],
+  [{ state: 'leaving', stuck: false }, {}, 'Signing you out', '', '', ''],
   [
-    { state: 'out' },
-    { problem: 'signOut' },
+    { state: 'leaving', stuck: true, available: false },
+    {},
     'Sign-out didn’t finish',
     'Your sign-in is still saved on this computer.',
     'warn',
@@ -115,11 +113,6 @@ it('says when the account was last checked, with the day if that was not today',
   expect(row({ ...inside, way: 'password' })[1]).toBe('Email and password');
 });
 
-it('lets somebody remove what is left where nobody can sign in, and offers nothing else', () => {
-  for (const why of ['unfinished', 'ended'])
-    expect(row({ state: 'out', why, available: false })[3]).toBe('Sign out>signOut');
-});
-
 it('shows which button works', () => {
   const buttons = (status: object, busy: AccountHere['busy']) =>
     accountRow({ available: true, ...status } as AccountStatus, { ...none, busy }, { mac: true })
@@ -128,6 +121,7 @@ it('shows which button works', () => {
   expect(buttons({ state: 'out' }, 'signIn')).toEqual(['Opening…']);
   expect(buttons({ state: 'finishing' }, 'cancel')).toEqual(['Cancel']);
   expect(buttons({ state: 'out', why: 'locked' }, 'check')).toEqual(['Checking…']);
+  expect(buttons({ state: 'leaving', stuck: true }, 'signOut')).toEqual(['Signing out…']);
 });
 
 it('has a menu row that starts a sign-in only where one is offered, and never says the address aloud', () => {

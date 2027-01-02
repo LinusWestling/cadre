@@ -1,11 +1,12 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { type AccountStatus, APP_SLUG, type ErrorCode, isBeta } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Sealer } from '../remote/index.ts';
-import { AccountApi, readAccount, readGrant, readOpen, type View } from './api.ts';
+import { AccountApi, readGrant } from './api.ts';
 import { type Listener, listen } from './listener.ts';
-import { AccountStore, type Kept } from './store.ts';
+import { Questions, type SignedIn } from './questions.ts';
+import { AccountStore } from './store.ts';
 
 /** What the process hosting the daemon supplies. Never from an RPC, the renderer or the environment. */
 export interface AccountDeps {
@@ -18,11 +19,6 @@ export interface AccountDeps {
   elapsed?: () => number;
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-/** No question before this has passed after the first failure in a row, the second, and so on. Then always the last. */
-const PAUSES = [MINUTE, 5 * MINUTE, 30 * MINUTE, DAY];
 /** How long closing the app waits for the service to hear that somebody signed out. */
 const FAREWELL_MS = 1500;
 /** And before that, for the disk. Together less than the desktop app gives the daemon to close. */
@@ -30,6 +26,7 @@ const DISK_MS = 3000;
 
 /** One press of Sign in, once it may go on. It counts only while it is the service's current one. */
 interface Attempt {
+  number: number;
   verifier: string;
   state: string;
   listener?: Listener;
@@ -39,8 +36,12 @@ interface Attempt {
   session?: string;
 }
 
-/** `shown`: newer details from the service that could not be saved. They last until the app closes. */
-type SignedIn = Kept & { shown?: View };
+/** A sign-in that is being saved. `left`: somebody signed out of it meanwhile, and the service was told. */
+interface Saving {
+  number: number;
+  session: string;
+  left?: true;
+}
 
 const secret = () => randomBytes(32).toString('base64url');
 
@@ -48,9 +49,10 @@ const secret = () => randomBytes(32).toString('base64url');
  * The account on this computer: one sign-in at a time, the session, and when the service is asked about it. Whatever the
  * service does or does not answer, nothing else in the app waits for it or changes.
  *
- * The order: each sign-in, cancel, sign-out and stop takes a number before it waits for anything, and that ends the
- * sign-in before it, wherever it is. What is saved is opened, replaced and removed in turns. So a sign-in whose save has
- * begun can't be cancelled any more, and a sign-out after it removes what it saved.
+ * The order: each press of Sign in takes a number before it waits for anything, and that ends the sign-in before it. It
+ * keeps the number until nothing of it is left here, and what somebody presses names it. So a press never hits another
+ * sign-in than the one it was about, and the last press about one wins, wherever it is. What is saved is opened, replaced
+ * and removed in turns.
  */
 export class AccountService {
   readonly #api: AccountApi;
@@ -59,22 +61,23 @@ export class AccountService {
   readonly #ctx: DaemonContext;
   readonly #client: string;
 
-  #number = 0;
+  /** The newest number. They begin anywhere, so that a window never takes one for one of an earlier daemon. */
+  #number = randomInt(1, 2 ** 40);
   #turns: Promise<unknown> = Promise.resolve();
   /** Never both: nobody signs in over somebody, and nothing is opened while a sign-in goes on. */
   #kept: SignedIn | null = null;
   #attempt: Attempt | null = null;
-  /** The session that is being saved. Empty once somebody signed out meanwhile and the service was told. */
-  #saving?: string;
+  #saving: Saving | undefined;
+  /** The number of what the disk has: `kept`, what is `locked`, or what somebody signed out of and is `leaving`. */
+  #disk = this.#number;
+  /** `stuck`: the disk refused to remove it. */
+  #leaving: 'busy' | 'stuck' | undefined;
   #why: 'unfinished' | 'ended' | undefined;
   /** What is saved is not open. It stays where it is until a new session is saved or somebody signs out. */
   #locked = true;
   /** How often that was tried. */
   #tries = 0;
-  #stale = false;
-  /** The questions under way: one for the list, and one about `kept`. */
-  #listing?: Promise<void>;
-  #asking?: { kept: SignedIn; done: Promise<void> };
+  readonly #questions: Questions;
   #closed = false;
   readonly #stop = new AbortController();
   readonly #stopped = new Promise<never>((_, reject) => {
@@ -86,12 +89,25 @@ export class AccountService {
 
   constructor(deps: AccountDeps, ctx: DaemonContext) {
     this.#api = new AccountApi(deps.fetch, deps.origin);
-    // Before the first look is over, the window has read nothing that could change.
-    this.#store = new AccountStore(deps.vault, ctx.config.dataDir, () => this.#tries && this.#changed());
+    this.#store = new AccountStore(deps.vault, ctx.config.dataDir, () => {
+      if (this.#leaving === 'stuck' && !this.#store.owed) this.#leaving = undefined;
+      // Before the first look is over, the window has read nothing that could change.
+      if (this.#tries) this.#changed();
+    });
     this.#deps = deps;
     this.#ctx = ctx;
     this.#client = `${APP_SLUG}-desktop${isBeta(ctx.config.version) ? '-beta' : ''}`;
     this.#stopped.catch(() => {});
+    this.#questions = new Questions({
+      api: this.#api,
+      store: this.#store,
+      client: this.#client,
+      now: this.#now,
+      stop: this.#stop.signal,
+      current: (kept) => this.#kept === kept,
+      ended: () => this.#ended(),
+      changed: () => this.#changed(),
+    });
   }
 
   #now = () => (this.#deps.now ?? Date.now)();
@@ -106,14 +122,20 @@ export class AccountService {
   #status(): AccountStatus {
     this.#attempt?.listener?.check();
     const { available } = this.#store;
+    const [attempt, saving, number] = [this.#attempt, this.#saving, this.#disk];
+    if (saving?.left) return { state: 'leaving', number: saving.number, stuck: false, available };
+    if (saving) return { state: 'finishing', number: saving.number, available };
+    if (attempt?.finishing) return { state: 'finishing', number: attempt.number, available };
+    if (attempt?.url) return { state: 'waiting', number: attempt.number, url: attempt.url, available };
+    if (this.#leaving) return { state: 'leaving', number, stuck: this.#leaving === 'stuck', available };
     if (this.#kept) {
-      const { email, way } = this.#kept.shown ?? this.#kept;
-      return { state: 'in', email, way, checkedAt: this.#store.asked.good, stale: this.#stale, available };
+      const { stale, shown, email, way } = this.#kept;
+      const checkedAt = this.#store.asked.good;
+      return { state: 'in', number, email, way, ...shown, checkedAt, stale, available };
     }
-    if (this.#saving !== undefined || this.#attempt?.finishing) return { state: 'finishing', available };
-    if (this.#attempt?.url) return { state: 'waiting', url: this.#attempt.url, available };
-    const why = this.#why ?? (this.#locked ? 'locked' : undefined);
-    return { state: 'out', ...(why ? { why } : {}), available };
+    // Where no account is offered, only what is still here counts.
+    if (this.#locked && !(this.#why && available)) return { state: 'out', why: 'locked', number, available };
+    return { state: 'out', ...(this.#why && { why: this.#why }), available };
   }
 
   #changed(): void {
@@ -145,13 +167,16 @@ export class AccountService {
    */
   async #look(tries: number): Promise<void> {
     if (!this.#closed) await this.#store.finishRemoval();
-    if (!this.#locked || this.#tries > tries || this.#attempt || this.#closed) return;
+    if (!this.#locked || this.#tries > tries || this.#closed) return;
+    if (this.#attempt && !this.#leaving) return;
     try {
       // The system can ask the person for a password. Closing the app does not wait for that.
-      this.#kept = await Promise.race([this.#store.open(this.#stop.signal), this.#stopped]);
-      this.#stale = this.#store.asked.failures > 0;
+      const kept = await Promise.race([this.#store.open(this.#stop.signal), this.#stopped]);
       this.#locked = false;
-      if (this.#tries) this.#changed();
+      // Signed out of already. Only the service still has to hear it.
+      if (kept && this.#leaving) this.#end(kept.session);
+      else this.#kept = kept && { ...kept, stale: this.#store.asked.failures > 0 };
+      if (this.#tries && !this.#leaving) this.#changed();
     } catch {
       this.#ctx.log.warn('the saved account could not be opened');
     }
@@ -160,11 +185,11 @@ export class AccountService {
 
   /* ---------------- signing in ---------------- */
 
-  async signIn(): Promise<{ url: string }> {
+  async signIn(): Promise<{ url: string; number: number }> {
     if (this.#closed) return fail('conflict', 'The app is closing.');
     const number = this.#next();
     const tries = this.#tries;
-    const attempt: Attempt = { verifier: secret(), state: secret() };
+    const attempt: Attempt = { number, verifier: secret(), state: secret() };
     const gone = () => fail('conflict', 'This sign-in was cancelled.');
     await this.#inTurn(async () => {
       await this.#look(tries);
@@ -207,7 +232,7 @@ export class AccountService {
       state: attempt.state,
     });
     this.#changed();
-    return { url: attempt.url };
+    return { url: attempt.url, number };
   }
 
   /** The browser brought the code. Nobody is signed in before the session is on disk. */
@@ -233,17 +258,21 @@ export class AccountService {
     if (!sealed) return this.#failed(attempt);
     await this.#inTurn(async () => {
       if (this.#attempt !== attempt) return;
+      const { number } = attempt;
+      const saving: Saving = { number, session };
       this.#attempt = null;
-      this.#saving = session;
-      if (await this.#store.replace({ sealed, asked: { good, tried: good, failures: 0 } })) {
-        this.#kept = kept;
-        this.#stale = false;
+      this.#saving = saving;
+      const saved = await this.#store.replace({ sealed, asked: { good, tried: good, failures: 0 } });
+      this.#saving = undefined;
+      if (saved) {
+        this.#disk = number;
         this.#locked = false;
-      } else {
-        if (this.#saving) this.#end(session);
+        this.#leaving = saving.left && 'busy';
+        if (!saving.left) this.#kept = { ...kept, stale: false };
+      } else if (!saving.left) {
+        this.#end(session);
         this.#why = 'unfinished';
       }
-      this.#saving = undefined;
       this.#changed();
     });
   }
@@ -255,37 +284,61 @@ export class AccountService {
     this.#next();
   }
 
-  async cancel(): Promise<AccountStatus> {
-    this.#next();
-    await this.#inTurn(() => this.#look(0));
-    return this.#status();
-  }
-
   /* ---------------- signing out ---------------- */
 
-  /** The service hears it at once, and the window too. Neither waits for the disk, which can be slow or busy. */
-  async signOut(): Promise<AccountStatus> {
+  /**
+   * Ends the sign-in with this number, wherever it is. The service hears it at once, and the window too. Neither waits for
+   * the disk, which can be slow or busy.
+   */
+  async signOut(number: number): Promise<AccountStatus> {
     if (this.#closed) return fail('conflict', 'The app is closing.');
-    this.#next();
     const tries = this.#tries;
-    const known = this.#kept?.session ?? this.#saving;
-    if (known) this.#end(known);
-    if (this.#saving) this.#saving = '';
-    await this.#inTurn(async () => {
-      await this.#look(tries);
-      // Opened or saved since.
-      if (this.#kept && this.#kept.session !== known) this.#end(this.#kept.session);
-      if (this.#kept || this.#why || this.#locked) this.#out();
-      if (!(await this.#store.remove()))
-        fail('conflict', 'You are signed out, but that could not be saved on this computer. Try again.');
-    });
+    // Nothing of it is on the disk yet.
+    if (this.#attempt?.number === number) {
+      this.#next();
+      return this.#status();
+    }
+    const [saving, kept] = [this.#saving, this.#kept];
+    if (saving?.number === number) {
+      if (!saving.left) {
+        saving.left = true;
+        this.#end(saving.session);
+        this.#changed();
+      }
+    } else if (this.#disk === number && (kept || this.#locked || this.#leaving)) {
+      if (kept) this.#end(kept.session);
+      this.#kept = null;
+      this.#why = undefined;
+      if (!this.#leaving) {
+        this.#leaving = 'busy';
+        this.#changed();
+      }
+    } else return fail('conflict', 'This sign-in is over.');
+    await this.#inTurn(() => this.#remove(number, tries));
     return this.#status();
   }
 
-  #out(): void {
-    this.#kept = null;
-    this.#why = undefined;
+  async #remove(number: number, tries: number): Promise<void> {
+    // Its save failed, a newer one took its place, or it was removed already.
+    if (this.#disk !== number || !this.#leaving) return;
+    await this.#look(tries);
+    if (!this.#leaving) return;
     this.#locked = false;
+    await this.#store.remove();
+    const left = this.#store.owed ? 'stuck' : undefined;
+    if (left !== this.#leaving) {
+      this.#leaving = left;
+      this.#changed();
+    }
+    if (left)
+      fail('conflict', 'You are signed out, but that could not be saved on this computer. Try again.');
+  }
+
+  /** The service ended it. If the disk keeps the session, it is worth nothing and goes with the next write. */
+  async #ended(): Promise<void> {
+    this.#kept = null;
+    this.#why = 'ended';
+    if (!(await this.#store.remove())) this.#ctx.log.warn('the ended account could not be removed');
     this.#changed();
   }
 
@@ -302,84 +355,20 @@ export class AccountService {
 
   /* ---------------- asking ---------------- */
 
-  /**
-   * Never at the start of the app and never by a timer: only when somebody looks. A question is counted before it is
-   * sent, so closing the app in between does not make it free. Afterwards the time of its answer counts. A clock that
-   * went back starts the pause anew.
-   */
+  /** Somebody looks: opens what is saved, and asks the service if it is time. */
   async refresh(): Promise<AccountStatus> {
     const tries = this.#tries;
     await this.#inTurn(() => this.#look(tries));
     if (this.#closed) return this.#status();
-    this.#listing ??= this.#askList().finally(() => {
-      this.#listing = undefined;
-    });
-    const kept = this.#kept;
-    if (kept && this.#asking?.kept !== kept) {
-      const done = this.#askAccount(kept).finally(() => {
-        if (this.#asking?.done === done) this.#asking = undefined;
-      });
-      this.#asking = { kept, done };
+    const listing = this.#questions.list();
+    if (!this.#store.readable) {
+      // That reads the disk again. What it gives then counts for the account too.
+      await listing;
+      const again = this.#tries;
+      if (this.#store.readable) await this.#inTurn(() => this.#look(again));
     }
-    await Promise.all([this.#listing, kept && this.#asking?.done]);
+    await Promise.all([listing, !this.#closed && this.#kept && this.#questions.account(this.#kept)]);
     return this.#status();
-  }
-
-  async #askList(): Promise<void> {
-    // The disk may give now what it did not give before, and then nothing has to be asked.
-    await this.#store.load().catch(() => {});
-    const { list } = this.#store;
-    const note = (open?: boolean) => this.#store.note({ list: { tried: this.#now(), open } });
-    const since = list ? this.#now() - list.tried : HOUR;
-    if (since < 0) return note();
-    if (since < HOUR) return;
-    await note();
-    const open = readOpen(await this.#api.accounts(this.#stop.signal), this.#client);
-    if (!this.#closed) await note(open);
-  }
-
-  async #askAccount(kept: SignedIn): Promise<void> {
-    const { good, tried, failures } = this.#store.asked;
-    const note = (failed: number) =>
-      this.#store.note({ asked: { good, tried: this.#now(), failures: failed } });
-    const since = this.#now() - (failures ? tried : good);
-    if (failures && since < 0) return note(failures);
-    // A good answer from the future says nothing, so then the service is asked.
-    if (since >= 0 && since < (failures ? PAUSES[Math.min(failures, PAUSES.length) - 1]! : DAY)) return;
-    // Closing, or signed out meanwhile, perhaps in again: this is about an older session.
-    const old = () => this.#closed || this.#kept !== kept;
-    await note(failures + 1);
-    if (old()) return;
-    const answer = readAccount(await this.#api.account(kept.session, this.#stop.signal));
-    if (old()) return;
-    const at = this.#now();
-    if (answer === 'keep') {
-      this.#stale = true;
-      await note(failures + 1);
-    } else if (answer === 'out') {
-      this.#kept = null;
-      this.#why = 'ended';
-      if (!(await this.#store.remove())) this.#ctx.log.warn('the ended account could not be removed');
-    } else {
-      const asked = { good: at, tried: at, failures: 0 };
-      if (answer.email === kept.email && answer.way === kept.way) {
-        [kept.shown, this.#stale] = [undefined, false];
-        await this.#store.note({ asked });
-      } else {
-        // Saved together, or the last saved account stays and is asked about again in a day.
-        const next = { session: kept.session, ...answer };
-        const sealed = await this.#store.seal(next).catch(() => null);
-        if (old()) return;
-        const saved = sealed && (await this.#store.replace({ sealed, asked }));
-        if (old()) return;
-        if (saved) [this.#kept, this.#stale] = [next, false];
-        else {
-          [kept.shown, this.#stale] = [answer, true];
-          await note(PAUSES.length);
-        }
-      }
-    }
-    this.#changed();
   }
 
   /* ---------------- closing ---------------- */

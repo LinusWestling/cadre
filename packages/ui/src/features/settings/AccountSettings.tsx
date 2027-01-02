@@ -19,15 +19,20 @@ export function AccountSettings({
   row: AccountRow;
   flow: AccountFlow;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const number = 'number' in status ? status.number : undefined;
+  const url = status.state === 'waiting' ? status.url : undefined;
+  /** The sign-in that the question is about. */
+  const [asking, setAsking] = useState<number>();
+  /** The link that is in the clipboard. */
+  const [copiedUrl, setCopiedUrl] = useState<string>();
+  const copied = copiedUrl !== undefined && copiedUrl === url;
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
+    if (!copiedUrl) return;
+    const timer = setTimeout(() => setCopiedUrl(undefined), 1500);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [copiedUrl]);
   const [copy] = useAction(async () => {
-    if (status.state === 'waiting' && (await copyText(status.url))) setCopied(true);
+    if (url && (await copyText(url))) setCopiedUrl(url);
   });
   const [openDelete, opening] = useAction(async () => {
     if (!(await flow.openPage(ACCOUNT_DELETE_URL)))
@@ -36,8 +41,8 @@ export function AccountSettings({
 
   const signsOut = row.buttons.some(({ does }) => does === 'askSignOut');
   const signingOut = flow.here().busy === 'signOut';
-  // The question goes with what it was about: signed out, here or by the service.
-  if (asking && !signsOut) setAsking(false);
+  // The question goes with what it was about: signed out, here, in another window or by the service.
+  if (asking !== undefined && (asking !== number || !signsOut)) setAsking(undefined);
 
   // A button that is replaced takes the keyboard with it. Then the row has it, and Tab goes on from there.
   const surface = useRef<HTMLDivElement>(null);
@@ -45,15 +50,16 @@ export function AccountSettings({
   const busy = row.buttons.some((button) => button.busy);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each of these can take away the button in focus.
   useLayoutEffect(() => {
-    if (!inside.current || busy || asking) return;
+    if (!inside.current || busy || asking !== undefined) return;
     const { activeElement } = document;
     if (!activeElement || activeElement === document.body) surface.current?.focus({ preventScroll: true });
   }, [row.title, busy, asking]);
 
   const press = (does: AccountButton['does']) => {
-    if (does === 'askSignOut') setAsking(true);
+    if (does === 'askSignOut') setAsking(number);
     else if (does === 'copy') void copy();
-    else void flow[does]();
+    else if (does === 'signIn' || does === 'check') void flow[does]();
+    else if (number !== undefined) void flow[does](number);
   };
   return (
     <div
@@ -114,8 +120,10 @@ export function AccountSettings({
           </button>
         </div>
       )}
-      {asking && (
+      {asking !== undefined && (
         <ConfirmModal
+          // This section scrolls. The question covers the whole window.
+          origin={null}
           {...(navigator.onLine
             ? { title: 'Sign out on this computer?', body: 'Your chats and paired phones stay.' }
             : {
@@ -124,8 +132,8 @@ export function AccountSettings({
               })}
           confirmLabel={signingOut ? 'Signing out…' : 'Sign out'}
           busy={signingOut}
-          onConfirm={() => void flow.signOut()}
-          onCancel={() => setAsking(false)}
+          onConfirm={() => void flow.signOut(asking)}
+          onCancel={() => setAsking(undefined)}
           testId="account-sign-out"
         />
       )}

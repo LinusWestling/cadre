@@ -17,18 +17,21 @@ const isHttps = (url: string) => URL.canParse(url) && new URL(url).protocol === 
 /**
  * What somebody presses about the account, once per connection, so it goes on when its screen closes. The daemon decides
  * what a press leads to, and its status is what counts. Here is only what the status can't say: that a press is under
- * way or failed, that the browser did not open, and that a sign-in which began here has arrived.
+ * way, that a sign-in could not begin, that the browser did not open, and that a sign-in which began here has arrived.
+ * Every press that ends one names its number, so an old button or question never ends another one.
  */
 export class AccountFlow {
   readonly status: LiveStore<AccountStatus | null | undefined>;
   readonly #api: LiveApi;
   readonly #bridge: Bridge | undefined;
-  #here: AccountHere = { arrived: 0 };
+  #here: AccountHere = { arrived: 0, looked: false };
   /** Only the newest press may say what came of it. */
   #press = 0;
-  /** A sign-in from this window is on its way. */
-  #coming = false;
+  /** The sign-in from this window that is on its way. */
+  #coming: number | undefined;
   #watching = false;
+  #page: 'account' | 'other' | null = null;
+  #looks = 0;
   readonly #readers = new Set<() => void>();
 
   constructor(api: LiveApi, bridge: Bridge | undefined = desktop) {
@@ -62,13 +65,14 @@ export class AccountFlow {
   async signIn(): Promise<void> {
     const mine = this.#begin('signIn');
     if (!mine) return;
-    this.#coming = false;
+    this.#coming = undefined;
     this.#set({ problem: undefined, unopened: undefined });
     try {
-      const { url } = await this.#api.call('account.signIn', {});
-      if (!mine()) return;
+      const { url, number } = await this.#api.call('account.signIn', {});
+      // Something else was pressed before it had a number.
+      if (!mine()) return void this.#api.call('account.signOut', { number }).catch(() => {});
       this.#watch();
-      this.#coming = true;
+      this.#coming = number;
       void this.#read();
       const opened = await this.#open(url);
       if (mine()) this.#set({ busy: undefined, unopened: opened ? undefined : url });
@@ -91,11 +95,16 @@ export class AccountFlow {
   /** Opens a page of the website. False: it did not open. */
   openPage = (url: string): Promise<boolean> => this.#open(url);
 
-  async cancel(): Promise<void> {
-    const mine = this.#begin('cancel');
+  /** The last press wins, so one that is signed in by now is signed out of. */
+  cancel = (number: number): Promise<void> => this.#end('cancel', number);
+  signOut = (number: number): Promise<void> => this.#end('signOut', number);
+
+  async #end(press: 'cancel' | 'signOut', number: number): Promise<void> {
+    const mine = this.#begin(press);
     if (!mine) return;
-    this.#coming = false;
-    await this.#api.call('account.cancel', {}).catch(() => {});
+    if (this.#coming === number) this.#coming = undefined;
+    // Whether it worked, was over already or is still saved here: the status says it, and a lost connection says nothing.
+    await this.#api.call('account.signOut', { number }).catch(() => {});
     await this.#read();
     if (mine()) this.#set({ busy: undefined, problem: undefined, unopened: undefined });
   }
@@ -109,32 +118,58 @@ export class AccountFlow {
     if (mine()) this.#set({ busy: undefined });
   }
 
-  async signOut(): Promise<void> {
-    const mine = this.#begin('signOut');
-    if (!mine) return;
-    this.#coming = false;
-    const failed = await this.#api.call('account.signOut', {}).then(
-      () => false,
-      () => true,
-    );
-    await this.#read();
-    if (mine()) this.#set({ busy: undefined, problem: failed ? 'signOut' : undefined });
+  /**
+   * The page of Settings that is open now. Opening Settings, and coming to its account section, makes the daemon look. It
+   * knows whether the service has to be asked. Nothing else looks.
+   */
+  visit(page: 'account' | 'other' | null): void {
+    const before = this.#page;
+    this.#page = page;
+    if (page === null) {
+      this.#looks++;
+      this.#set({ looked: false });
+    } else if (before === null || (page === 'account' && before !== page)) void this.#look();
   }
 
-  /** Somebody opened Settings. The daemon knows whether the service has to be asked, and says what changed. */
-  look(): void {
-    void this.#api.call('account.refresh', {}).catch(() => {});
+  async #look(): Promise<void> {
+    const look = ++this.#looks;
+    this.#set({ looked: false });
+    const answered = () =>
+      this.#api
+        .call('account.refresh', {})
+        .then(() => this.status.reload())
+        .then(
+          () => true,
+          (error: unknown) => error instanceof ApiError,
+        );
+    // A lost connection is no answer. The next one is asked again.
+    while (!(await answered())) {
+      await this.#connected();
+      if (look !== this.#looks) return;
+    }
+    // Another read can have begun meanwhile. The newest one counts.
+    await this.status.whenCurrent();
+    if (look === this.#looks) this.#set({ looked: true });
   }
+
+  /** The next time that the connection opens. */
+  #connected = (): Promise<void> =>
+    new Promise((resolve) => {
+      const off = this.#api.onState(() => {
+        if (this.#api.state !== 'open') return;
+        off();
+        resolve();
+      });
+    });
 
   #watch(): void {
     if (this.#watching) return;
     this.#watching = true;
     this.status.subscribe(() => {
-      const { data, loading } = this.status.getSnapshot();
-      if (!this.#coming || loading || data === undefined) return;
-      if (data?.state === 'waiting' || data?.state === 'finishing') return;
-      this.#coming = false;
-      if (data?.state !== 'in') return;
+      const { data } = this.status.getSnapshot();
+      // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
+      if (data?.state !== 'in' || data.number !== this.#coming) return;
+      this.#coming = undefined;
       this.#set({ arrived: this.#here.arrived + 1 });
       this.#bridge?.comeForward();
     });

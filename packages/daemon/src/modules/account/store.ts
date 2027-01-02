@@ -27,6 +27,7 @@ const record = z
   })
   .catch({ ...EMPTY, sealed: FOREIGN });
 type Saved = z.infer<typeof record>;
+type Notes = Partial<Omit<Saved, 'sealed'>>;
 
 /** A look at the list that brought none leaves what was known before. */
 const merged = <T extends Partial<Saved>>(known: T, change: Partial<Saved>): T => {
@@ -48,11 +49,11 @@ export class AccountStore {
   /** The session was removed, and the disk may still have it. */
   #owed = false;
   #writes: Promise<unknown> = Promise.resolve();
-  readonly #available: () => void;
+  readonly #news: () => void;
 
-  /** `available`: called each time that changes, whatever changed it. */
-  constructor(vault: Sealer | 'memory', dataDir: string, available: () => void) {
-    this.#available = available;
+  /** `news`: called each time `available` changes, whatever changed it, and when a removal is made up for. */
+  constructor(vault: Sealer | 'memory', dataDir: string, news: () => void) {
+    this.#news = news;
     this.#sealer = vault === 'memory' ? null : vault;
     this.#file = vault === 'memory' ? null : path.join(dataDir, FILE);
   }
@@ -66,6 +67,10 @@ export class AccountStore {
   /** Whether the public list names this app, as far as is known. */
   get available(): boolean {
     return this.list?.open ?? false;
+  }
+  /** What was removed is still on disk, because it refused. */
+  get owed(): boolean {
+    return this.#owed;
   }
   /** False: the disk did not give the file. Nothing is written until it does. */
   get readable(): boolean {
@@ -89,7 +94,7 @@ export class AccountStore {
   #keep(saved: Partial<Saved>): void {
     const before = this.available;
     this.#saved = saved;
-    if (this.available !== before) this.#available();
+    if (this.available !== before) this.#news();
   }
 
   /**
@@ -126,8 +131,11 @@ export class AccountStore {
     if (this.#owed) await this.note({});
   }
 
-  /** Counts also when the disk does not take it. */
-  async note(patch: Partial<Omit<Saved, 'sealed'>>): Promise<void> {
+  /**
+   * Counts also when the disk does not take it. A function decides in its turn, when the file was read if that is
+   * possible at all. Without an answer nothing is written.
+   */
+  async note(patch: Notes | (() => Notes | undefined)): Promise<void> {
     await this.#write(patch, true);
   }
 
@@ -140,15 +148,23 @@ export class AccountStore {
    * One after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk says. Otherwise only once
    * it is written.
    */
-  #write(change: Partial<Saved>, counts: boolean): Promise<boolean> {
+  #write(what: Partial<Saved> | (() => Partial<Saved> | undefined), counts: boolean): Promise<boolean> {
     const turn = this.#writes.then(async () => {
+      const unread = await this.load().then(
+        () => undefined,
+        (error: unknown) => ({ error }),
+      );
+      const change = typeof what === 'function' ? what() : what;
+      if (!change) return;
+      const late = this.#owed;
       if (counts) this.#keep(merged(this.#saved, change));
       if (counts && change.sealed === null) this.#owed = true;
-      await this.load();
+      if (unread) throw unread.error;
       const next = merged(this.#saved, change);
       if (this.#file && next.sealed !== FOREIGN) await writeJson(this.#file, next);
       this.#owed = false;
       this.#keep(next);
+      if (late) this.#news();
     });
     const written = turn.then(
       () => true,

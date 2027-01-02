@@ -272,7 +272,7 @@ describe('when the service is asked', () => {
       const now = { ...first, email, checkedAt: t.clock.now, stale: false };
       expect(await c.ok('account.refresh')).toEqual(now);
       await c.stop();
-      expect(await (await t.start()).status()).toEqual(now);
+      expect(await (await t.start()).status()).toEqual({ ...now, number: expect.any(Number) });
     },
   );
 
@@ -297,7 +297,10 @@ describe('when the service is asked', () => {
     t.vault.locked = false;
     const anew = await t.start();
     t.clock.now += DAY - 1;
-    expect(await anew.ok('account.refresh')).toEqual({ ...first, stale: true });
+    expect(await anew.ok('account.refresh')).toEqual({
+      ...{ ...first, stale: true },
+      number: expect.any(Number),
+    });
     expect(t.service.asked('/api/account')).toBe(1);
     t.clock.now++;
     expect(await anew.ok('account.refresh')).toMatchObject({ email: 'n•••@example.test', stale: false });
@@ -384,7 +387,7 @@ describe('when the service is asked', () => {
     };
     const asking = c.ok('account.refresh');
     await eventually(() => t.service.asked('/api/account') === 1);
-    await c.ok('account.signOut');
+    await c.leave();
     const { url } = await c.ok<{ url: string }>('account.signIn');
     await bring(t.service.login(url));
     await c.until('in');
@@ -425,7 +428,7 @@ describe('when the service is asked', () => {
     t.vault.sealing = slow;
     const older = c.ok('account.refresh');
     await slow.reached;
-    await c.ok('account.signOut');
+    await c.leave();
     expect(await c.ok('account.refresh')).toEqual({ state: 'out', available: true });
     t.vault.sealing = undefined;
     await c.signedIn();
@@ -455,12 +458,12 @@ describe('when the service is asked', () => {
     const t = await fast();
     const disk = brokenDisk();
     const c = await t.start();
-    await c.status();
+    const number = await c.number();
     t.clock.now += DAY;
     disk.written = gate();
     const looking = c.ok('account.refresh');
     await disk.written.reached;
-    const leaving = c.ok('account.signOut');
+    const leaving = c.leave(number);
     disk.written.go();
     await Promise.all([looking, leaving]);
     expect(t.service.asked('/api/account')).toBe(0);

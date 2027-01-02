@@ -5,9 +5,9 @@ import { SettingsPage } from './SettingsPage.tsx';
 
 let settings = 'integrations';
 vi.mock('../../state/app.tsx', () => ({ useApp: () => ({ api: {} }) }));
-const account = vi.hoisted(() => ({ shown: undefined as object | undefined, known: true }));
+const account = vi.hoisted(() => ({ shown: undefined as object | undefined, settled: true }));
 vi.mock('../../domains/account/data.ts', () => ({
-  useAccount: () => ({ ...account, flow: { here: () => ({ arrived: 0 }) } }),
+  useAccount: () => ({ ...account, flow: { here: () => ({ arrived: 0, looked: true }) } }),
 }));
 vi.mock('../../api/action.ts', () => ({ useAction: () => [() => {}, false] }));
 vi.mock('../../state/update.ts', () => ({ useUpdate: () => ({ state: 'none' }) }));
@@ -29,6 +29,8 @@ it('says nothing about accounts while there is nothing to show', () => {
     settings = id;
     expect(render()).not.toContain('Account');
   }
+  // The compact picker names no other section either.
+  expect(render()).toContain('<option value="account" hidden="" selected=""></option>');
 });
 
 it('shows the account before Appearance, with the address as text', () => {
