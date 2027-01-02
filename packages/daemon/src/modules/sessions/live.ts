@@ -479,7 +479,7 @@ export class LiveSessionRegistry implements SessionRegistry {
           patch.scheduled = left.scheduled || undefined;
         if (Object.keys(patch).length) this.#update(e, patch);
       },
-      exited: (code, error) => this.#exited(e, code, error),
+      exited: (code, error, reason) => this.#exited(e, code, error, reason),
     };
   }
 
@@ -561,11 +561,15 @@ export class LiveSessionRegistry implements SessionRegistry {
     if (this.#unarchive(e)) this.#update(e, {});
   }
 
-  #exited(e: Entry, code: number | null, error?: string): void {
+  #exited(e: Entry, code: number | null, error?: string, reason?: 'trust-declined'): void {
     // The archive stopped this CLI on purpose (its exit can arrive after `closing` was cleared).
     if (e.summary.archived) return;
     e.live = undefined;
     if (e.closing) return;
+    if (reason === 'trust-declined') {
+      this.#update(e, { state: 'stopped', statusLine: 'Folder not trusted' });
+      return;
+    }
     // It waited for a login and still does: the next start uses the new one.
     if (e.summary.state === 'login-needed') {
       this.#settleTools(e);

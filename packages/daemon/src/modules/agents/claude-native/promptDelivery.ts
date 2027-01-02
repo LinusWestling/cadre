@@ -49,6 +49,7 @@ export interface DeliveryHost {
 }
 
 interface Held {
+  startupPrefix?: () => string;
   dropped: boolean;
   /** Wants the running turn stopped first: by the follow-up setting, or by Send now. */
   interrupt?: 'setting' | 'now';
@@ -163,6 +164,7 @@ export class PromptDelivery {
         }
       : undefined;
     const held = hold(hooks?.canDeliver, delivery);
+    if (hooks?.startupPrefix) held.startupPrefix = hooks.startupPrefix;
     if (
       hooks?.whileWorking === 'interrupt' &&
       this.#host.state() === 'running' &&
@@ -187,6 +189,19 @@ export class PromptDelivery {
     const next = this.#chain.then(run);
     this.#chain = next.catch(() => {});
     return next;
+  }
+
+  get awaitingStartup(): boolean {
+    return !this.#host.gate.ready || [...this.#held].some((h) => h.startupPrefix && !h.dropped);
+  }
+
+  discardStartupPrompt(itemId: string): boolean {
+    const { gate } = this.#host;
+    if (gate.ready || gate.injecting || this.#host.closed()) return false;
+    const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
+    if (!held || held.dropped) return false;
+    held.dropped = true;
+    return true;
   }
 
   sendNow(itemId: string): void {
@@ -254,6 +269,8 @@ export class PromptDelivery {
         if (host.state() === 'running' && !host.gate.check(screen, Date.now())) break;
       }
       if (state === 'waiting' || host.compacting() || host.gate.dialogTools.size) {
+        // A terminal dialog can return a draft without a hook changing our waiting state.
+        if (state === 'waiting' && host.gate.check(await host.screen.state(), Date.now()) === 'draft') break;
         await sleep(100);
         continue;
       }
@@ -384,9 +401,20 @@ export class PromptDelivery {
     onStart: (() => void) | undefined,
   ): Promise<boolean> {
     const host = this.#host;
-    const block = await this.#waitForInput(clean);
+    const block = await this.#waitForInput(clean, held);
     if (held.dropped) throw notSent();
     if (block) throw new RpcFailure('conflict', BLOCK_MESSAGES[block], { gate: block });
+    if (held.startupPrefix) {
+      const prefix = held.startupPrefix();
+      delete held.startupPrefix;
+      if (prefix) {
+        try {
+          clean = sanitizePrompt(prefix + clean, true).text;
+        } catch (error) {
+          throw new RpcFailure('bad_request', (error as Error).message);
+        }
+      }
+    }
     const sideQuestion = isSideQuestion(clean);
     const queuedInClaude = host.state() === 'running' && !sideQuestion;
     const generation = host.generation();
@@ -522,11 +550,11 @@ export class PromptDelivery {
     if (screen.input.found)
       throw new GateError(
         'not-confirmed',
-        'Your text is still in Claude’s input box: Claude did not take it. Press Enter in the terminal, or clear it and send again.',
+        'Your text is still in Claude’s input box. Check the conversation before sending again.',
       );
     throw new GateError(
       'not-confirmed',
-      'Could not tell whether Claude received this: check the terminal before sending it again.',
+      'Could not tell whether Claude received this. Check the conversation before sending it again.',
     );
   }
 
@@ -624,7 +652,7 @@ export class PromptDelivery {
    * - An input box not drawn yet, or a key pressed in Claude's terminal a moment ago: brief.
    * A draft, an approval or a question from a hook still refuses at once (rules 1, 4).
    */
-  async #waitForInput(text: string): Promise<GateBlock | null> {
+  async #waitForInput(text: string, prompt: Held): Promise<GateBlock | null> {
     const host = this.#host;
     const q = { text, dropped: false };
     const t0 = Date.now();
@@ -639,6 +667,7 @@ export class PromptDelivery {
           throw Object.assign(new RpcFailure('conflict', 'The queued message was cancelled'), {
             cancelled: true,
           });
+        if (prompt.dropped) throw notSent();
         const held = block === 'not-ready' || block === 'screen-dialog';
         const transient = block === 'screen-unknown' || block === 'typing';
         if (!held && !transient) return block;

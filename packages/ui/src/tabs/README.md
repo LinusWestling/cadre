@@ -46,7 +46,7 @@ All other exports below are internal to their tab.
 | `agent.css` | Agent tab, chat, composer and sidebar styles. |
 | `timeline/Timeline.tsx` | Ordered/grouped chat item rendering and tool actions; `timeline.test.ts` covers grouping behavior. |
 | `native/NativeSessionView.tsx` | Claude-native chat/terminal composition and native attention. |
-| `native/NativeSwitch.tsx` | Chat/terminal switch and queued-attention indicator. |
+| `native/NativeSwitch.tsx` | Claude chat prompts, including returned drafts. Desktop recovery for broken transcripts or other blocked drafts. |
 | `native/ActivityRail.tsx` | Compact native activity/tool history rail. |
 | `native/native.css` | Native session and terminal styles. |
 | `hub/index.ts` | Agent-local hub barrel; this is not a cross-tab API. |

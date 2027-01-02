@@ -58,6 +58,7 @@ export const terminalMethods = {
         dialogId: z.uuid(),
         action: z.union([
           z.object({ option: z.number().int().min(1).max(99) }).strict(),
+          z.object({ discardReturnedDraft: z.literal(true) }).strict(),
           z
             .object({
               key: z.enum(['up', 'down', 'left', 'right', 'tab', 'space', 'backspace', 'enter', 'escape']),

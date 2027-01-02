@@ -131,12 +131,14 @@ describe('method param bounds', () => {
     const base = { sessionId: 's', dialogId: '950e7ba6-9baf-4f2e-a6da-a380e3cb4ce4' };
     expect(METHODS[name].access).toBe('device');
     expect(METHODS['terminal.write'].access).toBe('desktop');
-    for (const action of [{ option: 1 }, { key: 'enter' }, { text: 'Åland' }])
+    for (const action of [{ option: 1 }, { key: 'enter' }, { text: 'Åland' }, { discardReturnedDraft: true }])
       expect(ok(name, { ...base, action })).toBe(true);
     for (const action of [
       { option: 0 },
       { key: 'ctrl-c' },
       { key: 'enter', option: 1 },
+      { discardReturnedDraft: false },
+      { discardReturnedDraft: true, option: 1 },
       { data: 'y' },
       ...['', 'a\rb', 'a\nb', '\x1b[A', '\x9b', ' !ls', '/help', 'x'.repeat(2001)].map((text) => ({ text })),
     ])
