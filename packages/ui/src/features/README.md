@@ -40,7 +40,8 @@ in one settings write. Settings → Privacy can change both choices. Guided setu
 | `settings/SettingsReadStatus.tsx` | Shared loading and Retry for settings reads. |
 | `settings/IntegrationImport.tsx` | Review discovered user and project MCP configs, resolve duplicates, and test a standalone copy. |
 | `settings/modeTable.ts` | Builds approval pickers and fallbacks from reported agent modes and saved defaults. |
-| `remote/RemoteOverlay.tsx` | Modal host for settings, provider setup and pairing; global `openRemote` request. |
+| `remote/RemoteOverlay.tsx` | Top-bar phone status and pairing dialog, opened with `openRemote`. |
+| `remote/Phones.tsx` | Paired device status, notification switches and unpairing. Settings also shows Connect access controls. |
 | `remote/ConnectSettings.tsx` | The managed relay after pairing: state, recovery, subscription, turning off, and what each Connect phone may do. |
 | `remote/PairPhone.tsx` | The one way to pair: pick a method, set up what is missing, then `PairPanel`. |
 | `remote/PairWords.tsx` | The word check and the paired note. |

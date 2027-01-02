@@ -8,7 +8,7 @@ import type {
 import { useEffect, useState } from 'react';
 import { useApiContext } from '../../api/context.ts';
 import { useEvent, useRpc } from '../../api/hooks.ts';
-import { createLiveStore, createLiveValue, useLiveList, useLiveValue } from '../../api/live.ts';
+import { createLiveStore, createLiveValue, liveFamily, useLiveList, useLiveValue } from '../../api/live.ts';
 
 const OFF: RemoteStatus = { provider: null, state: 'off', connectedDevices: 0 };
 
@@ -23,20 +23,20 @@ export function useRemoteStatus(): RemoteStatus {
   return useLiveValue(remoteStatus).value ?? OFF;
 }
 
-/** Paired devices (desktop only), live via `devices.changed`. */
-export function useDevices(): {
-  list: PairedDevice[];
-  loading: boolean;
-  error: Error | undefined;
-  reload: () => void;
-} {
-  const rpc = useRpc('devices.list', {});
-  const [list, setList] = useState<PairedDevice[]>([]);
-  useEffect(() => {
-    if (rpc.data) setList(rpc.data);
-  }, [rpc.data]);
-  useEvent('devices.changed', setList);
-  return { list, loading: rpc.loading, error: rpc.error, reload: rpc.reload };
+// A full list event wins over an older read. Refresh on each opening for the latest last-seen times.
+export const pairedDevices = liveFamily<PairedDevice[]>(
+  (api) => ({
+    initial: [],
+    load: () => api.call('devices.list', {}),
+    on: { 'devices.changed': (_, devices) => devices },
+  }),
+  true,
+);
+
+export function useDevices() {
+  const { conn } = useApiContext();
+  const { list, loaded, loading, error, reload } = useLiveList(pairedDevices, conn === 'open' ? '' : null);
+  return { list, loading: !loaded || loading, error, reload: () => void reload().catch(() => {}) };
 }
 
 /** What's installed (ob-remote). Re-detects on demand ("Check again"). */
@@ -70,16 +70,18 @@ export function usePendingPairings(): PendingPairing[] {
   return useLiveList(pendingPairings, conn === 'open' ? '' : null).list;
 }
 
-export function ago(iso: string | undefined, now = Date.now()): string {
-  if (!iso) return 'never';
-  const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
-  if (s < 60) return 'now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  const d = Math.floor(s / 86400);
-  if (d === 0) return 'today';
-  if (d === 1) return 'yesterday';
-  if (d < 14) return `${d} days ago`;
-  return `${Math.round(d / 7)} weeks ago`;
+export function lastSeen(device: PairedDevice, now: number): string {
+  if (device.connected) return 'Connected now';
+  const time = Date.parse(device.lastSeenAt ?? '');
+  if (!Number.isFinite(time)) return 'Never seen';
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) return 'Last seen just now';
+  if (minutes < 60) return `Last seen ${minutes} min ago`;
+  if (minutes < 1440) return `Last seen ${Math.floor(minutes / 60)} hr ago`;
+  const days = Math.floor(minutes / 1440);
+  if (days === 1) return 'Last seen yesterday';
+  if (days < 14) return `Last seen ${days} days ago`;
+  return `Last seen ${Math.floor(days / 7)} weeks ago`;
 }
 
 /** The managed relay (desktop only). `data` is null where this computer has no Connect. */

@@ -127,7 +127,7 @@ it('keeps Push relay folded, saves a trimmed edit on blur and resets only a cust
   expect(html).toContain('aria-label="Push relay"');
   expect(html).toContain(DEFAULT_PUSH_RELAY_URL);
   expect(html).not.toContain('>Reset<');
-  expect(html).toContain('on each iPhone');
+  expect(html).toContain('on each phone');
   const blur = vi.fn();
   app.input?.onKeyDown?.({ key: 'Enter', currentTarget: { blur } } as never);
   expect(blur).toHaveBeenCalledOnce();

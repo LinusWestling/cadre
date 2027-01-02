@@ -19,3 +19,16 @@
 .rsub{gap:var(--s3)}
 
 .settings-row>a.btn{text-decoration:none}
+
+.phones>.bd{padding-bottom:var(--s3)}
+.phones .settings-surface{border-radius:var(--r2)}
+.phones .phone-settings{justify-content:space-between;padding-inline:var(--s1)}
+.phone-entry>*+*{border-top:1px solid var(--line-2)}
+.phone-identity{padding-block:var(--s4)}
+.phone-identity>svg.i.l{width:32px;height:32px;stroke-width:1.4;margin-inline:calc(-1 * var(--s1)) 0}
+.phone-identity .t2{margin-top:var(--s1)}
+.phone-paired{color:var(--ok);font-weight:500;flex:none}
+html[data-theme=light] .phone-paired{color:color-mix(in srgb,var(--ok) 60%,var(--text))}
+.phone-paired svg.i{border:1.5px solid currentColor;border-radius:50%;stroke-width:2.4}
+.phone-notifications .grow{flex-basis:7rem}
+.phone-notifications .tog.on{background:var(--ok)}
