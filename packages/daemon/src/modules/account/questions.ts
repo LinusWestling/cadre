@@ -70,34 +70,34 @@ export class Questions {
     // Decided with what the disk gives for the note itself, which can be the first time that it does.
     await store.note(() => {
       const since = store.list ? now() - store.list.tried : HOUR;
-      due = since >= HOUR && !stop.aborted;
-      return due || (since < 0 && !stop.aborted) ? { list: { tried: now() } } : undefined;
+      due = since >= HOUR;
+      return due || since < 0 ? { list: { tried: now() } } : undefined;
     });
     if (!due || stop.aborted) return;
     const open = readOpen(await api.accounts(stop), client);
-    await store.note(() => (stop.aborted ? undefined : { list: { tried: now(), open } }));
+    await store.note({ list: { tried: now(), open } });
   }
 
   async #askAccount(kept: SignedIn): Promise<void> {
     const { api, store, now, stop, current, changed } = this.#host;
     const { good, tried, failures } = store.asked;
-    const note = (failed: number) =>
-      store.note(() => (stop.aborted ? undefined : { asked: { good, tried: now(), failures: failed } }));
-    const since = now() - (failures ? tried : good);
-    if (failures && since < 0) return note(failures);
+    const note = (failed: number, at: number) => store.note({ asked: { good, tried: at, failures: failed } });
+    const begun = now();
+    const since = begun - (failures ? tried : good);
+    if (failures && since < 0) return note(failures, begun);
     // A good answer from the future says nothing, so then the service is asked.
     if (since >= 0 && since < (failures ? PAUSES[Math.min(failures, PAUSES.length) - 1]! : DAY)) return;
     // Closing, or signed out meanwhile, perhaps in again: this is about an older session.
     const old = () => stop.aborted || !current(kept);
-    await note(failures + 1);
+    await note(failures + 1, begun);
     if (old()) return;
     const answer = readAccount(await api.account(kept.session, stop));
+    const at = now();
     if (old()) return;
     if (answer === 'out') return this.#host.ended();
-    const at = now();
     if (answer === 'keep') {
       kept.stale = true;
-      await note(failures + 1);
+      await note(failures + 1, at);
     } else {
       const asked = { good: at, tried: at, failures: 0 };
       if (answer.email === kept.email && answer.way === kept.way) {
@@ -112,7 +112,7 @@ export class Questions {
         if (saved) Object.assign(kept, answer, { shown: undefined, stale: false });
         else {
           Object.assign(kept, { shown: answer, stale: true });
-          await note(PAUSES.length);
+          await note(PAUSES.length, at);
         }
       }
     }

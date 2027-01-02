@@ -1,5 +1,13 @@
 import { ACCOUNT_ORIGIN, type AccountStatus, type AccountWay, APP_NAME } from '@aieditor/shared';
 
+/** The visit to the account section of Settings that is going on. Nothing of an earlier one counts. */
+export interface AccountVisit {
+  /** The daemon has looked and said what is true now, or it took too long or failed. What is known by now decides. */
+  settled: boolean;
+  /** There was something to see in the section. */
+  seen: boolean;
+}
+
 /** What the window knows besides the daemon's status: what somebody pressed here, and what came of it. */
 export interface AccountHere {
   /** Waiting for the daemon or the system. */
@@ -10,8 +18,7 @@ export interface AccountHere {
   unopened?: string | undefined;
   /** How many sign-ins that began in this window have arrived. */
   arrived: number;
-  /** Since Settings was opened, or its account section, the daemon has looked and said what is true now. */
-  looked: boolean;
+  visit?: AccountVisit | undefined;
 }
 
 /** `askSignOut`: after a question. */
@@ -46,6 +53,18 @@ const WAYS: Record<AccountWay, string> = {
 export const accountShown = (status: AccountStatus | null | undefined): boolean =>
   !!status && (status.available || status.state !== 'out' || status.why === 'locked');
 
+/**
+ * Where a visit goes when the section has nothing to show. `agents`: somebody saw it, and stays in Settings. `close`: its
+ * link is an unknown one. Undefined: stay, or wait for what the daemon says.
+ */
+export const accountGone = (
+  visit: AccountVisit | undefined,
+  shown: boolean,
+): 'agents' | 'close' | undefined => {
+  if (!visit || shown) return undefined;
+  return visit.seen ? 'agents' : visit.settled ? 'close' : undefined;
+};
+
 /** "at 10:42", or the day when it was not today. */
 function when(time: number, now: number): string {
   const then = new Date(time);
@@ -59,7 +78,7 @@ function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, 
   const again = (label: string): AccountButton[] => [
     { does: 'signIn', label: busy ? 'Opening…' : label, busy },
   ];
-  if (status.why === 'locked' && !busy)
+  if (status.why === 'locked')
     return {
       title: 'Your sign-in is locked',
       hint: `Unlock your ${mac ? 'Keychain' : 'computer’s password storage'}, then try again.`,

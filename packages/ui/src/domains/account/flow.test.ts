@@ -1,5 +1,5 @@
 import type { AccountStatus } from '@aieditor/shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
 import { ApiError } from '../../api/client.ts';
 import { AccountFlow } from './flow.ts';
@@ -109,17 +109,29 @@ it('tells what a failed sign-in means, and forgets it where somebody is signed i
   expect(flow.here().problem).toBeUndefined();
 });
 
-it('opens nothing when the link comes after another press, and ends that sign-in', async () => {
-  pc.status = inside(7);
-  let answer = (_: { url: string; number: number }) => {};
-  api.answer('account.signIn', () => new Promise((resolve) => (answer = resolve)));
+it('only ends what was pressed: a link that comes after that is not opened, and waits with its own Cancel', async () => {
+  let answer = () => {};
+  api.answer('account.signIn', () => {
+    const number = ++pc.newest;
+    return new Promise((resolve) => (answer = () => resolve({ url: linkOf(number), number })));
+  });
+  // One from elsewhere is there when Cancel is pressed.
+  await pc.says({ state: 'waiting', number: 91, url: linkOf(91), available: true });
   const pressed = flow.signIn();
-  await flow.cancel(7);
-  answer({ url, number: 8 });
+  await flow.cancel(91);
+  await pc.says({ state: 'waiting', number: 1, url, available: true });
+  answer();
   await pressed;
+  await flush();
   expect(bridge.openInBrowser).not.toHaveBeenCalled();
-  expect(api.calls.at(-1)).toEqual({ method: 'account.signOut', params: { number: 8 } });
-  expect(flow.here()).toMatchObject({ busy: undefined, arrived: 0 });
+  expect(api.calls.filter(({ method }) => method === 'account.signOut')).toEqual([
+    { method: 'account.signOut', params: { number: 91 } },
+  ]);
+  expect(flow.status.getSnapshot().data).toMatchObject({ state: 'waiting', number: 1, url });
+  expect(flow.here()).toMatchObject({ busy: undefined, unopened: undefined, arrived: 0 });
+  // It began here all the same.
+  await pc.says(inside(1));
+  expect(flow.here().arrived).toBe(1);
 });
 
 it('leaves it to the daemon what a sign-out came to, also when the connection was lost', async () => {
@@ -208,6 +220,27 @@ describe('a sign-in that arrives', () => {
     expect(arrived({ flow, bridge })).toEqual([1, 1]);
   });
 
+  it('counts when its Cancel never reached the daemon', async () => {
+    await flow.signIn();
+    api.setState('offline');
+    await flow.cancel(1);
+    pc.status = inside(1);
+    api.setState('open');
+    await flush();
+    expect(flow.status.getSnapshot().data).toEqual(inside(1));
+    expect(arrived({ flow, bridge })).toEqual([1, 1]);
+  });
+
+  it('counts when a newer Sign in never reached the daemon', async () => {
+    await flow.signIn();
+    api.setState('offline');
+    await flow.signIn();
+    pc.status = inside(1);
+    api.setState('open');
+    await flush();
+    expect(arrived({ flow, bridge })).toEqual([1, 1]);
+  });
+
   it('does not count a session that was there, one from elsewhere, or one that was cancelled or failed', async () => {
     flow.status.subscribe(() => {});
     await pc.says(inside(50));
@@ -239,41 +272,91 @@ describe('looking when Settings opens', () => {
     expect(asked()).toBe(3);
   });
 
-  it('has looked only when the question to the service is answered and its answer is read', async () => {
+  const visit = () => flow.here().visit;
+  const nothing: AccountStatus = { state: 'out', available: false };
+
+  it('is settled only when the question to the service is answered and its answer is read', async () => {
     let answer = () => {};
-    pc.status = { state: 'out', available: false };
+    pc.status = nothing;
     api.answer('account.refresh', () => new Promise((resolve) => (answer = () => resolve(pc.status))));
-    flow.status.subscribe(() => {});
     flow.visit('account');
     await flush();
-    expect(flow.status.getSnapshot()).toMatchObject({ loaded: true, data: { available: false } });
-    expect(flow.here().looked).toBe(false);
+    expect(flow.status.getSnapshot()).toMatchObject({ loaded: true, data: nothing });
+    expect(visit()).toEqual({ settled: false, seen: false });
     pc.status = out;
     answer();
-    const seen: unknown[] = [];
-    flow.subscribe(() => seen.push(flow.status.getSnapshot().data));
+    const data: unknown[] = [];
+    flow.subscribe(() => visit()?.settled && data.push(flow.status.getSnapshot().data));
     await flush();
-    expect(flow.here().looked).toBe(true);
-    expect(seen).toEqual([out]);
+    expect(visit()).toEqual({ settled: true, seen: true });
+    expect(data).toEqual([out]);
   });
 
-  it('waits through a lost connection, and forgets a look when Settings closes', async () => {
-    flow.status.subscribe(() => {});
-    api.answer('account.refresh', () => {
-      api.setState('offline');
-      throw new Error('disconnected');
-    });
+  it('counts nothing of an earlier visit, nor of Settings before it', async () => {
     flow.visit('account');
     await flush();
-    expect(flow.here().looked).toBe(false);
-    api.answer('account.refresh', () => pc.status);
-    api.setState('connecting');
-    api.setState('open');
+    expect(visit()).toEqual({ settled: true, seen: true });
+    flow.visit('other');
+    expect(visit()).toBeUndefined();
+    await pc.says(nothing);
+    api.answer('account.refresh', () => new Promise(() => {}));
+    // What is there when it begins is from before the daemon looked.
+    flow.visit('account');
     await flush();
-    expect(flow.here().looked).toBe(true);
-    flow.visit(null);
-    expect(flow.here().looked).toBe(false);
+    expect(visit()).toEqual({ settled: false, seen: false });
   });
+
+  it('knows that the section was seen, also when it is gone before the daemon has looked', async () => {
+    api.answer('account.refresh', () => new Promise(() => {}));
+    // The profile menu has read it before.
+    flow.status.subscribe(() => {});
+    await pc.says({ ...inside(1), available: false });
+    flow.visit('account');
+    expect(visit()).toEqual({ settled: false, seen: true });
+    await pc.says(nothing);
+    expect(visit()).toEqual({ settled: false, seen: true });
+  });
+
+  it('ends the wait after ten seconds, and takes nothing that comes later for its own', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    pc.status = nothing;
+    api.answer('account.refresh', () => new Promise(() => {}));
+    flow.visit('account');
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(visit()).toEqual({ settled: false, seen: false });
+    // An older visit's ten seconds do not end a newer one.
+    flow.visit('other');
+    flow.visit('account');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(visit()).toEqual({ settled: false, seen: false });
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(visit()).toEqual({ settled: true, seen: false });
+    expect(asked()).toBe(2);
+  });
+
+  it.each(['the daemon refuses', 'the connection goes', 'no status comes'])(
+    'ends the wait when %s, and asks again only at the next visit',
+    async (what) => {
+      const fails = (method: 'account.refresh' | 'account.status') =>
+        api.answer(method, () => {
+          if (what === 'the connection goes') api.setState('offline');
+          throw what === 'the daemon refuses'
+            ? new ApiError({ code: 'internal', message: 'raw text' })
+            : new Error('disconnected');
+        });
+      fails(what === 'no status comes' ? 'account.status' : 'account.refresh');
+      flow.visit('account');
+      await flush();
+      expect(visit()).toMatchObject({ settled: true });
+      api.setState('open');
+      await flush();
+      expect(asked()).toBe(1);
+      flow.visit('other');
+      flow.visit('account');
+      expect(asked()).toBe(2);
+    },
+  );
 
   it('does not count a look for a Settings that closed, or a read that a newer one replaced', async () => {
     flow.status.subscribe(() => {});
@@ -290,10 +373,10 @@ describe('looking when Settings opens', () => {
     expect(answers).toHaveLength(2);
     answers[0]!();
     await flush();
-    expect(flow.here().looked).toBe(false);
+    expect(visit()?.settled).toBe(false);
     answers[1]!();
     await flush();
-    expect(flow.here().looked).toBe(true);
+    expect(visit()?.settled).toBe(true);
     expect(flow.status.getSnapshot().data).toEqual(inside(1));
 
     flow.visit(null);
@@ -302,15 +385,6 @@ describe('looking when Settings opens', () => {
     await flush();
     for (const answer of answers) answer();
     await flush();
-    expect(flow.here().looked).toBe(false);
-  });
-
-  it('takes an error of the daemon as an answer', async () => {
-    api.answer('account.refresh', () => {
-      throw new ApiError({ code: 'internal', message: 'raw text' });
-    });
-    flow.visit('account');
-    await flush();
-    expect(flow.here().looked).toBe(true);
+    expect(visit()).toBeUndefined();
   });
 });

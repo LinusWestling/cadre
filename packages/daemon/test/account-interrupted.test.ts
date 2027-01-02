@@ -419,7 +419,7 @@ describe('which action counts', () => {
         service.state.person.email = other;
         disk.noWrites = 'EIO';
         await bring(service.login(url));
-        expect(await c.until('out')).toMatchObject({ why: 'unfinished' });
+        expect(await c.until('out')).toMatchObject({ why: 'locked', number });
         disk.noWrites = undefined;
       }
       expect(saved(c)).toBe(sealed);

@@ -33,17 +33,13 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     if (api.role !== 'device') flow.visit(!open ? null : onAccount ? 'account' : 'other');
   }, [api, flow, open, onAccount]);
   useEffect(() => () => flow.visit(null), [flow]);
-  // Without an account to show, its link is an unknown one. Somebody who was on the page stays in Settings.
-  const seen = useRef(false);
   const gone = useRef(false);
-  const missing = onAccount && account.settled && !account.shown;
+  const leaves = onAccount ? account.gone : undefined;
   useEffect(() => {
-    if (missing) {
-      gone.current = seen.current;
-      overlays.insteadOfSettings(seen.current ? 'agents' : null);
-    }
-    seen.current = onAccount && !!account.shown;
-  }, [missing, onAccount, account.shown]);
+    if (!leaves) return;
+    gone.current = leaves === 'agents';
+    overlays.insteadOfSettings(leaves === 'agents' ? 'agents' : null);
+  }, [leaves]);
   // The section took the keyboard with it. Of these two, the one on the screen has it then.
   const nav = useRef<HTMLElement>(null);
   const picker = useRef<HTMLSelectElement>(null);

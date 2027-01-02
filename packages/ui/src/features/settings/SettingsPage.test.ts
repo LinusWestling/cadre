@@ -5,9 +5,9 @@ import { SettingsPage } from './SettingsPage.tsx';
 
 let settings = 'integrations';
 vi.mock('../../state/app.tsx', () => ({ useApp: () => ({ api: {} }) }));
-const account = vi.hoisted(() => ({ shown: undefined as object | undefined, settled: true }));
+const account = vi.hoisted(() => ({ shown: undefined as object | undefined }));
 vi.mock('../../domains/account/data.ts', () => ({
-  useAccount: () => ({ ...account, flow: { here: () => ({ arrived: 0, looked: true }) } }),
+  useAccount: () => ({ ...account, flow: { here: () => ({ arrived: 0 }) } }),
 }));
 vi.mock('../../api/action.ts', () => ({ useAction: () => [() => {}, false] }));
 vi.mock('../../state/update.ts', () => ({ useUpdate: () => ({ state: 'none' }) }));

@@ -1,0 +1,276 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { AccountStore } from '../src/modules/account/store.ts';
+import { accountDisk } from './support/accountDisk.ts';
+import { accountComputer, bring, DAY, fakeAccounts } from './support/accountService.ts';
+import { fakeVault, gate } from './support/accountVault.ts';
+import { eventually } from './support/eventually.ts';
+import { tempDir } from './support/tmp.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const other = 'n•••@example.test';
+const fileOf = (c: { dataDir: string }) => path.join(c.dataDir, 'account.json');
+const saved = (c: { dataDir: string }) => JSON.parse(readFileSync(fileOf(c), 'utf8'));
+type Link = { url: string; number: number };
+
+/** A computer on which nobody is signed in, with a disk, a vault and a clock that the test moves. */
+async function computer() {
+  const service = await fakeAccounts();
+  const disk = accountDisk();
+  onTestFinished(disk.restore);
+  const vault = fakeVault();
+  const clock = { now: 20_000 * DAY };
+  const start = (dataDir?: string) => accountComputer(service, { vault, dataDir, now: () => clock.now });
+  return { service, disk, vault, clock, start, c: await start() };
+}
+
+describe('Sign in, when something else has begun', () => {
+  it.each(['written', 'renamed'] as const)(
+    'AP-8.desktop: takes back the sign-in before it that is being saved (%s), as Cancel does',
+    async (moment) => {
+      const { service, disk, c } = await computer();
+      const form = service.login(await c.signIn());
+      const here = gate();
+      disk[moment] = here;
+      await bring(form);
+      await here.reached;
+      const older = await c.number();
+      await c.told();
+      const pressed = c.ok<Link>('account.signIn');
+      // The service and the window hear it at once. Only the disk has to be waited for.
+      await eventually(() => service.sessions.size === 0);
+      expect(await c.status()).toEqual({ state: 'leaving', number: older, stuck: false, available: true });
+      disk[moment] = undefined;
+      here.go();
+      const { url, number } = await pressed;
+      expect(saved(c).sealed).toBeNull();
+      expect(await c.status()).toEqual({ state: 'waiting', number, url, available: true });
+      expect((await c.told()).map((t) => t.state)).not.toContain('in');
+      expect(service.asked('/api/session/end')).toBe(1);
+      service.state.person.email = other;
+      await bring(service.login(url));
+      expect(await c.until('in')).toMatchObject({ number, email: other });
+    },
+  );
+
+  it('AP-11.desktop: is refused while a sign-out is still saved and the disk refuses to remove it', async () => {
+    const { disk, c } = await computer();
+    await c.signedIn();
+    const number = await c.number();
+    disk.noWrites = 'ENOSPC';
+    await expect(c.leave()).rejects.toThrow('could not be saved');
+    const stuck = { state: 'leaving', number, stuck: true, available: true };
+    await c.told();
+    expect(await c.call('account.signIn')).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await c.status()).toEqual(stuck);
+    // No window saw anything else in between.
+    expect(await c.told()).toEqual([]);
+    disk.noWrites = undefined;
+    await c.ok('account.signIn');
+    expect(saved(c).sealed).toBeNull();
+    expect(await c.status()).toMatchObject({ state: 'waiting' });
+  });
+
+  it('AP-11.desktop: a sign-in that waits does not hide that what was locked could not be removed', async () => {
+    const { disk, vault, start, c } = await computer();
+    await c.signedIn();
+    await c.stop();
+    vault.locked = true;
+    const anew = await start(c.dataDir);
+    const number = await anew.number();
+    vault.locked = false;
+    vault.open = () => Promise.reject(new Error('not yet'));
+    const { url } = await anew.ok<Link>('account.signIn');
+    disk.noWrites = 'EIO';
+    await expect(anew.leave(number)).rejects.toThrow('could not be saved');
+    expect(await anew.status()).toEqual({ state: 'leaving', number, stuck: true, available: true });
+    disk.noWrites = undefined;
+    expect(await anew.leave(number)).toMatchObject({ state: 'waiting', url });
+  });
+
+  it('AP-11.desktop: what is locked keeps its number and its way out after a sign-in that failed', async () => {
+    const { vault, start, c } = await computer();
+    await c.signedIn();
+    await c.stop();
+    vault.locked = true;
+    const anew = await start(c.dataDir);
+    const locked = { state: 'out', why: 'locked', number: await anew.number(), available: true };
+    expect(await anew.call('account.signIn')).toMatchObject({ ok: false });
+    for (let i = 0; i < 2; i++) expect(await anew.ok('account.refresh')).toEqual(locked);
+    expect(await anew.leave()).toEqual({ state: 'out', available: true });
+    expect(saved(anew).sealed).toBeNull();
+  });
+});
+
+describe('closing, while the disk hangs longer than it waits', () => {
+  /** Closes, and does not wait the three seconds. */
+  const closed = async (c: { stop(): Promise<void> }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stopping = c.stop();
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+    await stopping;
+  };
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it.each(['the same details', 'new details'])(
+    'AP-8.desktop: %s that were queued behind it are not written any more',
+    async (what) => {
+      const { service, disk, clock, c } = await computer();
+      await c.signedIn();
+      if (what === 'new details') service.state.person.email = other;
+      clock.now += DAY;
+      const list = gate();
+      const account = gate();
+      service.state.reply = async (at) => {
+        await (at === '/accounts.json' ? list : account).pass();
+        return undefined;
+      };
+      const looking = c.ok('account.refresh');
+      await Promise.all([list.reached, account.reached]);
+      const held = gate();
+      disk.written = held;
+      list.go();
+      await held.reached;
+      account.go();
+      await soon();
+      await closed(c);
+      disk.written = undefined;
+      held.go();
+      await looking;
+      expect(saved(c).asked).toMatchObject({ good: clock.now - DAY, failures: 1 });
+    },
+  );
+
+  it('AP-8.desktop: a sign-in whose save waits behind it is finished', async () => {
+    const { service, disk, clock, c } = await computer();
+    const form = service.login(await c.signIn());
+    clock.now += HOUR;
+    const held = gate();
+    disk.written = held;
+    const looking = c.ok('account.refresh');
+    await held.reached;
+    await bring(form);
+    await eventually(() => service.sessions.size === 1);
+    await soon();
+    const stopping = c.stop();
+    held.go();
+    await Promise.all([stopping, looking]);
+    expect(saved(c).sealed).not.toBeNull();
+    expect(service.sessions.size).toBe(1);
+  });
+
+  it('AP-8.desktop: the store refuses a read and a note, whoever asks', async () => {
+    const dataDir = await tempDir();
+    const store = new AccountStore(fakeVault(), dataDir, () => {});
+    store.close();
+    await expect(store.load()).rejects.toThrow();
+    await store.note({ list: { tried: 1, open: true } });
+    expect([store.readable, store.available]).toEqual([false, false]);
+    expect(existsSync(fileOf({ dataDir }))).toBe(false);
+  });
+
+  it('AP-8.desktop: no read starts any more', async () => {
+    const { service, disk, c } = await computer();
+    disk.noReads = 'EIO';
+    await c.status();
+    const held = gate();
+    let reads = 0;
+    disk.reading = {
+      ...held,
+      // The first is the look at what is saved. The second belongs to the question for the list.
+      pass: () => (++reads === 1 ? Promise.resolve() : held.pass()),
+    };
+    const looking = c.ok('account.refresh');
+    await held.reached;
+    await closed(c);
+    const before = reads;
+    held.go();
+    await looking;
+    expect(reads).toBe(before);
+    expect(existsSync(fileOf(c))).toBe(false);
+    expect(service.requests).toEqual([]);
+  });
+});
+
+describe('when an answer came', () => {
+  it('RQ-4.desktop: a slow disk does not make the pause after a failure longer', async () => {
+    const { service, disk, clock, c } = await computer();
+    await c.signedIn();
+    clock.now += DAY;
+    const list = gate();
+    const account = gate();
+    service.state.reply = async (at) => {
+      await (at === '/accounts.json' ? list : account).pass();
+      return 'lost' as const;
+    };
+    const looking = c.ok('account.refresh');
+    await Promise.all([list.reached, account.reached]);
+    const answered = clock.now;
+    const held = gate();
+    disk.written = held;
+    list.go();
+    await held.reached;
+    account.go();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    clock.now += 50_000;
+    disk.written = undefined;
+    held.go();
+    await looking;
+    expect(saved(c)).toMatchObject({ asked: { tried: answered, failures: 1 }, list: { tried: answered } });
+    clock.now = answered + MINUTE;
+    await c.ok('account.refresh');
+    expect(service.asked('/api/account')).toBe(2);
+  });
+
+  it('RQ-4.desktop: nor does a slow password question the day after details that can’t be kept', async () => {
+    const { service, vault, clock, c } = await computer();
+    await c.signedIn();
+    service.state.person.email = other;
+    clock.now += DAY;
+    const answered = clock.now;
+    vault.sealing = gate();
+    const looking = c.ok('account.refresh');
+    await vault.sealing.reached;
+    clock.now += 55_000;
+    vault.locked = true;
+    vault.sealing.go();
+    await looking;
+    expect(saved(c).asked.tried).toBe(answered);
+    clock.now = answered + DAY;
+    await c.ok('account.refresh');
+    expect(service.asked('/api/account')).toBe(2);
+  });
+
+  it('RQ-4.desktop: nor does it make the hour of the list longer', async () => {
+    const { service, disk, clock, c } = await computer();
+    await c.signedIn();
+    clock.now += DAY;
+    const list = gate();
+    const account = gate();
+    service.state.reply = async (at) => {
+      await (at === '/accounts.json' ? list : account).pass();
+      return undefined;
+    };
+    const looking = c.ok('account.refresh');
+    await Promise.all([list.reached, account.reached]);
+    const answered = clock.now;
+    const held = gate();
+    disk.written = held;
+    account.go();
+    await held.reached;
+    list.go();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    clock.now += 50_000;
+    disk.written = undefined;
+    held.go();
+    await looking;
+    expect(saved(c).list).toEqual({ tried: answered, open: true });
+    const before = service.asked('/accounts.json');
+    clock.now = answered + HOUR;
+    await c.ok('account.refresh');
+    expect(service.asked('/accounts.json')).toBe(before + 1);
+  });
+});

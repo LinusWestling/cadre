@@ -48,6 +48,7 @@ export class AccountStore {
   #read = false;
   /** The session was removed, and the disk may still have it. */
   #owed = false;
+  #closed = false;
   #writes: Promise<unknown> = Promise.resolve();
   readonly #news: () => void;
 
@@ -77,8 +78,21 @@ export class AccountStore {
     return this.#read;
   }
 
+  /**
+   * The app closes. From here on no note is written and no read starts, also none that waits for its turn. Only a sign-in
+   * that is being saved and a removal still go on.
+   */
+  close(): void {
+    this.#closed = true;
+  }
+
   /** Only a file that is not there counts as empty. Any other failure rejects, and the next use tries again. */
   async load(): Promise<void> {
+    if (this.#closed) throw new Error('The app is closing');
+    await this.#load();
+  }
+
+  async #load(): Promise<void> {
     if (this.#read) return;
     const data = this.#file
       ? await readJson<unknown>(this.#file, EMPTY).catch((error: unknown) => {
@@ -116,14 +130,14 @@ export class AccountStore {
     return this.#sealer ? this.#sealer.seal(plain) : plain;
   }
 
-  /** In one step: both or nothing. False: it is not on disk, and nothing changed. */
-  replace(next: Pick<Saved, 'sealed' | 'asked'>): Promise<boolean> {
-    return this.#write(next, false);
+  /** In one step: both or nothing. False: it is not on disk, and nothing changed. `signIn`: closing lets it finish. */
+  replace(next: Pick<Saved, 'sealed' | 'asked'>, { signIn = false } = {}): Promise<boolean> {
+    return this.#write(next, false, signIn);
   }
 
   /** Counts in any case. False: it is still on disk. Then `finishRemoval` or any other write removes it there too. */
   remove(): Promise<boolean> {
-    return this.#write({ sealed: null }, true);
+    return this.#write({ sealed: null }, true, true);
   }
 
   /** Tries a removal again that the disk refused. */
@@ -136,7 +150,7 @@ export class AccountStore {
    * possible at all. Without an answer nothing is written.
    */
   async note(patch: Notes | (() => Notes | undefined)): Promise<void> {
-    await this.#write(patch, true);
+    await this.#write(patch, true, false);
   }
 
   /** When everything asked for so far is written, or has failed. */
@@ -146,11 +160,16 @@ export class AccountStore {
 
   /**
    * One after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk says. Otherwise only once
-   * it is written.
+   * it is written. `finishes`: also after `close`.
    */
-  #write(what: Partial<Saved> | (() => Partial<Saved> | undefined), counts: boolean): Promise<boolean> {
+  #write(
+    what: Partial<Saved> | (() => Partial<Saved> | undefined),
+    counts: boolean,
+    finishes: boolean,
+  ): Promise<boolean> {
     const turn = this.#writes.then(async () => {
-      const unread = await this.load().then(
+      if (this.#closed && !finishes) throw new Error('The app is closing');
+      const unread = await this.#load().then(
         () => undefined,
         (error: unknown) => ({ error }),
       );

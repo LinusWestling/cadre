@@ -1,8 +1,15 @@
 import { type AccountStatus, APP_NAME } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
-import { type AccountHere, accountMenu, accountNews, accountRow, accountShown } from './logic.ts';
+import {
+  type AccountHere,
+  accountGone,
+  accountMenu,
+  accountNews,
+  accountRow,
+  accountShown,
+} from './logic.ts';
 
-const none: AccountHere = { arrived: 0, looked: true };
+const none: AccountHere = { arrived: 0 };
 const url = 'https://account.example.test/login?x=1';
 const now = new Date(2026, 4, 5, 12).getTime();
 const inside = {
@@ -97,6 +104,21 @@ it.each([
   ],
 ])('%j %j says %s', (status, here, ...says) => {
   expect(row(status, here as Partial<AccountHere>)).toEqual(says);
+});
+
+it('leaves the section when it has nothing to show: to Agents if somebody saw it, else once that is settled', () => {
+  const visit = (settled: boolean, seen: boolean) => accountGone({ settled, seen }, false);
+  expect([visit(false, false), visit(true, false)]).toEqual([undefined, 'close']);
+  expect([visit(false, true), visit(true, true)]).toEqual(['agents', 'agents']);
+  expect(accountGone({ settled: true, seen: true }, true)).toBeUndefined();
+  expect(accountGone(undefined, false)).toBeUndefined();
+});
+
+it('keeps the way out of what is locked, whatever a sign-in since came to', () => {
+  for (const here of [{ busy: 'signIn' }, { problem: 'signIn' }, { problem: 'storage' }] as const)
+    expect(row({ state: 'out', why: 'locked' }, here), JSON.stringify(here)).toEqual(
+      row({ state: 'out', why: 'locked' }),
+    );
 });
 
 it('names the Keychain only on a Mac', () => {

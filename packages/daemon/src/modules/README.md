@@ -356,7 +356,8 @@ until `available`, unless something of a sign-in is on this computer.
 1. `account.refresh` (Settings or its Account page was opened) reads the public list of open apps, at most once an hour.
    `available` says whether this app is in it. `account.signIn` refuses otherwise.
 2. `account.signIn` checks the protected storage, listens on a free port of 127.0.0.1 and then returns the link.
-   The UI opens it in the browser. A new sign-in ends the one before.
+   The UI opens it in the browser. A new sign-in ends the one before, also while that is being saved. Somebody who is
+   `in` stays, and the new one is refused.
 3. The page posts `code` and `state` to `/signed-in` and gets a 204, so the browser stays on that page, which says what
    comes next. Every other call gets a 404 and changes nothing. The wait ends
    after an hour, on `account.signOut` with its number and when the app closes. The hour is measured on a clock that nobody can set and that
@@ -366,9 +367,9 @@ until `available`, unless something of a sign-in is on this computer.
    `in`. A session that arrives and cannot be kept is ended at the service, once. Nothing is sent a second time.
 
 **Rules**
-- Each press of Sign in takes a number before it waits for anything, and that ends the sign-in before it. The sign-in has
-  that number while it waits, is saved, is `in` and is removed (`leaving`). What the file already had when the daemon
-  started gets one too. The number lives in this process only, begins anywhere and says nothing about the account.
+- Each press of Sign in takes a number before it waits for anything, and that ends the sign-in before it, as Cancel
+  would. The sign-in has that number while it waits, is saved, is `in` and is removed (`leaving`). What the file already
+  had when the daemon started gets one too. The number lives in this process only, begins anywhere and says nothing about the account.
 - `account.signIn` returns the number, `account.status` shows it, and `account.signOut` names it. One that is over is refused
   with `conflict`, so a button, a question or a retry about one sign-in never ends the next one, even if the window has not
   heard of that yet. A window counts an arrival only when the number that is `in` is the one it started.
@@ -381,16 +382,17 @@ until `available`, unless something of a sign-in is on this computer.
   the window. The account ID is checked and not kept.
 - Signing out tells the service once, at once if the session is known, and removes the session here. Meanwhile the status is
   `leaving`. If the disk refuses, the call fails and the status stays `leaving` and `stuck`, for every window, until a later
-  write removed it or a new session took its place. The next refresh, sign-in or sign-out tries that without opening it. A
-  restart before that finds it again. Without a network the session stays in the person's list on the website.
+  write removed it. The next refresh, sign-in or sign-out tries that without opening it, and a sign-in is refused if the
+  disk still refuses. One that waits already, over something `locked`, does not hide it, and can take its place. A restart
+  before that finds it again. Without a network the session stays in the person's list on the website.
 - When the service ended the session and the disk keeps it, the next write removes it too. After a restart the service says
   401 again at the next question, and that is enough, so the window is not told about it.
 - Closing waits for the disk at most 3 seconds altogether, and then at most 1.5 seconds for the service to hear of a
   sign-out. The desktop app gives the daemon 5.
 - The service is asked about a session only from `account.refresh`, when the last good answer is a day old. Failures in a
-  row pause it for 1, 5 and 30 minutes, then a day, also across restarts. Each pause begins with the answer, or with the
-  question if none came before the app closed. A clock that went back starts it anew. Only its own 401 with `session` signs
-  out. Questions at once share the one for the list, and the one about the account if it is about the same session.
+  row pause it for 1, 5 and 30 minutes, then a day, also across restarts. Each pause begins when the answer came, however
+  long the disk then takes, or with the question if none came before the app closed. A clock that went back starts it
+  anew. Only its own 401 with `session` signs out. Questions at once share the one for the list, and the one about the account if it is about the same session.
 - New details and the time of their answer are saved in one write. If that fails, the window shows them until the app
   closes, `stale` and with the time of the last saved answer, and the service is asked again after a day.
   A disk that refuses that note too does not keep the pause, so after a restart the service can be asked sooner.
@@ -399,17 +401,21 @@ until `available`, unless something of a sign-in is on this computer.
   that `available` is known without asking).
 - `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
 - Whether the list has to be asked for is decided in the turn that notes the question, after the file was read if that is
-  possible at all. What a disk gives late counts for that and for the account in the same look. Nothing is noted after closing.
+  possible at all. What a disk gives late counts for that and for the account in the same look.
+- Once the app closes, the store (`close`) starts no read and no note any more, also none that waits for its turn. Only a
+  sign-in that is being saved and a removal still go on, also when a disk that hangs lets go after the 3 seconds. A
+  removal reads the file first if nothing could before.
 - Only a missing file is an empty one. One that can't be read blocks writing and is tried again by the next action. What is
   known by then is added to it, and a guess never replaces what it says. One that is not ours, or does not open, stays
-  until a new session is saved or somebody signs out (`locked`, which goes before `unfinished` where no account is
-  offered). A bad time or count never costs the session.
+  until a new session is saved or somebody signs out (`locked`, which goes before `unfinished`, so that its number and
+  Sign out are always there). A bad time or count never costs the session.
 - Only the installed desktop app keeps the file: it starts the daemon with `--keep-account`. An unpackaged Electron shell
   shares its folder, so that daemon keeps everything in memory. A daemon on plain Node (`npm run dev`) has no account.
 
 Test with `packages/daemon/test/support/accountService.ts` (the service and a browser on loopback). Never test against
 the deployed service. `accountExamples.ts` holds the agreed examples. With the service's own example files at hand, set
-`CADRE_ACCOUNT_CONTRACT` to their folder and run `account-contract.test.ts` to compare them.
+`CADRE_ACCOUNT_CONTRACT` to their folder and run `account-contract.test.ts` to compare them. `account-pairs.test.ts` runs
+every two things that can happen at once in every state. Add a new state or action there.
 
 The daemon entry point forwards bounded errors through the Electron utility-process port while the shell
 allows crash reporting. The existing handlers still log locally and keep the daemon running.

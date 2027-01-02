@@ -125,16 +125,17 @@ export class AccountService {
     const [attempt, saving, number] = [this.#attempt, this.#saving, this.#disk];
     if (saving?.left) return { state: 'leaving', number: saving.number, stuck: false, available };
     if (saving) return { state: 'finishing', number: saving.number, available };
+    // Before a sign-in that waits: that one must not hide what is still saved.
+    if (this.#leaving) return { state: 'leaving', number, stuck: this.#leaving === 'stuck', available };
     if (attempt?.finishing) return { state: 'finishing', number: attempt.number, available };
     if (attempt?.url) return { state: 'waiting', number: attempt.number, url: attempt.url, available };
-    if (this.#leaving) return { state: 'leaving', number, stuck: this.#leaving === 'stuck', available };
     if (this.#kept) {
       const { stale, shown, email, way } = this.#kept;
       const checkedAt = this.#store.asked.good;
       return { state: 'in', number, email, way, ...shown, checkedAt, stale, available };
     }
-    // Where no account is offered, only what is still here counts.
-    if (this.#locked && !(this.#why && available)) return { state: 'out', why: 'locked', number, available };
+    // Before what became of a sign-in since: it is still here, and only its number removes it.
+    if (this.#locked) return { state: 'out', why: 'locked', number, available };
     return { state: 'out', ...(this.#why && { why: this.#why }), available };
   }
 
@@ -154,6 +155,15 @@ export class AccountService {
     return ++this.#number;
   }
 
+  /** The one that is being saved ends too. The service hears it now, and once. Its save is finished and then removed. */
+  #takeBack(): void {
+    const saving = this.#saving;
+    if (!saving || saving.left) return;
+    saving.left = true;
+    this.#end(saving.session);
+    this.#changed();
+  }
+
   #inTurn<T>(run: () => Promise<T>): Promise<T> {
     const turn = this.#turns.then(run);
     this.#turns = turn.catch(() => {});
@@ -166,7 +176,7 @@ export class AccountService {
    * somebody signed out of is removed first, if the disk refused that before, and never opened.
    */
   async #look(tries: number): Promise<void> {
-    if (!this.#closed) await this.#store.finishRemoval();
+    await this.#store.finishRemoval();
     if (!this.#locked || this.#tries > tries || this.#closed) return;
     if (this.#attempt && !this.#leaving) return;
     try {
@@ -188,10 +198,13 @@ export class AccountService {
   async signIn(): Promise<{ url: string; number: number }> {
     if (this.#closed) return fail('conflict', 'The app is closing.');
     const number = this.#next();
+    this.#takeBack();
     const tries = this.#tries;
     const attempt: Attempt = { number, verifier: secret(), state: secret() };
     const gone = () => fail('conflict', 'This sign-in was cancelled.');
     await this.#inTurn(async () => {
+      // What somebody is leaving goes first. If the disk refuses, nobody signs in, and every window still sees it.
+      await this.#remove(this.#disk, tries);
       await this.#look(tries);
       if (number !== this.#number) return gone();
       if (this.#kept) return fail('conflict', 'Somebody is signed in on this computer. Sign out first.');
@@ -262,7 +275,8 @@ export class AccountService {
       const saving: Saving = { number, session };
       this.#attempt = null;
       this.#saving = saving;
-      const saved = await this.#store.replace({ sealed, asked: { good, tried: good, failures: 0 } });
+      const asked = { good, tried: good, failures: 0 };
+      const saved = await this.#store.replace({ sealed, asked }, { signIn: true });
       this.#saving = undefined;
       if (saved) {
         this.#disk = number;
@@ -298,14 +312,9 @@ export class AccountService {
       this.#next();
       return this.#status();
     }
-    const [saving, kept] = [this.#saving, this.#kept];
-    if (saving?.number === number) {
-      if (!saving.left) {
-        saving.left = true;
-        this.#end(saving.session);
-        this.#changed();
-      }
-    } else if (this.#disk === number && (kept || this.#locked || this.#leaving)) {
+    const kept = this.#kept;
+    if (this.#saving?.number === number) this.#takeBack();
+    else if (this.#disk === number && (kept || this.#locked || this.#leaving)) {
       if (kept) this.#end(kept.session);
       this.#kept = null;
       this.#why = undefined;
@@ -378,6 +387,7 @@ export class AccountService {
     this.#closed = true;
     this.#next();
     this.#stop.abort();
+    this.#store.close();
     const enough = new Promise((resolve) => setTimeout(resolve, DISK_MS).unref());
     await Promise.race([this.#turns.then(() => this.#store.settled()), enough]);
     const timer = setTimeout(() => this.#farewell.abort(), FAREWELL_MS);

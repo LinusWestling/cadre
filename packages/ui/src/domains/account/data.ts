@@ -3,14 +3,14 @@ import { useApiContext } from '../../api/context.ts';
 import { type LiveSnapshot, useLiveStore } from '../../api/live.ts';
 import { isMac } from '../../state/desktop.ts';
 import { type AccountFlow, accountFlow } from './flow.ts';
-import { type AccountRow, accountRow, accountShown } from './logic.ts';
+import { type AccountRow, accountGone, accountRow, accountShown } from './logic.ts';
 
 const UNREAD: LiveSnapshot<undefined> = { data: undefined, loaded: false, loading: false, error: undefined };
 
 export interface Account {
   flow: AccountFlow;
-  /** The daemon looked since Settings was opened, so what is not `shown` is not there. */
-  settled: boolean;
+  /** Where somebody in the section goes, because it has nothing to show. */
+  gone: ReturnType<typeof accountGone>;
   /** What to show. Undefined: nothing about accounts. */
   shown:
     | { status: NonNullable<ReturnType<AccountFlow['status']['getSnapshot']>['data']>; row: AccountRow }
@@ -23,13 +23,13 @@ export function useAccount(read = true): Account {
   const flow = accountFlow(api);
   // The account is the computer's. A paired device may not ask about it.
   const computer = api.role !== 'device';
-  const { data, loaded } = useLiveStore(read && computer ? flow.status : null, UNREAD);
+  const { data } = useLiveStore(read && computer ? flow.status : null, UNREAD);
   const here = useSyncExternalStore(flow.subscribe, flow.here);
-  const shown = data && accountShown(data);
+  const shown = accountShown(data);
   return {
     flow,
-    settled: (loaded && here.looked) || !computer,
-    shown: shown ? { status: data, row: accountRow(data, here, { mac: isMac }) } : undefined,
+    gone: computer ? accountGone(here.visit, shown) : 'close',
+    shown: data && shown ? { status: data, row: accountRow(data, here, { mac: isMac }) } : undefined,
   };
 }
 

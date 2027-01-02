@@ -2,7 +2,7 @@ import type { AccountStatus, DesktopBridge } from '@aieditor/shared';
 import { ApiError } from '../../api/client.ts';
 import { createLiveValue, type LiveApi, type LiveStore } from '../../api/live.ts';
 import { desktop } from '../../state/desktop.ts';
-import type { AccountHere } from './logic.ts';
+import { type AccountHere, type AccountVisit, accountShown } from './logic.ts';
 
 /** `undefined`: not read yet. `null`: this daemon has no account. */
 export const accountStatus = createLiveValue({
@@ -12,6 +12,8 @@ export const accountStatus = createLiveValue({
 });
 
 type Bridge = Pick<DesktopBridge, 'openInBrowser' | 'comeForward'>;
+/** So long a visit to the account section waits for the daemon before what is known decides. */
+const LOOK_MS = 10_000;
 const isHttps = (url: string) => URL.canParse(url) && new URL(url).protocol === 'https:';
 
 /**
@@ -24,14 +26,14 @@ export class AccountFlow {
   readonly status: LiveStore<AccountStatus | null | undefined>;
   readonly #api: LiveApi;
   readonly #bridge: Bridge | undefined;
-  #here: AccountHere = { arrived: 0, looked: false };
+  #here: AccountHere = { arrived: 0 };
   /** Only the newest press may say what came of it. */
   #press = 0;
-  /** The sign-in from this window that is on its way. */
-  #coming: number | undefined;
+  /** The sign-ins that began in this window and have not arrived. One that was ended never does. */
+  readonly #ours = new Set<number>();
   #watching = false;
   #page: 'account' | 'other' | null = null;
-  #looks = 0;
+  #visits = 0;
   readonly #readers = new Set<() => void>();
 
   constructor(api: LiveApi, bridge: Bridge | undefined = desktop) {
@@ -65,15 +67,15 @@ export class AccountFlow {
   async signIn(): Promise<void> {
     const mine = this.#begin('signIn');
     if (!mine) return;
-    this.#coming = undefined;
     this.#set({ problem: undefined, unopened: undefined });
     try {
       const { url, number } = await this.#api.call('account.signIn', {});
-      // Something else was pressed before it had a number.
-      if (!mine()) return void this.#api.call('account.signOut', { number }).catch(() => {});
+      this.#ours.add(number);
       this.#watch();
-      this.#coming = number;
       void this.#read();
+      // Something else was pressed meanwhile, about another one. This one waits with its own Cancel, or was ended by the
+      // daemon if that was a newer Sign in.
+      if (!mine()) return;
       const opened = await this.#open(url);
       if (mine()) this.#set({ busy: undefined, unopened: opened ? undefined : url });
     } catch (error) {
@@ -102,7 +104,6 @@ export class AccountFlow {
   async #end(press: 'cancel' | 'signOut', number: number): Promise<void> {
     const mine = this.#begin(press);
     if (!mine) return;
-    if (this.#coming === number) this.#coming = undefined;
     // Whether it worked, was over already or is still saved here: the status says it, and a lost connection says nothing.
     await this.#api.call('account.signOut', { number }).catch(() => {});
     await this.#read();
@@ -124,56 +125,50 @@ export class AccountFlow {
    */
   visit(page: 'account' | 'other' | null): void {
     const before = this.#page;
+    if (page === before) return;
     this.#page = page;
-    if (page === null) {
-      this.#looks++;
-      this.#set({ looked: false });
-    } else if (before === null || (page === 'account' && before !== page)) void this.#look();
-  }
-
-  async #look(): Promise<void> {
-    const look = ++this.#looks;
-    this.#set({ looked: false });
-    const answered = () =>
-      this.#api
-        .call('account.refresh', {})
-        .then(() => this.status.reload())
-        .then(
-          () => true,
-          (error: unknown) => error instanceof ApiError,
-        );
-    // A lost connection is no answer. The next one is asked again.
-    while (!(await answered())) {
-      await this.#connected();
-      if (look !== this.#looks) return;
+    this.#visits++;
+    this.#set({ visit: page === 'account' ? { settled: false, seen: false } : undefined });
+    if (page === 'account') {
+      this.#watch();
+      this.#heard();
     }
-    // Another read can have begun meanwhile. The newest one counts.
-    await this.status.whenCurrent();
-    if (look === this.#looks) this.#set({ looked: true });
+    if (page === 'account' || before === null) void this.#look();
   }
 
-  /** The next time that the connection opens. */
-  #connected = (): Promise<void> =>
-    new Promise((resolve) => {
-      const off = this.#api.onState(() => {
-        if (this.#api.state !== 'open') return;
-        off();
-        resolve();
-      });
-    });
+  /** Asks once. An error, a lost connection and a daemon that takes too long are an end too: the next visit asks again. */
+  async #look(): Promise<void> {
+    const visit = this.#visits;
+    const answered = this.#api
+      .call('account.refresh', {})
+      .catch(() => {})
+      .then(() => this.status.reload())
+      // Another read can have begun meanwhile. The newest one counts.
+      .then(() => this.status.whenCurrent())
+      .catch(() => {});
+    await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, LOOK_MS))]);
+    if (visit === this.#visits) this.#onVisit({ settled: true });
+  }
+
+  #onVisit(change: Partial<AccountVisit>): void {
+    const { visit } = this.#here;
+    if (visit) this.#set({ visit: { ...visit, ...change } });
+  }
 
   #watch(): void {
     if (this.#watching) return;
     this.#watching = true;
-    this.status.subscribe(() => {
-      const { data } = this.status.getSnapshot();
-      // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
-      if (data?.state !== 'in' || data.number !== this.#coming) return;
-      this.#coming = undefined;
-      this.#set({ arrived: this.#here.arrived + 1 });
-      this.#bridge?.comeForward();
-    });
+    this.status.subscribe(this.#heard);
   }
+
+  #heard = (): void => {
+    const { data } = this.status.getSnapshot();
+    if (accountShown(data) && !this.#here.visit?.seen) this.#onVisit({ seen: true });
+    // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
+    if (data?.state !== 'in' || !this.#ours.delete(data.number)) return;
+    this.#set({ arrived: this.#here.arrived + 1 });
+    this.#bridge?.comeForward();
+  };
 }
 
 const flows = new WeakMap<LiveApi, AccountFlow>();

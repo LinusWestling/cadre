@@ -170,20 +170,6 @@ describe('what is still on this computer', () => {
     expect(await c.status()).toEqual({ ...now, stuck: true });
   });
 
-  it('AP-11.desktop: a new sign-in takes its place, and one that was cancelled does not', async () => {
-    const { disk, c, number } = await signedIn();
-    disk.noWrites = 'EIO';
-    await expect(c.leave()).rejects.toThrow(unsaved);
-    await c.signIn();
-    expect(await c.leave()).toEqual({ state: 'leaving', number, stuck: true, available: true });
-    const url = await c.signIn();
-    disk.noWrites = undefined;
-    await c.ok('account.refresh');
-    expect(saved(c).sealed).toBeNull();
-    expect(await c.status()).toMatchObject({ state: 'waiting', url });
-    expect(await c.leave()).toEqual({ state: 'out', available: true });
-  });
-
   it('AP-8.desktop: a cancelled save that the disk does not give back is still saved, and nobody is in', async () => {
     const service = await fakeAccounts();
     const disk = brokenDisk();
@@ -212,30 +198,21 @@ describe('what is still on this computer', () => {
     await c.stop();
     expect(service.asked('/api/session/end')).toBe(1);
   });
-
-  it('AP-11.desktop: names what is locked when a failed sign-in can’t be tried again', async () => {
-    const { service, vault, clock, c, again } = await signedIn();
-    await c.stop();
-    vault.locked = true;
-    const anew = await again();
-    await anew.ok('account.refresh');
-    expect(await anew.call('account.signIn')).toMatchObject({ ok: false });
-    expect(await anew.status()).toMatchObject({ state: 'out', why: 'unfinished' });
-    service.state.open = {};
-    clock.now += HOUR;
-    expect(await anew.ok('account.refresh')).toMatchObject({ why: 'locked', available: false });
-  });
 });
 
 it('AP-8.desktop: a cancelled sign-in that was never saved did not fail because an older one still is', async () => {
-  const { service, disk, c, number } = await signedIn();
+  const { service, disk, vault, c, again } = await signedIn();
+  await c.stop();
+  vault.open = () => Promise.reject(new Error('not yet'));
+  const anew = await again();
+  const number = await anew.number();
+  const form = service.login(await anew.signIn());
   disk.noWrites = 'EIO';
-  await expect(c.leave()).rejects.toThrow(unsaved);
-  const form = service.login(await c.signIn());
+  await expect(anew.leave(number)).rejects.toThrow(unsaved);
   disk.written = gate();
   await bring(form);
   await disk.written.reached;
-  const leaving = c.leave(await c.number());
+  const leaving = anew.leave(await anew.number());
   disk.written.go();
   expect(await leaving).toEqual({ state: 'leaving', number, stuck: true, available: true });
 });
