@@ -303,15 +303,21 @@ async function applyHunks(
     last = await runGit(repo.path, ['apply', ...flags, '--whitespace=nowarn', '-'], { input: patch });
     if (last.exitCode !== 0) return opResult(repo, last, display);
   }
-  return opResult(repo, last ?? { stdout: '', stderr: '', exitCode: 0, command: 'git apply' }, display);
+  return opResult(
+    repo,
+    last ?? { stdout: '', stderr: '', exitCode: 0, command: 'git apply' },
+    display,
+    mode === 'discard' && sels.length === 1 ? sels[0]?.path : undefined,
+  );
 }
 
 /**
  * A write on files the user picked. The names are names, never patterns: without this `pages/[id].tsx` also
  * matches `pages/i.tsx`, and discarding the first would throw away the work in the second.
  */
-const onFiles = (repo: RepoRef, args: string[], paths: string[]) =>
+const onFiles = (repo: RepoRef, args: string[], paths: string[], undoPath?: string) =>
   act(repo, ['--literal-pathspecs', ...args, '--', ...paths], {
+    undoPath,
     display: `git ${[...args, '--', ...paths].join(' ')}`,
   });
 
@@ -343,10 +349,13 @@ export async function discard(repo: RepoRef, paths?: string[], hunks?: HunkSel[]
     const restore = paths.filter((p) => !isUntracked(p));
     let res: GitOpResult | undefined;
     if (restore.length) {
-      res = await onFiles(repo, ['restore'], restore);
+      res = await onFiles(repo, ['restore'], restore, paths.length === 1 ? paths[0] : undefined);
       if (!res.ok) return res;
     }
-    if (clean.length) res = await onFiles(repo, ['clean', '-fd'], clean);
+    if (clean.length) {
+      res = await onFiles(repo, ['clean', '-fd'], clean);
+      if (res.ok && paths.length === 1) res.undoVersion = null;
+    }
     return res ?? act(repo, ['status', '--short']);
   }
   // Discard everything: staged and unstaged changes and untracked files (not ignored files).

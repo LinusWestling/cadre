@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { IconButton } from '../../design/controls.tsx';
+import { Dot } from '../../design/Dot.tsx';
 import { Icon } from '../../design/Icon.tsx';
 import { type Origin, reducedMotion } from '../../design/motion.ts';
 import { integrationLinks, removeIntegrationLink } from '../../domains/connectors/references.ts';
@@ -37,9 +38,13 @@ import {
   clearSentDraft,
   DRAFT_SAVE_MS,
   draftTextChanged,
+  imageError,
+  prepareImages,
+  preparingImages,
   readDraft,
   readDraftImages,
   recoverDraft,
+  setImageError,
   switchDraft,
   watchDraftImages,
   watchDraftRecovery,
@@ -107,7 +112,18 @@ export const Composer = forwardRef<
   const snapshot = () => readDraftImages(draftKey);
   const imgs = useSyncExternalStore(watchDraftImages, snapshot, snapshot);
   const onUnsent = p.onUnsent;
-  const unsent = text.length > 0 || imgs.length > 0;
+  const preparing = useSyncExternalStore(
+    watchDraftImages,
+    () => preparingImages(draftKey),
+    () => 0,
+  );
+  const imgErr = useSyncExternalStore(
+    watchDraftImages,
+    () => imageError(draftKey),
+    () => '',
+  );
+  const unsent = text.length > 0 || imgs.length > 0 || preparing > 0;
+  const canSend = !!text.trim() && !p.disabled && !p.blocked && !p.modePending && !preparing;
   // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
   useEffect(() => onUnsent?.(unsent), [unsent]);
   // Unsent text is saved per conversation once typing pauses, and right away when the composer goes or the
@@ -219,20 +235,16 @@ export const Composer = forwardRef<
   };
   const [ph, setPh] = useState<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
-  const [imgErr, setImgErr] = useState('');
-  const addFiles = async (files: File[]) => {
-    if (!p.attach || p.controlsLocked) return;
-    const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
-    if (!images.length) return;
-    const d = draft.current;
-    const { take, error } = pickImages(images, readDraftImages(d.key).length);
-    setImgErr(error);
-    const done = await Promise.allSettled(take.map(readImage));
-    const read = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
-    const fit = fitImages(readDraftImages(d.key), read);
-    writeDraftImages(d.key, fit.images);
-    const left = fit.error || (read.length < done.length ? 'That image could not be read' : '');
-    if (left) setImgErr(left);
+  const addFiles = (files: File[]) => {
+    if (!p.attach || p.controlsLocked || sendingDraft.current) return;
+    const { key } = draft.current;
+    const { take, error } = pickImages(files, readDraftImages(key).length + preparingImages(key));
+    return prepareImages(
+      key,
+      take.map(readImage),
+      error,
+      take.map((f) => f.name),
+    );
   };
   const sendOrigin = () => {
     if (reducedMotion()) return undefined;
@@ -289,10 +301,16 @@ export const Composer = forwardRef<
   const sendingDraft = useRef(false);
   const send = () => {
     const t = text.trim();
-    if (!t || p.disabled || p.blocked || p.modePending || sendingDraft.current) return;
+    if (
+      !canSend ||
+      sendingDraft.current ||
+      preparingImages(draft.current.key) ||
+      imgs !== readDraftImages(draft.current.key)
+    )
+      return;
     // A failed send can come back next to newer images: nothing is dropped, the user picks what stays.
     const over = fitImages([], imgs).error;
-    setImgErr(over);
+    setImageError(draft.current.key, over);
     if (over) return;
     const images = imgs.length ? imgs : undefined;
     const origin = p.measureSend ? sendOrigin() : undefined;
@@ -391,6 +409,12 @@ export const Composer = forwardRef<
               </button>
             </span>
           ))}
+        </div>
+      )}
+      {preparing > 0 && (
+        <div className="ck ag-attach t2" role="status" data-testid="image-progress">
+          <Dot tone="run" />
+          {preparing === 1 ? 'Preparing image…' : `Preparing ${preparing} images…`}
         </div>
       )}
       {imgErr && <div className="xs t2 ag-attach-err">{imgErr}</div>}
@@ -593,10 +617,10 @@ export const Composer = forwardRef<
           ) : (
             <button
               type="button"
-              className={`send${text.trim() && !p.disabled && !p.blocked && !p.modePending ? '' : ' off'}`}
-              disabled={p.disabled || !!p.blocked || p.modePending || !text.trim()}
+              className={`send${canSend ? '' : ' off'}`}
+              disabled={!canSend}
               aria-label="Send"
-              title={p.blocked ?? p.controlsLocked ?? 'Send (⏎)'}
+              title={preparing ? 'Preparing images…' : (p.blocked ?? p.controlsLocked ?? 'Send (⏎)')}
               onClick={send}
               data-testid="send"
             >

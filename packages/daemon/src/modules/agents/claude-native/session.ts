@@ -325,6 +325,7 @@ export class NativeSession implements BackendSession, HookTarget {
           // xterm.js answers claude's terminal queries through the same channel: not typing.
           if (!isTerminalReport(data)) {
             this.#attention.invalidate();
+            this.gate.keyboardRevision++;
             this.gate.lastKeyboardAt = Date.now();
           }
           // Esc / Ctrl-C interrupt a turn, and Claude fires no Stop hook for that.

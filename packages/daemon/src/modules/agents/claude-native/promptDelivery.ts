@@ -113,7 +113,9 @@ export class PromptDelivery {
   #chain: Promise<void> = Promise.resolve();
   readonly #confirms = new Set<Confirm>();
   /** The message held until Claude's input box is free (a dialog or startup in the way). */
-  #queued: { text: string; dropped: boolean } | null = null;
+  #queued: { text: string; dropped: boolean; startupOrDialog?: boolean } | null = null;
+  /** A dropped paste can still appear after Stop. Do not mix it with another message. */
+  #abandoned: { generation: number; revision: number; lead: string } | undefined;
 
   constructor(host: DeliveryHost) {
     this.#host = host;
@@ -284,8 +286,7 @@ export class PromptDelivery {
 
   /**
    * Stop: messages waiting for this turn to end are never sent (the chat offers Send now / Discard).
-   * True when a queued message was dropped: then nothing else may happen (Esc into a startup
-   * dialog could answer it; trust: "exit").
+   * Return true only for the startup/dialog queue. A running turn still needs Esc during image reads.
    */
   cancel(): boolean {
     for (const h of this.#held) h.dropped = true;
@@ -293,7 +294,7 @@ export class PromptDelivery {
     this.dropQueuedInClaude(false);
     if (!this.#queued) return false;
     this.#queued.dropped = true;
-    return true;
+    return !!this.#queued.startupOrDialog;
   }
 
   /** The CLI is replaced on purpose: what its own queue still held is typed into the new one. */
@@ -341,15 +342,13 @@ export class PromptDelivery {
 
   /** UserPromptSubmit of a prompt this module sent (the registry already recorded it). */
   confirm(prompt: string): boolean {
-    for (const c of this.#confirms) {
-      if (promptMatches(c.text, prompt)) {
-        c.resolve();
-        c.delivery?.sent();
-        this.#confirms.delete(c);
-        return true;
-      }
-    }
-    return false;
+    // Identical captions and collapsed long pastes share a hook representation. Consume one in Enter order.
+    const c = [...this.#confirms].find((candidate) => promptMatches(candidate.text, prompt));
+    if (!c) return false;
+    c.resolve();
+    c.delivery?.sent();
+    this.#confirms.delete(c);
+    return true;
   }
 
   /** Waits for the current turn to end before a command that must not land mid-turn (queued, cancellable). */
@@ -388,14 +387,41 @@ export class PromptDelivery {
     if (held.dropped) throw notSent();
     if (block) throw new RpcFailure('conflict', BLOCK_MESSAGES[block], { gate: block });
     const sideQuestion = isSideQuestion(clean);
-    const queuedInClaude = host.state() === 'running' && !sideQuestion;
+    let queuedInClaude = false;
     const generation = host.generation();
     const keyboardAt = host.gate.lastKeyboardAt;
+    const revision = host.gate.keyboardRevision;
     host.gate.injecting = true;
     let confirm: Confirm | null = null;
     let accepted = false;
     try {
       const plan = planInjection(clean);
+      const pty = host.pty();
+      if (plan.lead) pty.write(plan.lead);
+      pty.write(plan.paste);
+      const images = hasImages(clean);
+      if (images) this.#abandoned = { generation, revision, lead: plan.lead };
+      await sleep(host.timing.settleMs);
+      const ownsPaste = () =>
+        !host.closed() &&
+        generation === host.generation() &&
+        !host.gate.exited &&
+        revision === host.gate.keyboardRevision;
+      const screen = images
+        ? await this.#imagesRead(plan.lead, held, ownsPaste, revision)
+        : await host.screen.state();
+      this.#abandoned = undefined;
+      const again = host.gate.check(screen, Date.now(), 'enter');
+      if (held.dropped) throw notSent();
+      if (!ownsPaste()) throw this.#pasteInterrupted(revision);
+      if (again) {
+        throw new GateError(
+          'dialog-after-paste',
+          `${BLOCK_MESSAGES[again]}. Your text is in Claude’s input box but was not sent.`,
+        );
+      }
+      // A turn can finish while the image is loading. Only Enter puts this paste into Claude's queue.
+      queuedInClaude = host.state() === 'running' && !sideQuestion;
       const confirmed = new Promise<void>((resolve) => {
         confirm = {
           text: clean,
@@ -407,30 +433,13 @@ export class PromptDelivery {
         };
         this.#confirms.add(confirm);
       });
-      const pty = host.pty();
-      if (plan.lead) pty.write(plan.lead);
-      pty.write(plan.paste);
-      await sleep(host.timing.settleMs);
-      if (hasImages(clean)) await this.#imagesRead(plan.lead, held);
-      const again = host.gate.check(await host.screen.state(), Date.now(), 'enter');
-      if (held.dropped) throw notSent();
-      if (again) {
-        throw new GateError(
-          'dialog-after-paste',
-          `${BLOCK_MESSAGES[again]}. Your text is in Claude’s input box but was not sent.`,
-        );
-      }
       this.#held.delete(held);
-      host.pty().write(plan.enter);
+      pty.write(plan.enter);
       if (sideQuestion) {
         await this.#showSideAnswer(clean, generation, keyboardAt, onStart);
       } else {
         // Only our own text, and only while nobody typed and no Stop took it back.
-        const mayRepeat = () =>
-          !!confirm &&
-          this.#confirms.has(confirm) &&
-          !held.dropped &&
-          host.gate.lastKeyboardAt === keyboardAt;
+        const mayRepeat = () => !!confirm && this.#confirms.has(confirm) && !held.dropped && ownsPaste();
         const started = queuedInClaude && held.delivery ? undefined : onStart;
         await this.#confirmSent(confirmed, clean, queuedInClaude, started, mayRepeat);
       }
@@ -450,13 +459,45 @@ export class PromptDelivery {
     }
   }
 
+  #pasteInterrupted(revision: number) {
+    const typed = revision !== this.#host.gate.keyboardRevision;
+    return new RpcFailure(
+      typed ? 'agent_failed' : 'conflict',
+      'The terminal changed during the paste. Check it before sending again.',
+      { gate: typed ? 'not-confirmed' : 'dialog-after-paste', beforeEnter: true },
+    );
+  }
+
   /** Claude ignores Enter while it reads the images of a paste: a big one takes a second, more on a busy computer. */
-  async #imagesRead(lead: string, held: Held): Promise<void> {
+  async #imagesRead(lead: string, held: Held, ownsPaste: () => boolean, revision: number) {
     const host = this.#host;
-    const end = Date.now() + host.timing.imagesMs;
-    while (!host.closed() && !held.dropped && Date.now() < end) {
-      if (pasteShown((await host.screen.state()).input.draft, lead)) return;
-      await sleep(50);
+    const start = Date.now();
+    const q = { text: 'Preparing images in Claude…', dropped: false };
+    try {
+      for (;;) {
+        const screen = await host.screen.state();
+        if (held.dropped || q.dropped) throw notSent();
+        if (!ownsPaste()) throw this.#pasteInterrupted(revision);
+        // Claude may ask for permission while decoding an image. Keep the queue until the dialog is answered.
+        if (!host.gate.check(screen, Date.now(), 'enter') && pasteShown(screen.input.draft, lead))
+          return screen;
+        const elapsed = Date.now() - start;
+        if (elapsed >= host.timing.queueMs)
+          throw new GateError(
+            'dialog-after-paste',
+            'Claude has not shown the images. Check the terminal before sending again.',
+          );
+        if (!this.#queued && elapsed >= host.timing.imagesMs) {
+          this.#queued = q;
+          host.queuedChanged();
+        }
+        await sleep(50);
+      }
+    } finally {
+      if (this.#queued === q) {
+        this.#queued = null;
+        host.queuedChanged();
+      }
     }
   }
 
@@ -626,13 +667,34 @@ export class PromptDelivery {
    */
   async #waitForInput(text: string): Promise<GateBlock | null> {
     const host = this.#host;
-    const q = { text, dropped: false };
+    const q = { text, dropped: false, startupOrDialog: true };
     const t0 = Date.now();
     let transientSince = 0;
     try {
       for (;;) {
         if (host.closed()) return 'exited';
         const screen = await host.screen.state();
+        const abandoned = this.#abandoned;
+        if (abandoned) {
+          if (
+            host.gate.exited ||
+            abandoned.generation !== host.generation() ||
+            abandoned.revision !== host.gate.keyboardRevision ||
+            pasteShown(screen.input.draft, abandoned.lead)
+          ) {
+            this.#abandoned = undefined;
+          } else {
+            if (q.dropped) throw notSent();
+            if (Date.now() - t0 >= host.timing.screenWaitMs)
+              throw new RpcFailure(
+                'conflict',
+                'A cancelled image may still appear in Claude. Check the terminal before sending again.',
+                { gate: 'draft' },
+              );
+            await sleep(50);
+            continue;
+          }
+        }
         const block = host.gate.check(screen, Date.now());
         if (!block || block === 'exited') return block;
         if (q.dropped)

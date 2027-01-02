@@ -1,7 +1,7 @@
 export interface NativeTiming {
   /** Wait after the paste before re-checking the screen and pressing Enter. */
   settleMs: number;
-  /** How long Claude may take to read the images of a paste before Enter is pressed anyway. */
+  /** After this long, show the cancellable queue while Claude reads an image. */
   imagesMs: number;
   /** How long UserPromptSubmit may take to confirm a delivered prompt (rule 5). */
   confirmMs: number;

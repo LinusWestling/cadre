@@ -80,7 +80,6 @@ async function ask(sessionId, toolCall, kind) {
 }
 
 const elevated = Promise.withResolvers();
-const release = Promise.withResolvers();
 async function prompt(params) {
   const text = params.prompt.map((b) => b.text ?? '').join('');
   const s = params.sessionId;
@@ -89,10 +88,6 @@ async function prompt(params) {
   const [cmd, ...rest] = (text.trim().split('\n').at(-1) ?? '').trim().split(' ');
   if (cmd === 'until-mode') {
     await elevated.promise;
-    return { stopReason: 'end_turn' };
-  }
-  if (cmd === 'release-mode') {
-    release.resolve();
     return { stopReason: 'end_turn' };
   }
   if (cmd === 'drift') {
@@ -327,7 +322,8 @@ const handlers = {
       elevated.resolve();
       if (process.env.FIXTURE_ELEVATION === 'error') throw { code: -32603, message: 'lost confirmation' };
       update(sid, { sessionUpdate: 'session_info_update', title: 'applied' });
-      await release.promise;
+      // Release out of band. Desktop sends wait for this response.
+      while (!existsSync(path.join(cwd, 'release-mode'))) await sleep(20);
     }
     return {};
   },

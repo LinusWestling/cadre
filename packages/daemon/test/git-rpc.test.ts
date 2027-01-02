@@ -409,6 +409,14 @@ describe('git over the router', () => {
 });
 
 describe('fs methods', () => {
+  it('refuses to decode a Latin-1 .gitignore as UTF-8', async () => {
+    const { repo, call } = await setup();
+    await writeFile(path.join(repo.dir, '.gitignore'), Buffer.from('café', 'latin1'));
+    expect(await call('fs.read', { path: '.gitignore' })).toMatchObject({
+      ok: true,
+      result: { binary: true, encoding: 'base64', content: 'Y2Fm6Q==' },
+    });
+  });
   it('lists folders (dirs first, no .git), reads text and binary files', async () => {
     const { repo, call } = await setup({ 'b.txt': 'b\n', 'src/z.ts': 'export {}\n' });
     await writeFile(path.join(repo.dir, 'bin.dat'), Buffer.from([0, 1, 2, 255]));
@@ -564,4 +572,36 @@ describe('fs methods', () => {
       error: { code: 'forbidden' },
     });
   });
+});
+
+it('Undo only restores over the exact post-discard version and never over a recreated file', async () => {
+  const { repo, call } = await setup();
+  const file = path.join(repo.dir, 'a.txt');
+  await writeFile(file, 'my changes');
+  const discard = await call('git.discard', { paths: ['a.txt'] });
+  expect(discard).toMatchObject({ ok: true, result: { ok: true, undoVersion: expect.any(String) } });
+  const version = (discard.ok ? discard.result : null) as { undoVersion: string };
+  await writeFile(file, 'newer work');
+  expect(
+    await call('fs.write', { path: 'a.txt', content: 'my changes', expectedVersion: version.undoVersion }),
+  ).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(await readFile(file, 'utf8')).toBe('newer work');
+  const fresh = await call('git.discard', { paths: ['a.txt'] });
+  const freshVersion = (fresh.ok ? fresh.result : null) as { undoVersion: string };
+  expect(
+    await call('fs.write', {
+      path: 'a.txt',
+      content: 'newer work',
+      expectedVersion: freshVersion.undoVersion,
+    }),
+  ).toMatchObject({ ok: true });
+  const create = { path: 'fresh.txt', content: 'one', expectedVersion: null };
+  expect(await call('fs.write', create)).toMatchObject({ ok: true });
+  expect(await call('git.discard', { paths: ['fresh.txt'] })).toMatchObject({
+    ok: true,
+    result: { ok: true, undoVersion: null },
+  });
+  await writeFile(path.join(repo.dir, 'fresh.txt'), 'another file');
+  expect(await call('fs.write', create)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(await readFile(path.join(repo.dir, 'fresh.txt'), 'utf8')).toBe('another file');
 });

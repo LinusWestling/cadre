@@ -849,13 +849,20 @@ export class LiveSessionRegistry implements SessionRegistry {
         }
       : undefined;
     if (authorized && !authorized()) fail('forbidden', 'Send this message from the desktop.');
+    // A desktop send made during a mode switch must see that switch's result, even if its view closed.
+    const changing = from === 'desktop' ? e.modeChange : undefined;
     const previous = e.acceptingPrompt;
     let recorded!: () => void;
     const inChat = new Promise<void>((resolve) => {
       recorded = resolve;
     });
-    const next = Promise.resolve(previous).then(() =>
-      this.#acceptPrompt(
+    const next = Promise.resolve(previous).then(async () => {
+      if (changing) {
+        await changing;
+        if (this.#stopping || e.closing || this.#store.get(sessionId) !== e || revision !== e.modeRevision)
+          fail('conflict', 'The session changed while waiting for the approval mode. Send again.');
+      }
+      return this.#acceptPrompt(
         e,
         text,
         from,
@@ -866,8 +873,8 @@ export class LiveSessionRegistry implements SessionRegistry {
         clientSendId,
         background,
         authorized,
-      ),
-    );
+      );
+    });
     // The next message waits until this one has its place in the chat, not for a CLI that has to start first.
     e.acceptingPrompt = Promise.race([inChat, next.catch(() => {})]);
     const accepting = e.acceptingPrompt;

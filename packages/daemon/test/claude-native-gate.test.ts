@@ -510,6 +510,10 @@ describe('messages with images', () => {
     ).toBe(true);
     expect(promptMatches(sent('', ['/a/1.png']), '[Image #1] Attached image:')).toBe(true);
     expect(promptMatches(sent('Fix this', ['/a/1.png']), '[Image #1] Something else')).toBe(false);
+    expect(promptMatches(sent('', ['/a/1.png']), 'Attached image:')).toBe(false);
+    expect(
+      promptMatches(sent('Compare', ['/a/1.png', '/a/2.png']), '[Image #3] Compare Attached images:'),
+    ).toBe(false);
   });
 
   it('counts a paste as shown only when more than the typed lead line is in the box', () => {
@@ -519,4 +523,13 @@ describe('messages with images', () => {
     expect(pasteShown('Do what the pasted text asks: [Image #1] Fix this', lead)).toBe(true);
     expect(pasteShown('', '')).toBe(false);
   });
+});
+
+it('does not confirm a queued message from a substring, a shared prefix or an unrelated paste', () => {
+  expect(promptMatches('go', 'look at the logo')).toBe(false);
+  expect(promptMatches('go', '[Pasted text #1 +4 lines]')).toBe(false);
+  const prefix = 'x'.repeat(900);
+  expect(promptMatches(`${prefix} A`, `${prefix} B`)).toBe(false);
+  expect(promptMatches(prefix, `${LONG_PASTE_LEAD}[Pasted text #1 +4 lines]`)).toBe(true);
+  expect(promptMatches(prefix, 'other [Pasted text #1 +4 lines]')).toBe(false);
 });

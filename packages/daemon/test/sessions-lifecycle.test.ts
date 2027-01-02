@@ -1240,3 +1240,38 @@ describe('model cache', () => {
     expect(warn.mock.calls[0]?.[0]).toMatch(/model cache/);
   });
 });
+
+it('holds a desktop send until the pending approval mode applies and refuses it on failure', async () => {
+  const { reg, fb, create } = await rig();
+  const s = await create();
+  await eventually(() => fb.lives.length === 1);
+  const live = fb.lives[0]!;
+  for (const failure of [false, true]) {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<void>((ok, fail) => {
+      resolve = ok;
+      reject = fail;
+    });
+    const applying = { resolve, reject, promise };
+    const mode = live.verifiedMode === 'ask' ? 'accept-edits' : 'ask';
+    live.setMode = async (next) => {
+      await applying.promise;
+      live.verifiedMode = next;
+    };
+    const changing = reg.setMode(s.id, mode);
+    const sending = reg.prompt(s.id, 'message', 'desktop');
+    await tick();
+    expect(live.prompts).toHaveLength(failure ? 1 : 0);
+    if (failure) {
+      const result = Promise.allSettled([changing, sending]);
+      applying.reject(new Error('mode failed'));
+      expect((await result).map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    } else {
+      applying.resolve();
+      await Promise.all([changing, sending]);
+    }
+    expect(live.prompts).toHaveLength(1);
+  }
+  await reg.stopAll();
+});

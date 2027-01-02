@@ -1,15 +1,17 @@
+import { isUtf8 } from 'node:buffer';
 import { lstat, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileContent, FileEntry } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
+import { fileVersion } from '../../core/fileVersion.ts';
 import { isGitInternal, resolveOutsideGit } from '../../core/paths.ts';
 import type { Router } from '../../core/router.ts';
 
 const MAX_TEXT = 10_000_000;
 const MAX_BINARY = 2_000_000;
 
-const looksBinary = (b: Buffer): boolean => b.subarray(0, 8000).includes(0);
+const looksBinary = (b: Buffer): boolean => b.includes(0) || !isUtf8(b);
 
 async function readContent(abs: string, rel: string): Promise<FileContent> {
   const st = await stat(abs).catch((e: NodeJS.ErrnoException) =>
@@ -88,17 +90,45 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
     return readContent(await resolveOutsideGit(repo.path, rel), rel);
   });
 
-  router.register('fs.write', async ({ repoId, path: rel, content, expectedMtimeMs }) => {
+  // Two overlapping editor saves must not both pass the same version check.
+  const writes = new Map<string, Promise<FileContent>>();
+  router.register('fs.write', async ({ repoId, path: rel, content, expectedMtimeMs, expectedVersion }) => {
     const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not writable');
     const abs = await resolveOutsideGit(repo.path, rel);
-    const st = await stat(abs).catch(() => null);
-    if (st && !st.isFile()) fail('bad_request', `${rel} is not a file`);
-    if (st && expectedMtimeMs !== undefined && Math.abs(st.mtimeMs - expectedMtimeMs) > 1) {
-      fail('conflict', `${rel} changed on disk since it was opened`, { mtimeMs: st.mtimeMs });
+    const write = async () => {
+      if (expectedVersion !== undefined && expectedMtimeMs !== undefined)
+        fail('bad_request', 'Specify only one file version check.');
+      if ((await resolveOutsideGit(repo.path, rel)) !== abs)
+        fail('conflict', `${rel} changed while waiting to save`);
+      if (expectedVersion === null) {
+        try {
+          await writeFile(abs, content, { encoding: 'utf8', flag: 'wx' });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') fail('conflict', `${rel} already exists`);
+          throw error;
+        }
+        return readContent(abs, rel);
+      }
+      const st = await stat(abs).catch((e: NodeJS.ErrnoException) =>
+        e.code === 'ENOENT' ? null : Promise.reject(e),
+      );
+      if (st && !st.isFile()) fail('bad_request', `${rel} is not a file`);
+      if (st && expectedMtimeMs !== undefined && st.mtimeMs !== expectedMtimeMs) {
+        fail('conflict', `${rel} changed on disk since it was opened`, { mtimeMs: st.mtimeMs });
+      }
+      if (!st && expectedMtimeMs !== undefined) fail('conflict', `${rel} was deleted since it was opened`);
+      if (expectedVersion !== undefined && (await fileVersion(abs)) !== expectedVersion)
+        fail('conflict', `${rel} changed since the discard. Your newer changes were kept.`);
+      await writeFile(abs, content, 'utf8');
+      return readContent(abs, rel);
+    };
+    const next = Promise.resolve(writes.get(abs)).then(write, write);
+    writes.set(abs, next);
+    try {
+      return await next;
+    } finally {
+      if (writes.get(abs) === next) writes.delete(abs);
     }
-    if (!st && expectedMtimeMs !== undefined) fail('conflict', `${rel} was deleted since it was opened`);
-    await writeFile(abs, content, 'utf8');
-    return readContent(abs, rel);
   });
 }

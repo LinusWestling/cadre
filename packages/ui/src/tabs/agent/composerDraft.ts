@@ -1,4 +1,5 @@
 import { APP_NAME, plainText } from '@aieditor/shared';
+import { fitImages } from '../../domains/sessions/images.ts';
 import { type PromptImage, restoreDraft } from '../../domains/sessions/logic.ts';
 
 /**
@@ -108,6 +109,47 @@ const images = new Map<string, PromptImage[]>();
 const NO_IMAGES: PromptImage[] = [];
 const watchers = new Set<() => void>();
 
+// A draft may move to another project or lose its composer while a file is being decoded.
+const reads = new Map<string, { key: string; count: number }>();
+const errors = new Map<string, string>();
+export const preparingImages = (key?: string) => (key && reads.get(key)?.count) || 0;
+export const imageError = (key: string) => errors.get(key) ?? '';
+export function setImageError(key: string, error: string) {
+  if (error) errors.set(key, error);
+  else errors.delete(key);
+  for (const f of watchers) f();
+}
+
+export async function prepareImages(
+  key: string,
+  pending: Promise<PromptImage>[],
+  error = '',
+  names: string[] = [],
+) {
+  const batch = reads.get(key) ?? { key, count: 0 };
+  batch.count += pending.length;
+  reads.set(key, batch);
+  setImageError(key, error);
+  try {
+    const results = await Promise.allSettled(pending);
+    const target = batch.key;
+    if (reads.get(target) !== batch) return;
+    const ready = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const fit = fitImages(readDraftImages(target), ready);
+    writeDraftImages(target, fit.images);
+    const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [names[i] || 'An image'] : []));
+    if (failed.length || fit.error)
+      setImageError(
+        target,
+        [fit.error, failed.length ? `${failed.join(', ')} could not be read` : ''].filter(Boolean).join('. '),
+      );
+  } finally {
+    batch.count -= pending.length;
+    if (!batch.count && reads.get(batch.key) === batch) reads.delete(batch.key);
+    for (const f of watchers) f();
+  }
+}
+
 /** Be told when a draft's images change (a composer shows what is stored, whoever stored it). */
 export function watchDraftImages(f: () => void): () => void {
   watchers.add(f);
@@ -138,11 +180,23 @@ export function switchDraft(
 ): { text: string; images: PromptImage[]; moved: boolean } {
   const own = readDraft(to, s);
   const ownImages = readDraftImages(to);
-  if (own || ownImages.length) {
+  if (own || ownImages.length || preparingImages(to)) {
     writeDraft(from, text, s);
     return { text: own, images: ownImages, moved: false };
   }
   const moving = readDraftImages(from);
+  if (from && to) {
+    const pending = reads.get(from);
+    if (pending) {
+      reads.delete(from);
+      pending.key = to;
+      reads.set(to, pending);
+    }
+    const error = errors.get(from);
+    errors.delete(from);
+    if (error) errors.set(to, error);
+    else errors.delete(to);
+  }
   writeDraft(from, '', s);
   writeDraftImages(from, []);
   writeDraft(to, text, s);
@@ -162,6 +216,8 @@ export function clearSentDraft(key: string, sent: string, s: DraftStorage | null
 
 /** Forget what is unsent under a key (its session was deleted). */
 export function clearDraft(key: string, s: DraftStorage | null = local()): void {
+  reads.delete(key);
+  errors.delete(key);
   writeDraft(key, '', s);
   writeDraftImages(key, []);
 }
@@ -173,14 +229,17 @@ export const newDraftKey = (repoId: string | undefined): string => `new:${repoId
 const FIRST_QUESTION_KEY = 'onboarding:first-question';
 
 export function firstQuestionDraftKey(s: DraftStorage | null = local()): string | undefined {
-  return readDraft(FIRST_QUESTION_KEY, s) || readDraftImages(FIRST_QUESTION_KEY).length
+  return readDraft(FIRST_QUESTION_KEY, s) ||
+    readDraftImages(FIRST_QUESTION_KEY).length ||
+    preparingImages(FIRST_QUESTION_KEY)
     ? FIRST_QUESTION_KEY
     : undefined;
 }
 
 export function prepareFirstQuestion(repoId: string | undefined, s: DraftStorage | null = local()): void {
   const key = newDraftKey(repoId);
-  if (readDraft(key, s) || readDraftImages(key).length || firstQuestionDraftKey(s)) return;
+  if (readDraft(key, s) || readDraftImages(key).length || preparingImages(key) || firstQuestionDraftKey(s))
+    return;
   writeDraft(
     FIRST_QUESTION_KEY,
     `What tools and functionality does ${APP_NAME} have that's good for me to know?`,
@@ -215,7 +274,9 @@ export function unsentDraftRepo(s: DraftStorage | null = local()): string | null
   } catch {}
   if (!id) return null;
   const key = newDraftKey(id);
-  return readDraft(key, s) || readDraftImages(key).length || firstQuestionDraftKey(s) ? id : null;
+  return readDraft(key, s) || readDraftImages(key).length || preparingImages(key) || firstQuestionDraftKey(s)
+    ? id
+    : null;
 }
 
 /** How long typing pauses before the text is written (every keystroke would write storage). */

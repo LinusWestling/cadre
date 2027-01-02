@@ -1,6 +1,5 @@
 import {
   type AgentBackendInfo,
-  type ApprovalMode,
   type ChatItem,
   changedFilesTotals,
   type FileChange,
@@ -18,7 +17,7 @@ import { PaneContent, PaneSibling } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
 import { useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
-import { type DraftPreset, rememberMode } from '../../domains/agents/picks.ts';
+import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { ConnectorOffer } from '../../domains/connectors/ConnectorOffer.tsx';
 import { useFirstTask } from '../../domains/onboarding/data.ts';
 import { firstTaskResult } from '../../domains/onboarding/logic.ts';
@@ -54,7 +53,7 @@ import { ChangesButton, FinishBar, useFinishBar } from './FinishBar.tsx';
 import { AutoDelegateControl, ReportActions, reportedChildren, requestHandoff } from './hub/index.ts';
 import { InlineReview, type Inspection } from './InlineReview.tsx';
 import { MapNotices } from './MapFeed.tsx';
-import { YoloConfirm } from './Modes.tsx';
+import { useSessionMode } from './Modes.tsx';
 import { useMapJump } from './mapMotion.ts';
 import { OpeningBubble } from './OpeningBubble.tsx';
 import { PermissionCard } from './PermissionCard.tsx';
@@ -113,8 +112,6 @@ export function Chat({
   const { items, loaded, error } = useTranscript(s.id);
   const { result } = useFirstTask();
   useMarkSessionOpened(s.id, s.inactiveAt);
-  const [yoloAsk, setYoloAsk] = useState(false);
-  const [modePending, setModePending] = useState(false);
   const [revert, setRevert] = useState<{ call: ToolCall; change: FileChange } | null>(null);
 
   const usage = useUsageInspector(true);
@@ -175,16 +172,7 @@ export function Chat({
     initialOpening,
   );
 
-  const setMode = async (m: ApprovalMode, confirmYolo = false) => {
-    if (modePending) return;
-    if (m === 'yolo' && !confirmYolo) {
-      setYoloAsk(true);
-      return;
-    }
-    setModePending(true);
-    if (await actions.setMode(m, { confirmYolo })) rememberMode(s.provider, m);
-    setModePending(false);
-  };
+  const { modePending, setMode, confirmation } = useSessionMode(s, info, actions);
   // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
   const send = async (text: string, images?: ComposerImage[], origin?: Origin) => {
     pinned.pin();
@@ -513,18 +501,7 @@ export function Chat({
           onStop={stop}
           onMode={(m) => void setMode(m)}
         />
-        {yoloAsk && (
-          <YoloConfirm
-            title={s.title}
-            provider={s.provider}
-            native={info?.modes.find((m) => m.mode === 'yolo')?.native}
-            onCancel={() => setYoloAsk(false)}
-            onConfirm={() => {
-              setYoloAsk(false);
-              void setMode('yolo', true);
-            }}
-          />
-        )}
+        {confirmation}
         {inspection?.call.sessionId === s.id && (
           <InlineReview
             inspection={inspection}

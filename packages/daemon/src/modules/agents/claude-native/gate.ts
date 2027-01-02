@@ -402,6 +402,8 @@ export class GateState {
   exited = false;
   injecting = false;
   lastKeyboardAt = 0;
+  /** A verified dialog reply also needs a quiet period, but only real keys relinquish our paste. */
+  keyboardRevision = 0;
   readonly permissions = new Set<string>();
   readonly elicitations = new Set<string>();
   /** tool_use_id → tool name, for AskUserQuestion / ExitPlanMode between Pre and PostToolUse. */
@@ -462,13 +464,25 @@ export class GateState {
 /** Whitespace-insensitive compare used to match our paste against the UserPromptSubmit prompt. */
 export function promptMatches(sent: string, hookPrompt: string): boolean {
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-  // Claude takes the image paths out and puts `[Image #1]` in front.
-  const images = hasImages(sent);
-  const a = norm(images ? sent.replace(IMAGE_PATHS, '$1') : sent);
-  const b = norm(images ? hookPrompt.replace(/\[Image #\d+\]/g, '') : hookPrompt);
-  if (!a || !b) return false;
-  if (b.includes(a)) return true;
-  // Long pastes may reach the hook collapsed or with the typed lead line in front.
-  const head = a.slice(0, 64);
-  return b.includes(head) || /\[Pasted text #\d+/.test(b);
+  const a = norm(sent);
+  const raw = norm(hookPrompt);
+  if (!a || !raw) return false;
+  if (a === raw) return true;
+  const b = raw.startsWith(LONG_PASTE_LEAD) ? raw.slice(LONG_PASTE_LEAD.length) : raw;
+  if (b === a) return true;
+  // Claude can replace image paths with numbered tokens at the start of the prompt.
+  if (hasImages(sent)) {
+    const tokens = b.match(/^(?:\[Image #\d+\]\s*)+/)?.[0];
+    const paths = sent.match(IMAGE_PATHS)?.[0].trim().split('\n').slice(1);
+    if (
+      tokens &&
+      paths &&
+      tokens.split('[').length - 1 === paths.length &&
+      norm(b.slice(tokens.length)) === norm(sent.replace(IMAGE_PATHS, '$1'))
+    )
+      return true;
+  }
+  // An unrelated submission can share a prefix, or contain the entire text of a short prompt.
+  // Only a whole collapsed paste with our typed lead can stand for a long send.
+  return raw !== b && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/.test(b) && !!planInjection(sent).lead;
 }

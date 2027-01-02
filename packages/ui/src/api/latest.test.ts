@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { deferred } from '../../test/support/deferred.ts';
 import { latest } from './latest.ts';
-
-/** Resolve-later promise for ordering tests. */
-function deferred<T>() {
-  let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
 
 describe('latest', () => {
   it('applies only the newest request when an older one resolves last', async () => {
