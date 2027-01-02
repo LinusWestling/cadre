@@ -17,6 +17,7 @@ import { RemoteOverlay } from '../features/remote/RemoteOverlay.tsx';
 import { RemoteSettings } from '../features/remote/settings.tsx';
 import { PromptReviews } from '../features/settings/PromptSettings.tsx';
 import { SettingsPage } from '../features/settings/SettingsPage.tsx';
+import { SignedInMoment } from '../features/signedIn/SignedInMoment.tsx';
 import { TerminalButton, TerminalDrawer } from '../features/terminal/Terminal.tsx';
 import { RepoOverride, useApp, useView } from '../state/app.tsx';
 import { desktop } from '../state/desktop.ts';
@@ -273,6 +274,7 @@ export function Shell() {
       {api.role === 'desktop' && settingsPage !== 'remote' && <RemoteOverlay />}
       {!firstRun && !entrance && settings?.onboarded === true && <CrashReportPrompt />}
       {entrance && <WorkspaceEntrance workspace={windowFrame} onDone={endEntrance} />}
+      <SignedInMoment />
       <UpdatePrompt />
       <QuitModal />
       {toast}

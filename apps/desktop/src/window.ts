@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_NAME } from '@aieditor/shared';
-import { BrowserWindow, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron';
 import {
   hasControlsOverlay,
   LIGHT_WINDOW_BACKGROUND,
@@ -9,6 +9,7 @@ import {
   WINDOW_BACKGROUND,
   windowChrome,
 } from './chrome.ts';
+import { bringForward } from './forward.ts';
 import { isSameOrigin } from './navigation.ts';
 import { observePreview } from './previewFeedback.ts';
 import { createWindowRecovery } from './windowRecovery.ts';
@@ -62,6 +63,12 @@ export function showWindow(): void {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/** `desktop:comeForward`: something the person waits for elsewhere has arrived here. */
+export function comeForward(): void {
+  const window = currentWindow();
+  if (window) bringForward(window, app, process.platform);
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { PreviewDriver } from '@aieditor/shared';
 import type { DaemonContext } from '../core/context.ts';
 import type { Router } from '../core/router.ts';
+import { type AccountDeps, registerAccount } from './account/index.ts';
 import { registerAgents } from './agents/index.ts';
 import { registerAutomations } from './automations/index.ts';
 import { registerConnectors } from './connectors/index.ts';
@@ -28,7 +29,8 @@ export function registerModules(
   ctx: DaemonContext,
   preview?: PreviewDriver,
   connect?: RemoteModuleOptions['connect'],
-): { stopRemote: () => Promise<void> } {
+  account?: AccountDeps,
+): Record<'stopRemote' | 'stopAccount', () => Promise<void>> {
   registerRepos(router, ctx);
   registerGit(router, ctx);
   registerFs(router, ctx);
@@ -59,5 +61,6 @@ export function registerModules(
   registerSkills(router, ctx);
   registerKnowledge(router, ctx, { connectors: connectors.list });
   registerSettings(router, ctx);
-  return { stopRemote };
+  const stopAccount = registerAccount(router, ctx, account);
+  return { stopRemote, stopAccount };
 }

@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 import { useMedia } from '../../design/hooks/useMedia.ts';
-import { clamp, markCamera, points } from './markGeometry.ts';
+import { clamp, markCamera, points } from '../../design/markGeometry.ts';
 
 const DURATION = 1850;
 const GATHER = 710;

@@ -4,6 +4,7 @@ export type { ConnectChannel, ConnectIdentity } from './connect.ts';
 export * from './connectAccess.ts';
 export * from './connectContent.ts';
 export * from './connectPairing.ts';
+export * from './domain/account.ts';
 export * from './domain/agents.ts';
 export * from './domain/approvals.ts';
 export * from './domain/automations.ts';

@@ -16,14 +16,15 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 
 | File | Owns / key exports |
 |---|---|
-| `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, `requestDaemonShutdown`, `stopDaemon`. |
+| `src/daemon.ts` | The one daemon utility process: `startDaemon`, env, whether it may keep the account on disk (installed app only), `requestDaemonShutdown`, `stopDaemon`. |
 | `src/preview.ts`, `src/previewPage.ts`, `src/previewFeedback.ts` | `dev_preview` on the visible dev-server iframe. The main process checks the frame against daemon-approved proxy origins and captures its viewport. The child page receives only individual selector steps. Navigation status and temporary target markers live in the parent. Markers are removed before the action is checked again or the viewport is captured. |
 | `src/crashIpc.ts` | Crash report messages from the window, accepted only from the app's own page; `registerCrashIpc`. |
 | `src/supervisor.ts` | Ready handshake, restart after a crash (same port, at most 3 in 10 minutes) and the exit line in `daemon.log`; `DaemonSupervisor`. |
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/windowRecovery.ts` | Whether to load the UI again after its process ended (at most 3 times in a minute); `createWindowRecovery`. |
 | `src/chrome.ts` | Pure window chrome per platform: `windowChrome` (macOS hidden-inset title bar; Windows/Linux no title bar, native buttons as an overlay on the UI's top bar), `parseOverlayColors` for the renderer's colours. |
-| `src/navigation.ts` | `isSameOrigin` for the window navigation policy. |
+| `src/navigation.ts` | `isSameOrigin` for the window navigation policy, `isHttps` for what may open in the browser. |
+| `src/forward.ts` | `bringForward`: the window to the front when something arrives that the person waits for elsewhere. Kept back by the system, its icon asks once. |
 | `src/ipc.ts` | Main side of every `desktop:*` channel; `registerIpc` connects the preload bridge to native operations. |
 | `src/appearance.ts` | Per-user appearance storage in Electron's `userData` directory. |
 | `src/menu.ts` | Native application menu; `installMenu` sends settings/update/quit actions. Not drawn on Windows/Linux (no title bar): installed there for its accelerators only. |
@@ -33,7 +34,7 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | `src/storeUpdate.ts`, `store/Program.cs` | Microsoft Store checks and user-requested installation via Windows.Services.Store. |
 | `src/install.ts` | Ordered update installation/recovery and macOS Squirrel staging; `createInstaller`, `squirrelStage`. |
 | `src/updateReplay.ts` | Prevents a replayed update state from overtaking a live event; `createUpdateReplayGate`. |
-| `src/connectVault.ts` | Seals and opens the daemon’s Connect account and phone keys with Electron safeStorage over private utility IPC. Refuses when the system has no protected storage (some Linux desktops). |
+| `src/connectVault.ts` | Seals and opens the daemon’s Connect record (account and phone keys) and its account session with Electron safeStorage over private utility IPC. Each kind has its own prefix inside the seal, so one never opens as the other. Refuses when the system has no protected storage (some Linux desktops). |
 | `src/keepAwake.ts` | The idle-sleep blocker while remote access is on or a Connect phone is paired; `createKeepAwake`. |
 | `src/loginItem.ts` | Opens the installed app at login while remote access is on (D78); `createOpenAtLogin`. |
 | `src/legacyData.ts` | One-time pre-rename user-data directory adoption; `adoptLegacyData`. |

@@ -1,0 +1,16 @@
+/* Two lines in every state, so nothing below moves when one without a hint comes. */
+.account-surface .settings-row{min-height:calc(var(--s3)*2 + 3.2em);flex-wrap:nowrap}
+.account-surface:focus{outline:0}
+.account-surface:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.account-surface b{display:block;min-width:0}
+.account-address{display:block}
+.account-actions{display:flex;justify-content:flex-end;gap:var(--s2);flex:none}
+.account-actions .btn{min-width:92px;justify-content:center}
+/* A hint takes two lines here. */
+@container (max-width:640px){
+  .account-surface .settings-row{min-height:calc(var(--s3)*2 + 4.7em)}
+}
+@container (max-width:460px){
+  .account-surface .settings-row{flex-wrap:wrap}
+  .account-surface .settings-row>.grow{flex-basis:100%}
+}

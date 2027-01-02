@@ -12,7 +12,7 @@ import { CloudflareProvider } from './cloudflare.ts';
 import { type ConnectDeps, ConnectService } from './connect.ts';
 
 export type { ConnectDeps } from './connect.ts';
-export { type ConnectVault, connectVault } from './connectVault.ts';
+export { type ConnectVault, connectVault, type Sealer, type SealerPort, sealer } from './connectVault.ts';
 
 import { Devices } from './devices.ts';
 import { cloudflareScript, FakeRunner, tailscaleScript } from './fake.ts';

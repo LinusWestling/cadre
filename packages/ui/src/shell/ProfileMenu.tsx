@@ -1,6 +1,8 @@
 import { APP_NAME, ISSUE_REPORT_URL } from '@aieditor/shared';
 import { Icon } from '../design/Icon.tsx';
 import { Popover } from '../design/Popover.tsx';
+import { useAccount } from '../domains/account/data.ts';
+import { accountMenu } from '../domains/account/logic.ts';
 import { useDevices } from '../domains/remote/data.ts';
 import { QuickAppearance } from '../domains/settings/QuickAppearance.tsx';
 import { useApp } from '../state/app.tsx';
@@ -15,6 +17,8 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
   const devices = useDevices();
   // Offer pairing only once the list is known to be empty.
   const unpaired = !devices.loading && !devices.error && devices.list.length === 0;
+  const { flow, shown } = useAccount();
+  const account = shown && accountMenu(shown.row, shown.status);
   const ready = update.state === 'downloaded';
   const go = (action: () => void) => () => {
     onClose();
@@ -47,6 +51,24 @@ export function ProfileMenu({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="acct-sec acct-links">
+        {account && (
+          <button
+            type="button"
+            className="it"
+            onClick={go(() => {
+              overlays.openSettings('account');
+              if (account.starts) void flow.signIn();
+            })}
+            data-testid="account-item"
+          >
+            <Icon name="user" size="s" />
+            {account.address ? (
+              <bdi className="ell grow">{account.label}</bdi>
+            ) : (
+              <span className="grow">{account.label}</span>
+            )}
+          </button>
+        )}
         <button
           type="button"
           className="it"

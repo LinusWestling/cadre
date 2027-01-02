@@ -109,9 +109,11 @@ export function Modal({
 /**
  * Yes/no question: glyph tile, one paragraph, Cancel and the confirm button. While `busy` both
  * buttons are disabled and Escape / backdrop do nothing. Use confirmDisabled to keep Cancel available.
+ * `origin` as in `Modal`: `null` lays it over the whole window from inside something that scrolls.
  */
 export function ConfirmModal({
   title,
+  origin,
   body,
   glyph,
   glyphTone = 'accent',
@@ -125,6 +127,7 @@ export function ConfirmModal({
   confirmTestId,
 }: {
   title: ReactNode;
+  origin?: Origin | null | undefined;
   body: ReactNode;
   glyph?: string;
   glyphTone?: Exclude<GlyphTone, 'plain'>;
@@ -140,6 +143,7 @@ export function ConfirmModal({
   return (
     <Modal
       title={title}
+      origin={origin}
       glyph={glyph}
       glyphTone={glyphTone}
       size="s"

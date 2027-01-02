@@ -5,3 +5,7 @@ export function isSameOrigin(target: string, trustedOrigin: string): boolean {
     return false;
   }
 }
+
+export function isHttps(target: string): boolean {
+  return URL.canParse(target) && new URL(target).protocol === 'https:';
+}

@@ -3,13 +3,15 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
+import { useAccount } from '../../domains/account/data.ts';
 import { PrivacySettings } from '../../domains/settings/PrivacySettings.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import { overlays, useOverlays } from '../../state/overlays.ts';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection } from '../../state/settingsSections.ts';
+import { type SettingsSection, settingsGroups, settingsName } from '../../state/settingsSections.ts';
 import { useUpdate } from '../../state/update.ts';
+import { AccountSettings } from './AccountSettings.tsx';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { IntegrationsSettings } from './IntegrationsSettings.tsx';
@@ -23,6 +25,31 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   const update = useUpdate();
   const open = settings !== null;
   const scroll = useRef<HTMLDivElement>(null);
+  const onAccount = settings === 'account';
+  const account = useAccount(open);
+  // The quietest place to ask whether this app has accounts: somebody opened Settings, or this section of it.
+  const { flow } = account;
+  useEffect(() => {
+    if (api.role !== 'device') flow.visit(!open ? null : onAccount ? 'account' : 'other');
+  }, [api, flow, open, onAccount]);
+  useEffect(() => () => flow.visit(null), [flow]);
+  const gone = useRef(false);
+  const leaves = onAccount ? account.gone : undefined;
+  useEffect(() => {
+    if (!leaves) return;
+    gone.current = leaves === 'agents';
+    overlays.insteadOfSettings(leaves === 'agents' ? 'agents' : null);
+  }, [leaves]);
+  // The section took the keyboard with it. Of these two, the one on the screen has it then.
+  const nav = useRef<HTMLElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (onAccount || !gone.current) return;
+    gone.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    nav.current?.querySelector<HTMLElement>('[aria-current=page]')?.focus();
+    picker.current?.focus();
+  }, [onAccount]);
   useEffect(() => {
     if (settings && scroll.current) scroll.current.scrollTop = 0;
   }, [settings]);
@@ -42,8 +69,10 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     return () => window.removeEventListener('keydown', on);
   }, [open]);
   if (!settings) return null;
-  const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
+  const groups = settingsGroups(!!account.shown);
+  const title = onAccount && !account.shown ? undefined : settingsName(settings);
   const body = {
+    account: account.shown && <AccountSettings {...account.shown} flow={account.flow} />,
     appearance: <ThemeControl />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
@@ -70,8 +99,8 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     <>
       <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
-        <nav className="settings-nav-list" aria-label="Settings sections">
-          {SETTINGS_GROUPS.map(({ label, sections }) => (
+        <nav ref={nav} className="settings-nav-list" aria-label="Settings sections">
+          {groups.map(({ label, sections }) => (
             <div className="settings-nav-group" key={label}>
               <h3>{label}</h3>
               {sections.map(([id, icon, name]) => (
@@ -100,12 +129,15 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
             backLabel="Close settings"
             actions={
               <select
+                ref={picker}
                 className="in"
                 aria-label="Settings section"
                 value={settings}
                 onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
               >
-                {SETTINGS_GROUPS.map(({ label, sections }) => (
+                {/* Its link still waits for an answer, so nothing else is chosen either. */}
+                {title === undefined && <option value={settings} hidden />}
+                {groups.map(({ label, sections }) => (
                   <optgroup key={label} label={label}>
                     {sections.map(([id, , name]) => (
                       <option key={id} value={id}>
@@ -121,7 +153,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" data-section={settings} key={settings}>
             <header className="settings-hd">
-              <h2>{page?.[2]}</h2>
+              <h2>{title}</h2>
             </header>
             {body}
             <div className="settings-compact-version">{version}</div>

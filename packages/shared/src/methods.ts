@@ -12,6 +12,7 @@
  * Methods without a handler answer `not_implemented`.
  */
 import type { z } from 'zod';
+import { accountMethods } from './methods/account.ts';
 import { appMethods } from './methods/app.ts';
 import { approvalMethods } from './methods/approvals.ts';
 import { automationMethods } from './methods/automations.ts';
@@ -36,6 +37,7 @@ export type { Access, MethodDef } from './methods/def.ts';
 
 export const METHODS = {
   ...appMethods,
+  ...accountMethods,
   ...automationMethods,
   ...repoMethods,
   ...gitMethods,

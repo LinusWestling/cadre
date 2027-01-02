@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSameOrigin } from './navigation.ts';
+import { isHttps, isSameOrigin } from './navigation.ts';
 
 const trusted = 'http://127.0.0.1:4870';
 
@@ -24,4 +24,10 @@ describe('isSameOrigin', () => {
     expect(isSameOrigin('not a URL', trusted)).toBe(false);
     expect(isSameOrigin(trusted, 'not a URL')).toBe(false);
   });
+});
+
+it('knows an https address from everything else that the system could open', () => {
+  expect(isHttps('https://account.example.test/login?x=1')).toBe(true);
+  for (const other of ['http://example.test', 'file:///etc/hosts', 'javascript:alert(1)', 'smb://x', 'x', ''])
+    expect(isHttps(other), other).toBe(false);
 });

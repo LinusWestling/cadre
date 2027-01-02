@@ -13,6 +13,7 @@ import type { DaemonContext } from './core/context.ts';
 import { EventBus } from './core/events.ts';
 import { createLogger, daemonLogFile } from './core/log.ts';
 import { Router } from './core/router.ts';
+import type { AccountDeps } from './modules/account/index.ts';
 import { subagentHistory } from './modules/agents/index.ts';
 import { registerModules } from './modules/index.ts';
 import type { ConnectDeps } from './modules/remote/index.ts';
@@ -34,6 +35,8 @@ export interface RunningDaemon {
 export interface DaemonHost {
   /** The managed relay. Only a host that can protect its keys supplies this. */
   connect?: ConnectDeps;
+  /** The optional account. Only a host with a window and protected storage supplies this. */
+  account?: AccountDeps;
   preview?: PreviewDriver;
   /** Remote access started needing, or stopped needing, an awake computer (D47). */
   keepAwake(on: boolean): void;
@@ -110,11 +113,12 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
   router.register('app.info', (_p, caller) =>
     appInfo(caller.role, caller.connect ? auth.devices.access?.(caller.deviceId) : undefined),
   );
-  const { stopRemote } = registerModules(
+  const { stopRemote, stopAccount } = registerModules(
     router,
     ctx,
     host?.preview,
     host?.connect ? { ...host.connect, accept: (socket) => ws.connect(socket) } : undefined,
+    host?.account,
   );
 
   const appInfo = (role: 'desktop' | 'device', connect?: ConnectAccess) => ({
@@ -172,8 +176,11 @@ export async function startDaemon(config: DaemonConfig, host?: DaemonHost): Prom
       const remoteStopped = stopRemote().catch((e) =>
         log.warn('stopping remote access failed', { error: String(e) }),
       );
+      const accountStopped = stopAccount().catch((e) =>
+        log.warn('stopping the account failed', { error: String(e) }),
+      );
       await sessions.stopAll().catch((e) => log.error('stopping sessions failed', { error: String(e) }));
-      await remoteStopped;
+      await Promise.all([remoteStopped, accountStopped]);
       for (const hook of ctx.onStop.splice(0)) {
         try {
           await hook();
