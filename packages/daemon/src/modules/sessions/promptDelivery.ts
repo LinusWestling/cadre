@@ -722,7 +722,7 @@ export class PromptDelivery {
         }
         const delivery =
           err instanceof RpcFailure
-            ? (err.data as { gate?: string; delivery?: string } | undefined)
+            ? (err.data as { gate?: string; delivery?: string; beforeEnter?: boolean } | undefined)
             : undefined;
         if (
           delivery?.gate ||
@@ -735,7 +735,7 @@ export class PromptDelivery {
             (err.code === 'conflict' ||
               err.code === 'bad_request' ||
               delivery?.gate === 'dialog-after-paste');
-          if (canRetry) restoreNotes();
+          if (canRetry || delivery?.beforeEnter) restoreNotes();
           if (waiting) this.#mark(e, waiting, canRetry ? 'not-sent' : 'unconfirmed');
           this.#system(e, 'error', err.message, canRetry ? 'prompt-not-sent' : 'prompt-delivery-error');
           return;

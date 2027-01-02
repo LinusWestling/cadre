@@ -92,6 +92,7 @@ async function rig(
     },
     timing: {
       settleMs: 5,
+      imagesMs: 80,
       confirmMs: 300,
       commandConfirmMs: 100,
       queueMs: 3000,
@@ -670,6 +671,160 @@ describe('prompt delivery through the gate', () => {
       };
       return taken;
     }
+
+    it('keeps an unseen image at the head past the slow-read threshold without pressing Enter', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const taken = readsSlowly(r, 650);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await tick(450);
+      expect(r.pty.written).not.toContain(ENTER);
+      expect((await r.session.attention()).queued).toBeTruthy();
+      await sent;
+      expect(taken.count).toBe(1);
+      expect((await r.session.attention()).queued).toBeNull();
+    });
+
+    it('holds a rapid follow-up behind an image while the running turn ends', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const hook = (prompt: string) =>
+        r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt }, signal());
+      await hook('first');
+      const sent = r.session.prompt('look', 'desktop', { ...hooks, itemId: 'image', whileWorking: 'queue' });
+      const next = r.session.prompt('next', 'desktop', { itemId: 'next', whileWorking: 'queue' });
+      await until(() => r.pty.written.some((w) => w.startsWith(PASTE_START)));
+      await tick(160);
+      await r.session.onHook({ hook_event_name: 'Stop' }, signal());
+      expect(r.pty.written).not.toContain(ENTER);
+      expect(r.pty.written.some((w) => w.includes('next'))).toBe(false);
+      r.pty.emit(tui({ input: SHOWN }));
+      await until(() => r.pty.written.includes(ENTER));
+      r.pty.emit(tui());
+      await hook(`${SHOWN}\nAttached image:`);
+      await until(() => r.pty.written.filter((w) => w === ENTER).length === 2);
+      await hook('next');
+      await Promise.all([sent, next]);
+      expect(r.pty.written.filter((w) => w.startsWith(PASTE_START))).toHaveLength(2);
+    });
+
+    it('interrupts a running turn and keeps a cancelled paste out of the follow-up', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      await r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt: 'first' }, signal());
+      const sent = r.session.prompt('look', 'desktop', { ...hooks, itemId: 'img', whileWorking: 'queue' });
+      const stopped = expect(sent).rejects.toMatchObject({ cancelled: true });
+      await tick(270);
+      expect((await r.session.attention()).queued).toBeTruthy();
+      await r.session.cancel();
+      await stopped;
+      expect(r.pty.written.filter((w) => w === '\x1b')).toHaveLength(1);
+      const next = expect(r.session.prompt('next', 'desktop')).rejects.toMatchObject({
+        data: { gate: 'draft' },
+      });
+      await tick(100);
+      r.pty.emit(tui({ input: SHOWN }));
+      await next;
+      expect(r.pty.written.some((w) => w.includes('next'))).toBe(false);
+      expect(r.pty.written).not.toContain(ENTER);
+    });
+
+    it('waits through an approval while reading an image', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.pty.written.some((w) => w.startsWith(PASTE_START)));
+      r.session.gate.permissions.add('approval');
+      r.pty.emit(tui({ input: SHOWN }));
+      await tick(160);
+      expect(r.pty.written).not.toContain(ENTER);
+      r.session.gate.permissions.clear();
+      await until(() => r.pty.written.includes(ENTER));
+      r.pty.emit(tui());
+      await sent;
+    });
+
+    it('allows a verified dialog answer while a slow image blocks automatic Enter', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.session.gate.injecting === 'reading-images');
+      r.pty.emit(tui({ dialog: [' Project name?', ' Name:', ' Tab to move · Esc to cancel'] }));
+      const dialog = (await r.session.attention()).dialog;
+      expect(dialog?.reply?.context).toContain('Project name?');
+      await r.session.answerDialog(dialog!.reply!.id, { text: 'n' });
+      r.pty.emit(tui({ input: SHOWN }));
+      await tick(100);
+      expect(r.pty.written).not.toContain(ENTER);
+      await until(() => r.pty.written.includes(ENTER));
+      r.pty.emit(tui());
+      await sent;
+    });
+
+    it('allows retry if Claude exits before Enter', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.pty.written.some((w) => w.startsWith(PASTE_START)));
+      r.pty.exit(1);
+      await expect(sent).rejects.toMatchObject({ code: 'conflict', data: { beforeEnter: true } });
+      expect(r.pty.written).not.toContain(ENTER);
+    });
+
+    it('tracks two pictures with the same caption in Enter order', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const hook = (prompt: string) =>
+        r.session.onHook({ hook_event_name: 'UserPromptSubmit', prompt }, signal());
+      await hook('first');
+      const started: string[] = [];
+      r.pty.onWrite = (w) => {
+        if (w.startsWith(PASTE_START)) r.pty.emit(tui({ input: SHOWN }));
+        if (w === ENTER) r.pty.emit(tui());
+      };
+      const pending = ['a', 'b'].map((itemId) =>
+        r.session.prompt('look', 'desktop', {
+          itemId,
+          whileWorking: 'queue',
+          onStart: () => started.push(itemId),
+          images: [{ ...image, path: `/data/${itemId}.png` }],
+        } as unknown as Parameters<NativeSession['prompt']>[2]),
+      );
+      await until(() => r.pty.written.filter((w) => w === ENTER).length === 2);
+      await hook('[Image #1] look Attached image:');
+      expect(started).toEqual(['a']);
+      await hook('[Image #2] look Attached image:');
+      await Promise.all(pending);
+      expect(started).toEqual(['a', 'b']);
+    });
+
+    it('cancels the next send cleanly while the previous image is still arriving', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const first = expect(r.session.prompt('look', 'desktop', hooks)).rejects.toMatchObject({
+        cancelled: true,
+      });
+      await until(() => r.session.gate.injecting === 'reading-images');
+      await r.session.cancel();
+      await first;
+      const next = expect(r.session.prompt('next', 'desktop')).rejects.toMatchObject({ cancelled: true });
+      await tick(100);
+      await r.session.cancel();
+      await next;
+      expect(r.pty.written).not.toContain(ENTER);
+    });
+
+    it('does not submit a late image after Stop', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.pty.written.some((w) => w.startsWith(PASTE_START)));
+      await tick(170);
+      await r.session.cancel();
+      r.pty.emit(tui({ input: SHOWN }));
+      await expect(sent).rejects.toMatchObject({ cancelled: true });
+      expect(r.pty.written).not.toContain(ENTER);
+    });
 
     it('presses Enter only once Claude has read the image', async () => {
       const r = await rig({ claudeEchoes: false });

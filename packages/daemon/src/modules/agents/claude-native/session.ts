@@ -333,6 +333,7 @@ export class NativeSession implements BackendSession, HookTarget {
           // xterm.js answers claude's terminal queries through the same channel: not typing.
           if (!isTerminalReport(data)) {
             this.#attention.resetDraft();
+            this.gate.keyboardRevision++;
             this.gate.lastKeyboardAt = Date.now();
           }
           // Esc / Ctrl-C interrupt a turn, and Claude fires no Stop hook for that.
@@ -398,7 +399,11 @@ export class NativeSession implements BackendSession, HookTarget {
     this.gate.lastKeyboardAt = Date.now();
     this.#requirePty().write(data);
     this.#declinedTrust = declined;
-    if (editing) void this.#waitForEditor(false);
+    if (editing) {
+      // The editor now belongs to the user. Never submit the returned draft as an image paste.
+      this.gate.keyboardRevision++;
+      void this.#waitForEditor(false);
+    }
     if (data === '\x1b') void this.#interrupts.watch();
   }
 

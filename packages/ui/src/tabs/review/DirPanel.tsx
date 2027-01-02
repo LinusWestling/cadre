@@ -1,8 +1,8 @@
-import type { FileEntry } from '@aieditor/shared';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Icon } from '../../design/Icon.tsx';
+import { useDirectory } from '../../domains/git/data.ts';
 import { useApp } from '../../state/app.tsx';
-import { withIgnoreLine } from './gitignore.ts';
+import { addIgnoreLine } from './gitignore.ts';
 
 /**
  * Selecting an untracked directory row (`app/`): a nested Git repository gets "open it" / "ignore it";
@@ -18,23 +18,12 @@ export function DirPanel({
   onChanged: () => void;
 }) {
   const { api, repo, setRepo, toast } = useApp();
-  const [files, setFiles] = useState<FileEntry[] | null>(null);
+
   const [busy, setBusy] = useState(false);
   const desktop = api.role === 'desktop';
   const dir = path.replace(/\/$/, '');
 
-  useEffect(() => {
-    if (nestedRepo || !repo) return;
-    let live = true;
-    setFiles(null);
-    api.call('fs.list', { repoId: repo.id, dir }).then(
-      (l) => live && setFiles(l),
-      () => live && setFiles([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, repo, dir, nestedRepo]);
+  const { data: files, error } = useDirectory(nestedRepo ? undefined : repo?.id, dir);
 
   const openAsRepo = async () => {
     if (!repo) return;
@@ -51,13 +40,8 @@ export function DirPanel({
     if (!repo) return;
     setBusy(true);
     try {
-      const cur = await api.call('fs.read', { repoId: repo.id, path: '.gitignore' }).then(
-        (f) => f.content,
-        () => '',
-      );
-      const next = withIgnoreLine(cur, path);
-      if (next !== null) await api.call('fs.write', { repoId: repo.id, path: '.gitignore', content: next });
-      toast(`Added ${path} to .gitignore`);
+      const added = await addIgnoreLine(api, repo.id, path);
+      toast(added ? `Added ${path} to .gitignore` : `${path} is already in .gitignore`);
       onChanged();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -72,7 +56,8 @@ export function DirPanel({
         <b className="mono">{path}</b>
         <span className="t3 sm">Untracked folder</span>
         <div className="files">
-          {files === null && <span className="t3 sm">Loading…</span>}
+          {error && <span role="alert">{error.message}</span>}
+          {!error && files === undefined && <span className="t3 sm">Loading…</span>}
           {files?.length === 0 && <span className="t3 sm">Empty.</span>}
           {files?.map((f) => (
             <div key={f.path} className="mono sm row dir-entry">

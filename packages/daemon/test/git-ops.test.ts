@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildPatch, parseDiff } from '../src/modules/git/diff.ts';
 import * as ops from '../src/modules/git/ops.ts';
+import { prepareUndo } from '../src/modules/git/undo.ts';
 import { newRepo, withRemote } from './support/git.ts';
 
 const FIVE = `${Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
@@ -183,6 +184,22 @@ describe('stage, unstage and discard', () => {
     });
   });
 
+  it('omits Undo when an edit lands between Git and the post-discard check', async () => {
+    const r = await newRepo({ 'f.txt': FIVE });
+    await r.write('f.txt', twoHunks);
+    const [file] = await ops.diffFiles(r.ref, { path: 'f.txt' });
+    const whole = await prepareUndo(r.dir, 'f.txt');
+    const partial = await prepareUndo(r.dir, 'f.txt', file!.hunks.slice(1));
+    expect(whole).toBeDefined();
+    expect(partial).toBeDefined();
+    await r.write('f.txt', FIVE.replace('line 28\n', 'line 28 changed\n'));
+    expect(await partial!()).toEqual(expect.any(String));
+    await r.write('f.txt', FIVE.replace('line 28\n', 'line 28 changed\n').replace('line 2\n', 'line x\n'));
+    expect(await partial!()).toBeUndefined();
+    await r.write('f.txt', FIVE.replace('line 2\n', 'line x\n'));
+    expect(await whole!()).toBeUndefined();
+  });
+
   it('discards one hunk, a whole file, an untracked file, and everything', async () => {
     const r = await newRepo({ 'f.txt': FIVE, 'g.txt': 'g\n' });
     await r.write('f.txt', twoHunks);
@@ -191,6 +208,7 @@ describe('stage, unstage and discard', () => {
       { path: 'f.txt', hunkIds: [file?.hunks[0]?.id as string] },
     ]);
     expect(res.ok).toBe(true);
+    expect(res.undoVersion).toEqual(expect.any(String));
     expect(await readFile(path.join(r.dir, 'f.txt'), 'utf8')).toBe(
       FIVE.replace('line 28\n', 'line 28 changed\n'),
     );

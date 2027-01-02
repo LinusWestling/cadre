@@ -1,14 +1,17 @@
 import { APP_NAME } from '@aieditor/shared';
-
 import { describe, expect, it } from 'vitest';
+import { deferred } from '../../../test/support/deferred.ts';
 import {
   clearDraft,
   clearSentDraft,
   type DraftStorage,
   firstQuestionDraftKey,
+  imageError,
   newDraftKey,
   prepareFirstQuestion,
+  prepareImages,
   prepareIntegrationDraft,
+  preparingImages,
   readDraft,
   readDraftImages,
   recoverDraft,
@@ -282,4 +285,33 @@ it('keeps an integration setup separate when another draft opens before its send
 it('reads an older draft with the lines the composer shows, so caret offsets match', () => {
   const s = { getItem: () => 'a\u2028\nbc', setItem() {}, removeItem() {} };
   expect(readDraft('older', s)).toBe('a\nbc');
+});
+
+it('holds every image read through a draft move and ignores a late result after discard', async () => {
+  const s = mem();
+  const a = deferred<{ mimeType: 'image/png'; data: string }>();
+  const b = deferred<{ mimeType: 'image/png'; data: string }>();
+  const first = prepareImages('moving', [a.promise]);
+  const second = prepareImages('moving', [b.promise]);
+  expect(preparingImages('moving')).toBe(2);
+  expect(switchDraft('moving', 'destination', 'caption', s).moved).toBe(true);
+  expect(preparingImages('moving')).toBe(0);
+  expect(switchDraft('other', 'destination', 'other', s).moved).toBe(false);
+  a.resolve({ mimeType: 'image/png', data: 'a' });
+  await first;
+  expect(preparingImages('destination')).toBe(1);
+  expect(readDraftImages('destination')).toHaveLength(1);
+  clearDraft('destination', s);
+  b.resolve({ mimeType: 'image/png', data: 'b' });
+  await second;
+  expect(preparingImages('destination')).toBe(0);
+  expect(readDraftImages('destination')).toHaveLength(0);
+});
+
+it('unblocks a failed read and reports it on its own draft', async () => {
+  await prepareImages('failed', [Promise.reject(new Error('decode'))]);
+  expect(preparingImages('failed')).toBe(0);
+  expect(imageError('failed')).toContain('could not be read');
+  clearDraft('failed');
+  expect(imageError('failed')).toBe('');
 });

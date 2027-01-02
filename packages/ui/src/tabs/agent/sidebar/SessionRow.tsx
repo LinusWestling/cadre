@@ -306,6 +306,7 @@ export function SessionRow({
             }}
             aria-keyshortcuts={folds ? 'Delete ArrowLeft ArrowRight' : 'Delete'}
             data-testid="session-row"
+            data-session-id={s.id}
             data-picked={picking ? String(isPicked) : undefined}
             data-archived={s.archived ? 'true' : undefined}
             data-child={kid ? 'true' : undefined}

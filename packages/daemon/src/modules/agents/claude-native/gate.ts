@@ -400,8 +400,11 @@ export class GateError extends Error {
 export class GateState {
   ready = false;
   exited = false;
-  injecting = false;
+  /** While reading images the prompt owns the paste, but a verified dialog can still take an answer. */
+  injecting: boolean | 'reading-images' = false;
   lastKeyboardAt = 0;
+  /** A verified dialog reply also needs a quiet period, but only real keys relinquish our paste. */
+  keyboardRevision = 0;
   readonly permissions = new Set<string>();
   readonly elicitations = new Set<string>();
   /** tool_use_id → tool name, for AskUserQuestion / ExitPlanMode between Pre and PostToolUse. */
@@ -462,13 +465,21 @@ export class GateState {
 /** Whitespace-insensitive compare used to match our paste against the UserPromptSubmit prompt. */
 export function promptMatches(sent: string, hookPrompt: string): boolean {
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-  // Claude takes the image paths out and puts `[Image #1]` in front.
-  const images = hasImages(sent);
-  const a = norm(images ? sent.replace(IMAGE_PATHS, '$1') : sent);
-  const b = norm(images ? hookPrompt.replace(/\[Image #\d+\]/g, '') : hookPrompt);
-  if (!a || !b) return false;
-  if (b.includes(a)) return true;
-  // Long pastes may reach the hook collapsed or with the typed lead line in front.
-  const head = a.slice(0, 64);
-  return b.includes(head) || /\[Pasted text #\d+/.test(b);
+  const a = norm(sent);
+  const raw = norm(hookPrompt);
+  if (!a || !raw) return false;
+  if (a === raw) return true;
+  const b = raw.startsWith(LONG_PASTE_LEAD) ? raw.slice(LONG_PASTE_LEAD.length) : raw;
+  if (b === a) return true;
+  // A collapsed paste must have our typed lead and be the entire remainder.
+  const collapsed = (s: string) =>
+    raw !== b && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/.test(s) && !!planInjection(sent).lead;
+  if (!hasImages(sent)) return collapsed(b);
+  const tokens = b.match(/^(?:\[Image #\d+\]\s*)+/)?.[0];
+  const paths = sent.match(IMAGE_PATHS)?.[0].trim().split('\n').slice(1);
+  if (!tokens || !paths || tokens.split('[').length - 1 !== paths.length) return false;
+  const rest = norm(b.slice(tokens.length));
+  if (rest === norm(sent.replace(IMAGE_PATHS, '$1'))) return true;
+  const label = paths.length === 1 ? ' Attached image:' : ' Attached images:';
+  return collapsed(rest.endsWith(label) ? rest.slice(0, -label.length) : rest);
 }

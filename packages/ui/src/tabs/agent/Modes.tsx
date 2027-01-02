@@ -4,10 +4,14 @@ import {
   type ApprovalMode,
   PROVIDERS,
   type ProviderId,
+  type SessionSummary,
 } from '@aieditor/shared';
+import { useState, useSyncExternalStore } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { Modal } from '../../design/Modal.tsx';
 import { Menu, type MenuItem } from '../../design/Popover.tsx';
+import { rememberMode } from '../../domains/agents/picks.ts';
+import type { SessionActions } from '../../domains/sessions/data.ts';
 import { MODE_ORDER, MODES } from '../../domains/sessions/logic.ts';
 import { useDefaultMode } from '../../domains/settings/data.ts';
 import { overlays } from '../../state/overlays.ts';
@@ -192,4 +196,55 @@ export function YoloConfirm({
       </div>
     </Modal>
   );
+}
+
+// A change outlives either view. Opening a different chat must leave its controls usable.
+const pending = new Set<string>();
+const listeners = new Set<() => void>();
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+  };
+}
+function notifyModes() {
+  for (const f of listeners) f();
+}
+
+export function useSessionMode(
+  s: SessionSummary,
+  info: AgentBackendInfo | undefined,
+  actions: SessionActions,
+) {
+  const modePending = useSyncExternalStore(
+    subscribe,
+    () => pending.has(s.id),
+    () => false,
+  );
+  const [ask, setAsk] = useState(false);
+  const setMode = async (mode: ApprovalMode, confirmYolo = false) => {
+    if (pending.has(s.id)) return;
+    if (mode === 'yolo' && !confirmYolo) return setAsk(true);
+    pending.add(s.id);
+    notifyModes();
+    try {
+      if (await actions.setMode(mode, { confirmYolo })) rememberMode(s.provider, mode);
+    } finally {
+      pending.delete(s.id);
+      notifyModes();
+    }
+  };
+  const confirmation = ask && (
+    <YoloConfirm
+      title={s.title}
+      provider={s.provider}
+      native={info?.modes.find((m) => m.mode === 'yolo')?.native}
+      onCancel={() => setAsk(false)}
+      onConfirm={() => {
+        setAsk(false);
+        void setMode('yolo', true);
+      }}
+    />
+  );
+  return { modePending, setMode, confirmation };
 }

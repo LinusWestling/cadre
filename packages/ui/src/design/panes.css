@@ -8,3 +8,5 @@
 /* A view animation must not clear the skin colour or briefly unblur the wallpaper. */
 .workspace-pane{background-color:var(--glass)!important;backdrop-filter:var(--skin-filter)!important}
 .pane-siblings{display:contents}
+/* The same window stays solid until the workspace or onboarding mounts. */
+.win.app.startup{background:var(--skin-base)}

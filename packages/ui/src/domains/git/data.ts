@@ -234,3 +234,7 @@ export function useCommitFiles(compare: CommitPair | null) {
   const { repo } = useApp();
   return useRpc('git.diffList', repo && compare ? { repoId: repo.id, compare } : null);
 }
+
+export function useDirectory(repoId: string | undefined, dir: string) {
+  return useRpc('fs.list', repoId ? { repoId, dir } : null);
+}

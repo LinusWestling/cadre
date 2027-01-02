@@ -1,6 +1,5 @@
-import type { TerminalInfo, WorktreeInfo } from '@aieditor/shared';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useEvent } from '../../api/hooks.ts';
+import type { TerminalInfo } from '@aieditor/shared';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { IconButton } from '../../design/controls.tsx';
 import { useDragResize } from '../../design/hooks/useDragResize.ts';
 import { useFocusReturn } from '../../design/hooks/useFocusReturn.ts';
@@ -10,6 +9,8 @@ import { Empty } from '../../design/layout.tsx';
 import { reducedMotion } from '../../design/motion.ts';
 import { Pane, Panes } from '../../design/Pane.tsx';
 import { Menu } from '../../design/Popover.tsx';
+import { useWorktrees } from '../../domains/git/worktrees.ts';
+import { useDrawerShells } from '../../domains/terminal/data.ts';
 import { useApp } from '../../state/app.tsx';
 import type { TerminalRunDetail } from '../../state/terminalLink.ts';
 import { releaseAfterClose } from './drawer.ts';
@@ -57,37 +58,30 @@ export function TerminalButton() {
   );
 }
 
-interface Checkout {
-  path: string;
-  label: string;
-}
-
 export function TerminalDrawer() {
   const { api, repo, toast, conn } = useApp();
   const open = useDrawerOpen();
   useFocusReturn(open, '.term-drawer');
   const launchAttempt = useRef<object | undefined>(undefined);
-  const [launchFailure, setLaunchFailure] = useState<{ repoId: string; message: string }>();
-  const repoId = repo?.id;
-  const launchError = launchFailure?.repoId === repoId ? launchFailure?.message : undefined;
-  useEffect(() => {
-    setLaunchFailure((failure) => (failure?.repoId === repoId ? failure : undefined));
-    return () => {
-      launchAttempt.current = undefined;
-    };
-  }, [repoId]);
+  const [launchError, setLaunchFailure] = useState<string>();
   const [retained, retain] = useState(open);
-  const [shells, setShells] = useState<TerminalInfo[]>([]);
+  const desktop = api.role === 'desktop';
+  const { shells, loaded, loading, error, reload } = useDrawerShells(desktop ? (repo?.id ?? null) : null);
+  const { list: trees } = useWorktrees(desktop && repo?.kind === 'repo' && open ? repo.id : undefined);
+  const checkouts = repo
+    ? [
+        { path: repo.mainPath || repo.path, label: 'main checkout' },
+        ...trees.filter((w) => !w.isMain).map((w) => ({ path: w.path, label: `wt/${basename(w.path)}` })),
+      ]
+    : [];
   const [active, setActive] = useState<string | null>(null);
   const selectShell = useCallback((id: string) => {
     launchAttempt.current = undefined;
     setLaunchFailure(undefined);
     setActive(id);
   }, []);
-  const [checkouts, setCheckouts] = useState<Checkout[]>([]);
   /** The "New shell" button while its checkout picker is open. */
   const [picking, setPicking] = useState<HTMLElement | null>(null);
-  const desktop = api.role === 'desktop';
   /** Height the user dragged to, remembered across launches (0: the CSS default). */
   const resize = useDragResize({
     initial: () => readPref(HEIGHT_KEY, 0, (raw) => Math.max(0, Number(raw) || 0)),
@@ -99,7 +93,7 @@ export function TerminalDrawer() {
   const height = resize.size || null;
   const closePick = useCallback(() => setPicking(null), []);
   /** A run request is opening its own shell: the first-open effect must not add a default one. */
-  const running = useRef(false);
+  const running = useRef<object | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   /** The shells listed now, for requests to show one (they come from outside React). */
   const listed = useRef(shells);
@@ -118,44 +112,6 @@ export function TerminalDrawer() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [desktop]);
 
-  const refresh = useCallback(async () => {
-    if (!repo || !desktop || conn !== 'open') return [];
-    const list = (await api.call('terminal.list', { repoId: repo.id })).filter(
-      (t) => !t.sessionId && (t.alive || t.command),
-    );
-    setShells(list);
-    return list;
-  }, [api, repo, desktop, conn]);
-
-  // Checkouts of this repo: the main checkout plus linked worktrees (worktree.list, W4) when available.
-  useEffect(() => {
-    if (!repo || !desktop || conn !== 'open') return;
-    const main: Checkout = { path: repo.mainPath || repo.path, label: 'main checkout' };
-    api
-      .call('worktree.list', { repoId: repo.id })
-      .then((wts: WorktreeInfo[]) =>
-        setCheckouts([
-          main,
-          ...wts.filter((w) => !w.isMain).map((w) => ({ path: w.path, label: `wt/${basename(w.path)}` })),
-        ]),
-      )
-      // Until W4's worktree.list lands: branches checked out in linked worktrees (W1's git.branches).
-      .catch(() =>
-        api.call('git.branches', { repoId: repo.id }).then((bs) =>
-          setCheckouts([
-            main,
-            ...bs
-              .filter((b) => !b.remote && b.worktreePath && b.worktreePath !== main.path)
-              .map((b) => ({
-                path: b.worktreePath as string,
-                label: `wt/${basename(b.worktreePath as string)}`,
-              })),
-          ]),
-        ),
-      )
-      .catch(() => setCheckouts([main]));
-  }, [api, repo, desktop, conn]);
-
   /** Start a shell at the size the drawer will show it at (the open sequence itself: `openShell` in logic.ts). */
   const startShell = useCallback(
     (repoId: string, cwd?: string) =>
@@ -171,11 +127,14 @@ export function TerminalDrawer() {
   const openShell = useCallback(
     async (cwd?: string) => {
       if (!repo) return;
+      const attempt = {};
+      launchAttempt.current = attempt;
       try {
         const t = await startShell(repo.id, cwd);
-        setShells((s) => [...s.filter((x) => x.id !== t.id), t]);
-        selectShell(t.id);
+        if (launchAttempt.current === attempt && t.repoId === repo.id) selectShell(t.id);
       } catch (e) {
+        if (launchAttempt.current !== attempt) return;
+        if (!listed.current.length) setLaunchFailure((e as Error).message);
         toast((e as Error).message, 'error');
       }
     },
@@ -208,7 +167,7 @@ export function TerminalDrawer() {
       if (!d?.command.length || d.result) return;
       const attempt = {};
       launchAttempt.current = attempt;
-      running.current = true;
+      running.current = attempt;
       setLaunchFailure(undefined);
       if (d.reveal) drawer.set(true);
       d.result = api
@@ -221,50 +180,56 @@ export function TerminalDrawer() {
           ...measureGrid(root.current?.querySelector(SLOT)),
         })
         .then((terminal) => {
-          setShells((s) => [...s.filter((x) => x.id !== terminal.id), terminal]);
-          selectShell(terminal.id);
+          if (terminal.repoId === repo.id && launchAttempt.current === attempt) selectShell(terminal.id);
           return terminal;
         })
         .catch((error: Error) => {
-          if (d.reveal && launchAttempt.current === attempt)
-            setLaunchFailure({ repoId: repo.id, message: error.message });
+          if (d.reveal && launchAttempt.current === attempt) setLaunchFailure(error.message);
           throw error;
         })
         .finally(() => {
-          running.current = false;
+          if (running.current === attempt) running.current = undefined;
         });
     };
     window.addEventListener('app:terminal-run', onRun);
     return () => window.removeEventListener('app:terminal-run', onRun);
   }, [api, repo, desktop, conn, selectShell]);
 
-  // First open: show the existing shells, or start one in the main checkout.
-  useEffect(() => {
-    if (!open || !repo) return;
-    let live = true;
-    refresh().then((list) => {
-      if (!live) return;
-      if (list.length === 0 && !running.current && !launchError) void openShell();
-      else setActive((a) => (a && list.some((t) => t.id === a) ? a : (list[0]?.id ?? null)));
-    });
+  // Only an authoritative empty list on open should create a shell. Closing the last one hides
+  // the drawer. An error or a reconnect is never a request to create another shell.
+  const opened = useRef(false);
+  const hadShells = useRef(false);
+  // Keep the frame mounted across projects. The live list is already scoped to repo.id.
+  const repoId = repo?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a project change invalidates every pending selection
+  useLayoutEffect(() => {
+    opened.current = false;
+    hadShells.current = false;
+    setPicking(null);
+    setActive(null);
+    setLaunchFailure(undefined);
     return () => {
-      live = false;
+      launchAttempt.current = undefined;
+      running.current = undefined;
     };
-  }, [open, repo, refresh, openShell, launchError]);
-
-  useEvent('terminal.exit', (d) => {
-    setShells((s) => {
-      const terminal = s.find((t) => t.id === d.terminalId);
-      if (!terminal) return s;
-      if (terminal.command && d.exitCode !== null)
-        return s.map((t) => (t.id === d.terminalId ? { ...t, alive: false } : t));
-      const next = s.filter((t) => t.id !== d.terminalId);
-      setActive((a) => (a === d.terminalId ? (next[0]?.id ?? null) : a));
-      // The last shell closed (or exited): hide the drawer, like VS Code; ⌃` starts a new one.
-      if (next.length === 0 && !running.current) queueMicrotask(() => drawer.set(false));
-      return next;
-    });
-  });
+  }, [repoId]);
+  useEffect(() => {
+    if (!open) {
+      opened.current = false;
+      hadShells.current = false;
+      setLaunchFailure(undefined);
+      return;
+    }
+    if (!repo || !desktop || conn !== 'open' || !loaded || loading || error) return;
+    if (shells.length) {
+      hadShells.current = true;
+      setActive((a) => (shells.some((t) => t.id === a) ? a : (shells[0]?.id ?? null)));
+    } else if (!running.current && !launchError) {
+      if (hadShells.current) drawer.set(false);
+      else if (!opened.current) void openShell();
+    }
+    opened.current = true;
+  }, [open, repo, desktop, conn, loaded, loading, error, shells, launchError, openShell]);
 
   useEffect(() => {
     if (open) {
@@ -393,7 +358,17 @@ export function TerminalDrawer() {
               onClick={() => drawer.set(false)}
             />
           </div>
-          {launchError ? (
+          {error && !current ? (
+            <Empty
+              action={
+                <button type="button" className="btn sm" onClick={() => void reload().catch(() => {})}>
+                  Try again
+                </button>
+              }
+            >
+              {error.message}
+            </Empty>
+          ) : launchError ? (
             <Empty>{launchError}</Empty>
           ) : current ? (
             <XtermView key={current.id} terminalId={current.id} autoFocus />
