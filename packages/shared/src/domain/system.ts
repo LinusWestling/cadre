@@ -124,8 +124,17 @@ export function folderTrustChoices(dialog: NativeDialog | null | undefined) {
 /** Claude's flagged-prompt dialog offers an explicit model switch or a return to the editor. */
 export function flaggedPromptChoices(dialog: NativeDialog | null | undefined) {
   if (dialog?.options.length !== 2) return null;
-  const details = /^\s*[│|]?\s*Details:\s*`?\[([^\]\n]+)\]`?\s*[│|]?\s*$/im;
-  const category = details.exec(dialog.title ?? '')?.[1] ?? details.exec(dialog.reply?.context ?? '')?.[1];
+  // Inspect one terminal row at a time. Whitespace and borders belong to the row, not the label.
+  const rows = [dialog.title, dialog.reply?.context].join('\n').split('\n');
+  let category: string | undefined;
+  for (const row of rows) {
+    const label = row
+      .trim()
+      .replace(/^[│|]|[│|]$/g, '')
+      .trim();
+    category = /^Details:\s*`?\[([^\]]+)\]`?$/i.exec(label)?.[1]?.trim();
+    if (category) break;
+  }
   if (!category) return null;
   const edit = dialog.options.find((o) => /^Edit prompt and retry with \S/i.test(o.label));
   const switchModel = dialog.options.find((o) => /^Switch to \S/i.test(o.label));

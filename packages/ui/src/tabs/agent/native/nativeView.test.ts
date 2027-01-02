@@ -109,6 +109,8 @@ it('presents the flagged prompt with Claude’s exact choices, never as folder t
       reply: { id: 'reversed', context: 'Details: [cyber]' },
     }),
   ).toContain('Cybersecurity');
+  expect(show({ ...dialog, title: ' │ Details: [cyber]   │ ' })).toContain('Cybersecurity');
+  expect(show({ ...dialog, title: 'Details:\n[cyber]' })).toContain('Full prompt and keys');
   expect(show({ ...dialog, title: 'Choose a model' })).toContain('Full prompt and keys');
   expect(show({ ...dialog, options: dialog.options.map((o) => ({ ...o, selected: false })) })).toContain(
     'Full prompt and keys',
