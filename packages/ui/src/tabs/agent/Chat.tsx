@@ -15,7 +15,7 @@ import { Icon } from '../../design/Icon.tsx';
 import type { Origin } from '../../design/motion.ts';
 import { PaneContent, PaneSibling } from '../../design/Pane.tsx';
 import { ProviderDot } from '../../design/ProviderDot.tsx';
-import { useModels } from '../../domains/agents/data.ts';
+import { useAgents, useModels } from '../../domains/agents/data.ts';
 import { ModelControl } from '../../domains/agents/ModelControl.tsx';
 import type { DraftPreset } from '../../domains/agents/picks.ts';
 import { ConnectorOffer } from '../../domains/connectors/ConnectorOffer.tsx';
@@ -139,7 +139,8 @@ export function Chat({
     [s.origin, s.id, perms, items],
   );
   const linked = useMemo(() => linkAgentCalls(items, agents), [items, agents]);
-  const map = useAgentView(s, sessions, ownPerms);
+  const { byBackend } = useAgents();
+  const map = useAgentView(s, sessions, ownPerms, byBackend);
   const myPerms = ownPerms.filter((p) => p.sessionId === s.id || agentTitle.has(p.sessionId));
   const rows = useMemo(() => withoutAsked(linked, myPerms), [linked, myPerms]);
   const spawnReqs = useSpawnRequests(s.id);

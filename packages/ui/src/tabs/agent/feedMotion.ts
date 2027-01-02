@@ -1,10 +1,9 @@
-import { useLayoutEffect, useRef } from 'react';
+import { type RefObject, type UIEvent, useLayoutEffect, useRef } from 'react';
 import { reducedMotion, settle } from '../../design/motion.ts';
-import type { useStickToBottom } from './useStickToBottom.ts';
 
 type Frame<T> = { rows: Map<T, number>; scroll: number; height: number };
 
-/** A capped feed can drop its first row and append another without changing height.
+/** A capped feed can prepend a row and drop the last one without changing height.
  * Follow a surviving visible row, not the height of the whole list. */
 export function feedShift<T>(before: Frame<T>, after: Frame<T>) {
   let fallback = 0;
@@ -48,9 +47,16 @@ function markNew(row: HTMLElement, reduce: boolean) {
     });
 }
 
-// Run after the normal bottom pin. The real scrollbar is already at its destination.
+// The newest entry is at the top. The real scrollbar is already at its destination.
 // The clipped inner list carries the visual offset, never the scroller or its controls.
-export function useFeedMotion(pinned: ReturnType<typeof useStickToBottom>, active: boolean) {
+export function useFeedMotion(
+  pinned: {
+    scroller: RefObject<HTMLDivElement | null>;
+    following: boolean;
+    onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  },
+  active: boolean,
+) {
   const previous = useRef<(Frame<HTMLElement> & { size: number }) | undefined>(undefined);
   const motion = useRef<Animation | undefined>(undefined);
   const flow = useRef<HTMLDivElement>(null);
@@ -110,7 +116,7 @@ export function useFeedMotion(pinned: ReturnType<typeof useStickToBottom>, activ
     }
     const latest = new Map<string, string>();
     for (const row of before.rows.keys()) {
-      if (row.dataset.at) latest.set(row.dataset.owner!, row.dataset.at);
+      if (row.dataset.at && !latest.has(row.dataset.owner!)) latest.set(row.dataset.owner!, row.dataset.at);
     }
     for (const row of rows.keys()) {
       if (before.rows.has(row) || row.dataset.send) continue;

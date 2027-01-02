@@ -29,6 +29,24 @@ export function mapFamily(sessions: SessionSummary[], lead: string) {
   return { groups, branches: groups.flatMap(({ parent, workers }) => [parent, ...workers]) };
 }
 
+// A shared "Accounts: …" belongs in the heading. Never shorten an unrelated title or mutate the session.
+export function mapTitles(lead: SessionSummary, parents: SessionSummary[]) {
+  const match = /^([^:]+):\s+/.exec(parents[0]?.title ?? '');
+  const prefix = match?.[0];
+  const shared =
+    prefix &&
+    parents.length > 1 &&
+    parents.every((s) => s.title.startsWith(prefix) && s.title.slice(prefix.length).trim());
+  const heading = shared ? match[1]!.trim() : lead.title;
+  const name = (s: SessionSummary) => {
+    if (s.id === lead.id) return 'Lead agent';
+    if (!shared || !s.title.startsWith(prefix)) return s.title;
+    const task = s.title.slice(prefix.length).trim();
+    return task ? task.charAt(0).toUpperCase() + task.slice(1) : s.title;
+  };
+  return { heading, name };
+}
+
 export function phase(s: SessionSummary, waiting: boolean) {
   const tone = toneOf(s, waiting);
   if (waiting) return 'Needs you';
@@ -112,6 +130,28 @@ export function words(it: ChatItem) {
 }
 
 export type Snapshot = { items: ChatItem[]; failed: boolean };
+
+export function branchMessage(
+  session: SessionSummary,
+  snapshot: Snapshot | undefined,
+  working: number,
+  request: PermissionRequest | undefined,
+) {
+  if (request)
+    return request.kind === 'question' ? 'Question awaiting your answer' : 'Waiting for your approval';
+  if (working) return `${working} ${working === 1 ? 'worker' : 'workers'} active`;
+  if (session.plan?.step) return session.plan.step;
+  const last = snapshot?.items.findLast(
+    (i) =>
+      (i.kind === 'hub' && i.direction === 'report' && i.fromSessionId === session.id) ||
+      (i.kind === 'agent' && i.text.trim()),
+  );
+  if (last) return last.kind === 'hub' ? `Report · “${last.text}”` : words(last);
+  const files = session.changes?.files;
+  if (files) return `${files} ${files === 1 ? 'file' : 'files'} changed`;
+  return `${session.toolCount ?? 0} ${session.toolCount === 1 ? 'tool call' : 'tool calls'}`;
+}
+
 export type ActivityRow = { session: SessionSummary; item: ChatItem; status?: string };
 
 const toolLabels = {
@@ -184,6 +224,25 @@ export function merged(
   return events.sort((a, b) => a.item.at.localeCompare(b.item.at)).slice(-120);
 }
 
+export type FeedCall = { id: string; tool: ToolCall; status?: string };
+type FeedGroup = { session: SessionSummary; item: ChatItem; calls: FeedCall[] };
+
+// Group only neighbours in the merged timeline. A different speaker or a new turn starts a new entry.
+export function feedGroups(events: ActivityRow[]) {
+  const groups: FeedGroup[] = [];
+  for (const { session, item, status } of events) {
+    const last = groups.at(-1);
+    const attach =
+      item.kind === 'tool' &&
+      last?.session.id === session.id &&
+      ['agent', 'plan', 'hub', 'tool'].includes(last.item.kind);
+    const group: FeedGroup = attach ? last : { session, item, calls: [] };
+    if (!attach) groups.push(group);
+    if (item.kind === 'tool') group.calls.push({ id: item.id, tool: item.toolCall, status });
+  }
+  return groups.reverse();
+}
+
 // A streaming update replaces an item. Only a new id newer than the last read
 // event contributes to the badge, never a token, a replay or an older backfill.
 export function unread(items: ChatItem[], last: ChatItem | undefined) {
@@ -200,16 +259,12 @@ export function summary(agents: SessionSummary[], requests: PermissionRequest[])
     return `${owner === agents[0] ? 'Lead agent' : owner.title} ${ask.kind === 'question' ? 'has a question' : ask.kind === 'network' ? 'needs network access' : 'needs your approval'}.`;
   const urgent = agents.find((s) => ['bad', 'need'].includes(toneOf(s, false)));
   if (urgent) return `${urgent.title} · ${phase(urgent, false)}`;
-  const stopped = agents[0];
-  if (stopped?.state === 'stopped')
-    return stopped.statusLine ? `Lead agent stopped · ${stopped.statusLine}` : 'Lead agent stopped';
-  const active = agents.find((s) => toneOf(s, false) === 'run' && (s.plan?.step || s.statusLine));
-  const detail = active?.plan?.step ?? active?.statusLine;
-  if (detail && !['working', 'running', 'own sub-agent'].includes(detail)) return detail;
+  const lead = agents[0];
+  if (lead?.state === 'stopped') return 'Lead agent stopped';
   const running = agents.slice(1).filter((s) => toneOf(s, false) === 'run');
   if (running.length > 1) return `${running.length} agents are working.`;
   if (running[0]) return `${running[0].title} is working.`;
-  return active ? 'Lead agent is working.' : undefined;
+  return lead && toneOf(lead, false) === 'run' ? 'Lead agent is working.' : undefined;
 }
 
 // Keep previews inexpensive. The linked transcript owns full diffs and undo.

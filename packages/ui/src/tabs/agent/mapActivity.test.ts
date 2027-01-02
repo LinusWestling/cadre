@@ -6,7 +6,9 @@ import { AgentMap, useAgentView } from './AgentMap.tsx';
 import {
   directBranches,
   excerpt,
+  feedGroups,
   mapFamily,
+  mapTitles,
   merged,
   phase,
   readers,
@@ -78,18 +80,20 @@ function Conversation() {
 }
 
 function Family({
+  items = [],
   sessions,
   perms,
   filter,
 }: {
+  items?: ChatItem[];
   sessions: SessionSummary[];
   perms: PermissionRequest[];
   filter: string;
 }) {
-  const view = useAgentView(lead, sessions, perms);
+  const view = useAgentView({ ...lead, model: 'opus', effort: 'high' }, sessions, perms);
   const props = {
     view: { ...view, visited: true, filter },
-    items: [],
+    items,
     extra: null,
     open: () => {},
     children: null,
@@ -98,6 +102,88 @@ function Family({
 }
 
 describe('agent map', () => {
+  it('shows each agent’s own settings, including workers, and keeps commands out of the graph', () => {
+    const parent = { ...child, model: 'sonnet', effort: 'low', statusLine: 'Bash(npm test)' };
+    const worker = { ...child, id: 'worker', parentId: child.id, model: 'haiku', effort: 'medium' };
+    const unknown = { ...child, id: 'unknown', model: 'other' };
+    const html = renderToStaticMarkup(
+      createElement(Family, { sessions: [lead, parent, worker, unknown], perms: [], filter: '' }),
+    );
+    for (const [id, model, effort] of [
+      ['lead', 'Opus', 'High effort'],
+      ['weather', 'Sonnet', 'Low effort'],
+      ['worker', 'Haiku', 'Medium effort'],
+      ['unknown', 'Other', 'Effort unknown'],
+    ]) {
+      const card = html.split(`data-agent="${id}"`)[1]?.split('</button>')[0];
+      expect(card).toContain(model);
+      expect(card).toContain(effort);
+    }
+    expect(html).not.toContain('Bash(npm test)');
+    expect(html.match(/class="am-art"/g)).toHaveLength(3);
+  });
+
+  it('keeps command details folded under the update and displays failures alongside running work', () => {
+    const run = {
+      ...tool,
+      at: later,
+      toolCall: {
+        ...tool.toolCall,
+        sessionId: lead.id,
+        title: 'npm test',
+        kind: 'execute' as const,
+        status: 'running' as const,
+      },
+    };
+    const failed = {
+      ...run,
+      id: 'failed',
+      toolCall: { ...run.toolCall, id: 'failed', status: 'failed' as const },
+    };
+    const html = renderToStaticMarkup(
+      createElement(Family, { sessions: [lead, child], perms: [], filter: '', items: [first, failed, run] }),
+    );
+    expect(html.match(/class="am-entry /g)).toHaveLength(1);
+    const [closed, expanded] = html.split('</summary>');
+    expect(closed).toContain('<details class="am-tool"><summary>');
+    expect(closed).toContain('2 commands');
+    expect(closed).toContain('· Failed');
+    expect(closed).toContain('· Running');
+    expect(closed).not.toContain('npm test');
+    expect(expanded?.match(/npm test/g)).toHaveLength(2);
+    expect(expanded?.match(/Open in Chat/g)).toHaveLength(2);
+  });
+
+  it('moves a repeated task prefix to the header only when shared by the branches', () => {
+    const a = { ...child, title: 'Accounts: billing' };
+    const b = { ...child, id: 'setup', title: 'Accounts: setup' };
+    const titles = mapTitles(lead, [a, b]);
+    expect(titles.heading).toBe('Accounts');
+    expect(titles.name(a)).toBe('Billing');
+    expect(titles.name(b)).toBe('Setup');
+    expect(titles.name({ ...b, title: 'Other: setup' })).toBe('Other: setup');
+    expect(mapTitles(lead, [a]).name(a)).toBe(a.title);
+    expect(mapTitles(lead, [a, { ...b, title: 'API: setup' }]).heading).toBe(lead.title);
+    expect(mapTitles(lead, [a, { ...b, title: 'Accounts: ' }]).name(a)).toBe(a.title);
+  });
+
+  it('groups consecutive calls with their own update, newest first, retaining transcript targets', () => {
+    const command = { ...tool, toolCall: { ...tool.toolCall, kind: 'execute' as const } };
+    const rows = feedGroups([
+      { session: child, item: first },
+      { session: child, item: command, status: 'Done' },
+      { session: child, item: { ...command, id: 'two' }, status: 'Failed' },
+      { session: lead, item: second },
+      { session: child, item: { ...command, id: 'three' }, status: 'Running' },
+    ]);
+    expect(rows.map((r) => r.item.id)).toEqual(['three', second.id, first.id]);
+    expect(rows[2]?.calls.map((c) => [c.id, c.status])).toEqual([
+      ['it', 'Done'],
+      ['two', 'Failed'],
+    ]);
+    expect(rows[0]?.calls.map((c) => c.id)).toEqual(['three']);
+  });
+
   it('follows workers under their own branch, excluding other families and a third level', () => {
     const parent: SessionSummary = { ...child, origin: 'hub' };
     const worker = { ...child, id: 'alpha', parentId: parent.id, depth: 2 };
