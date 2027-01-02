@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { NativeAttention, NativeDialog, ParsedParams } from '@aieditor/shared';
+import {
+  folderTrustChoices,
+  type NativeAttention,
+  type NativeDialog,
+  type ParsedParams,
+} from '@aieditor/shared';
 import { RpcFailure } from '../../../core/errors.ts';
 import { analyzeScreen, dialogRows, type GateState, PASTE_END, PASTE_START, parseDialog } from './gate.ts';
 import type { HeadlessScreen } from './screen.ts';
@@ -80,7 +85,7 @@ export class AttentionFeed {
   }
 
   /** Called after flushing xterm. Check, consume and write in the same synchronous turn. */
-  consume(id: string, action: ParsedParams<'native.answer'>['action']): string {
+  consume(id: string, action: ParsedParams<'native.answer'>['action']) {
     const d = this.#dialog();
     if (d?.reply?.id !== id) {
       this.schedule();
@@ -98,7 +103,8 @@ export class AttentionFeed {
       data = /^[a-z0-9]$/i.test(action.text) ? action.text : PASTE_START + action.text + PASTE_END;
     } else data = KEYS[action.key];
     this.invalidate();
-    return data;
+    const declined = 'option' in action && folderTrustChoices(d)?.exit === action.option;
+    return { data, declined };
   }
 
   /** The screen changed: re-read shortly. */

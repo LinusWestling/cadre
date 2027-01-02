@@ -29,6 +29,7 @@ const log = createLogger('test', true);
 
 interface Rig {
   reg: LiveSessionRegistry;
+  backend: ClaudeNativeBackend;
   terminals: TerminalService;
   server: Server;
   cwd: string;
@@ -49,7 +50,7 @@ afterEach(async () => {
   }
 });
 
-async function rig(speed = '0'): Promise<Rig> {
+async function rig(speed = '0', trusted = true): Promise<Rig> {
   const cwd = await tempDir('w3-mock-repo-');
   writeScenarioFiles(cwd);
   const dir = await tempDir('w3-mock-data-');
@@ -68,30 +69,30 @@ async function rig(speed = '0'): Promise<Rig> {
   await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
   const port = (server.address() as AddressInfo).port;
   const terminals = new TerminalService(bus, log);
-  reg.registerBackend(
-    new ClaudeNativeBackend({
-      terminals,
-      hooks,
-      log,
-      dataDir: dir,
-      baseUrl: () => `http://127.0.0.1:${port}`,
-      resolveLaunch: () => {
-        const l = resolveLaunch('claude-native', { env: { ...process.env, [envVar('MOCK_AGENTS')]: '1' } });
-        return {
-          ...l,
-          env: {
-            ...l.env,
-            MOCK_SPEED: speed,
-            MOCK_TRUST: '1',
-            MOCK_LOG: gateLog,
-            MOCK_STATE_DIR: path.join(dir, 'state'),
-            CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
-          },
-        };
-      },
-    }),
-  );
+  const backend = new ClaudeNativeBackend({
+    terminals,
+    hooks,
+    log,
+    dataDir: dir,
+    baseUrl: () => `http://127.0.0.1:${port}`,
+    resolveLaunch: () => {
+      const l = resolveLaunch('claude-native', { env: { ...process.env, [envVar('MOCK_AGENTS')]: '1' } });
+      return {
+        ...l,
+        env: {
+          ...l.env,
+          MOCK_SPEED: speed,
+          MOCK_TRUST: trusted ? '1' : '0',
+          MOCK_LOG: gateLog,
+          MOCK_STATE_DIR: path.join(dir, 'state'),
+          CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
+        },
+      };
+    },
+  });
+  reg.registerBackend(backend);
   const r: Rig = {
+    backend,
     reg,
     terminals,
     server,
@@ -169,6 +170,39 @@ describe('W3 × W0 claude-tui (real PTY)', () => {
     const info = (await r.reg.probeAll(true)).find((i) => i.backend === 'claude-native');
     expect(info).toMatchObject({ installed: true, mock: true });
   });
+
+  it('declining folder trust stops Claude without a crash or losing the unsent task', async () => {
+    const r = await rig('0', false);
+    const id = await start(r, '#scenario:chat hello');
+    const d = await eventually(async () => (await r.backend.attention(id))?.dialog);
+    expect(d.options.map((o) => o.label)).toEqual(['Yes, proceed', 'No, exit']);
+    await r.backend.session(id)!.answerDialog(d.reply!.id, { option: 2 });
+    await eventually(() => ['error', 'stopped'].includes(r.reg.get(id)!.state));
+    expect(r.reg.get(id)?.state).toBe('stopped');
+    await eventually(() => r.reg.items(id).some((i) => i.kind === 'user' && i.delivery === 'not-sent'));
+    expect(r.reg.items(id).some((i) => i.kind === 'system' && i.level === 'error')).toBe(false);
+    expect(await r.backend.attention(id)).toBeNull();
+    expect(violations(r)).toEqual([]);
+  }, 15_000);
+
+  it('removes just one queued task without answering trust, then sends the other once', async () => {
+    const r = await rig('0', false);
+    const id = await start(r, '#scenario:chat remove me');
+    const d = await eventually(async () => (await r.backend.attention(id))?.dialog);
+    const first = r.reg.items(id).find((i) => i.kind === 'user')!;
+    await r.reg.prompt(id, '#scenario:chat keep me', 'desktop');
+    await r.reg.unsent(id, first.id, 'discard');
+    expect((await r.backend.attention(id))?.dialog?.reply?.id).toBe(d.reply!.id);
+    await r.backend.session(id)!.answerDialog(d.reply!.id, { option: 1 });
+    await eventually(() => r.reg.items(id).some((i) => i.kind === 'user' && i.delivery === 'sent'));
+    expect(
+      r.reg
+        .items(id)
+        .filter((i) => i.kind === 'user')
+        .map((i) => i.delivery),
+    ).toEqual(['discarded', 'sent']);
+    expect(violations(r)).toEqual([]);
+  }, 15_000);
 
   it('initial task, approvals from the app, a second prompt: tools reach the registry, MOCK_LOG stays empty', async () => {
     const r = await rig();

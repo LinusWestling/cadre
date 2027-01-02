@@ -66,7 +66,6 @@ export function NativeSessionView({
   sessions,
   modeControl,
   info,
-  headerExtra,
   onSelect,
   onStartNew,
 }: {
@@ -75,8 +74,6 @@ export function NativeSessionView({
   sessions: SessionSummary[];
   /** W2's mode pill + picker; a static pill when absent. */
   modeControl?: ReactNode;
-  /** The Chat toggle (W3). */
-  headerExtra?: ReactNode;
   /** agents.list entry for claude-native (the composer's agent pill). */
   info?: AgentBackendInfo | undefined;
   onSelect?: (sessionId: string) => void;
@@ -135,7 +132,6 @@ export function NativeSessionView({
           <span className="ttl ell">{s.title}</span>
           <span className="t3 sm ell">{meta}</span>
           <span className="sp" />
-          {headerExtra}
           <SessionBranch s={s} worktrees={worktrees} />
           {modeControl}
           {desktop && (
@@ -172,7 +168,7 @@ export function NativeSessionView({
         )}
         <NativeAsk
           attention={attention}
-          onTerminal={focusTerminal}
+          workingPath={s.worktreePath}
           onCancelQueued={stop}
           afterChoose={focusTerminal}
         />

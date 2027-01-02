@@ -120,6 +120,7 @@ export class NativeSession implements BackendSession, HookTarget {
   readonly #background: BackgroundTasks;
   #statusLine: string | undefined;
   #closed = false;
+  #declinedTrust = false;
   /** The model alias in use: `--model` at launch, then `/model` switches (survives a restart). */
   #model: string | undefined;
   /** `--effort` level in use (survives a restart). */
@@ -292,6 +293,7 @@ export class NativeSession implements BackendSession, HookTarget {
     });
     this.#pty = pty;
     this.#delivery.resetConfirms();
+    this.#declinedTrust = false;
     this.gate.exited = false;
     this.gate.ready = false;
     pty.onData((d) => {
@@ -302,6 +304,12 @@ export class NativeSession implements BackendSession, HookTarget {
     void this.#watchReady(gen);
     pty.onExit(({ exitCode }) => {
       if (gen !== this.#generation) return;
+      if (this.#declinedTrust && !this.gate.ready && !this.#closed) {
+        this.#delivery.cancel();
+        void this.close();
+        this.#sink.exited(exitCode, undefined, 'trust-declined');
+        return;
+      }
       this.gate.exited = true;
       this.#attention.invalidate();
       this.gate.ready = false;
@@ -352,6 +360,10 @@ export class NativeSession implements BackendSession, HookTarget {
     return /^[!/]/.test(text.trimStart()) ? 'turn' : 'step';
   }
 
+  discardStartupPrompt(itemId: string): boolean {
+    return this.#delivery.discardStartupPrompt(itemId);
+  }
+
   sendNow(itemId: string): void {
     this.#delivery.sendNow(itemId);
   }
@@ -377,9 +389,10 @@ export class NativeSession implements BackendSession, HookTarget {
 
   async answerDialog(id: string, action: ParsedParams<'native.answer'>['action']): Promise<void> {
     await this.#screen.flushed();
-    const data = this.#attention.consume(id, action);
+    const { data, declined } = this.#attention.consume(id, action);
     this.gate.lastKeyboardAt = Date.now();
     this.#requirePty().write(data);
+    this.#declinedTrust = declined;
     if (data === '\x1b') void this.#interrupts.watch();
   }
 
@@ -401,8 +414,9 @@ export class NativeSession implements BackendSession, HookTarget {
         stableSince ||= Date.now();
         if (Date.now() - stableSince >= READY_STABLE_MS && !this.gate.ready) {
           this.#log.info('ready from screen (no SessionStart seen)', { session: this.#opts.sessionId });
+          this.#declinedTrust = false;
           this.gate.ready = true;
-          if (this.#state === 'starting') this.#setState('idle', undefined);
+          if (this.#state === 'starting' || this.#state === 'waiting') this.#setState('idle', undefined);
           return;
         }
       } else stableSince = 0;
@@ -665,7 +679,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return this.#tools.postTool(p, true);
       case 'Notification':
         if (p.notification_type === 'permission_prompt' && this.#tools.openPermissions === 0)
-          this.#setState('waiting', 'needs you in the terminal');
+          this.#setState('waiting', 'waiting for your answer');
         return {};
       case 'SubagentStart':
         return this.#onSubagentStart(p);
@@ -682,7 +696,7 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'Elicitation':
         this.#attention.invalidate();
         this.gate.elicitations.add(`${str(p.mcp_server_name) ?? ''}:${str(p.message) ?? ''}`);
-        this.#setState('waiting', 'needs you in the terminal');
+        this.#setState('waiting', 'waiting for your answer');
         return {};
       case 'ElicitationResult':
         this.gate.elicitations.clear();
@@ -716,6 +730,7 @@ export class NativeSession implements BackendSession, HookTarget {
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
     this.gate.clearDialogs();
+    this.#declinedTrust = false;
     this.gate.ready = true;
     // A compacted conversation goes on in the same process; any other start has nothing in the background.
     if (p.source === 'compact') {
@@ -880,7 +895,7 @@ export class NativeSession implements BackendSession, HookTarget {
    */
   #report(): void {
     if (this.#state === 'running' && this.gate.needsTerminal) {
-      this.#sink.state('waiting', 'needs you in the terminal');
+      this.#sink.state('waiting', 'waiting for your answer');
       return;
     }
     const subs = this.#state === 'idle' ? this.#subagents.live().length : 0;

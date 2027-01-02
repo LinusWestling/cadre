@@ -1,123 +1,55 @@
-import type { MethodParams, NativeAttention } from '@aieditor/shared';
-import { useEffect, useRef, useState } from 'react';
+import {
+  folderTrustChoices,
+  type MethodParams,
+  type NativeAttention,
+  type NativeDialog,
+} from '@aieditor/shared';
+import { useRef, useState } from 'react';
 import { useAction } from '../../../api/action.ts';
 import { Icon } from '../../../design/Icon.tsx';
 import { Disclosure } from '../../../design/layout.tsx';
 import { useApp } from '../../../state/app.tsx';
-import { isTrustDialog, trustOption } from '../nativeTrust.ts';
 
+import { createAnswerGuard } from '../permissionAnswer.ts';
+
+const guard = createAnswerGuard();
 type DialogAction = MethodParams<'native.answer'>['action'];
 
-/** Both views answer the current dialog. Only desktop can also focus the raw terminal. */
 export function NativeAsk({
   attention,
-  onTerminal,
   onCancelQueued,
   afterChoose,
   inChat = false,
   workingPath,
 }: {
   attention: NativeAttention | null;
-  /** "Answer in the terminal": focus it, or switch the chat view to it. */
-  onTerminal?: () => void;
   onCancelQueued: () => void;
   afterChoose?: () => void;
-  /** The queued message is in the chat above: say what happens to it, not what it says. */
   inChat?: boolean;
-  workingPath?: string | undefined;
+  workingPath: string;
 }) {
-  const { api, conn } = useApp();
-  const desktop = api.role === 'desktop';
   const d = attention?.dialog;
-  const trust = !!workingPath && isTrustDialog(d?.title);
-  // A new question takes the keyboard when nothing else holds it, so Enter answers with the
-  // highlighted option. Never from a draft in the composer or from Claude's own terminal.
-  const cur = useRef<HTMLButtonElement>(null);
-  const key = d ? `${d.title ?? ''}|${d.options.map((o) => o.label).join('|')}` : '';
-  useEffect(() => {
-    if (!key) return;
-    const a = document.activeElement as HTMLElement | null;
-    const idle =
-      !a ||
-      a === document.body ||
-      (a instanceof HTMLTextAreaElement && !a.value && !a.classList.contains('xterm-helper-textarea'));
-    if (idle) cur.current?.focus({ preventScroll: true });
-  }, [key]);
-  const dialogId = d?.reply?.id;
-  const [sent, setSent] = useState<string>();
-  const [answer, busy] = useAction(async (action: DialogAction) => {
-    if (!attention || !dialogId || dialogId === sent) return;
-    await api.call('native.answer', { sessionId: attention.sessionId, dialogId, action });
-    setSent(dialogId);
-    afterChoose?.();
-  });
-  const disabled = busy || conn !== 'open' || sent === dialogId;
+  const trust = workingPath ? folderTrustChoices(d) : null;
   return (
     <>
-      {d && (
-        <div className="native-ask" role="alert" data-testid="native-ask">
-          <div className="row native-ask-hd">
-            <i className="dot wait" aria-hidden="true" />
-            <div className="native-ask-txt">
-              <div className="b">
-                {trust ? 'Claude Code asks whether you trust this folder' : 'Claude is asking you something'}
-              </div>
-              {trust ? (
-                <div className="t2 sm">
-                  Claude can read instructions and code in <code>{workingPath}</code>. Trust it only if you
-                  recognize this project.
-                </div>
-              ) : d.title || desktop ? (
-                <div className={desktop ? 't2 sm ell' : 't2 sm'}>{d.title ?? 'See its terminal.'}</div>
-              ) : null}
-            </div>
-          </div>
-          {(desktop || (d.reply && d.options.length > 0)) && (
-            <div className="row native-ask-opts">
-              {d.reply &&
-                d.options.map((o) => (
-                  <button
-                    key={o.n}
-                    type="button"
-                    // The highlight is Claude's cursor, not a recommendation: same weight for every option.
-                    ref={desktop && o.selected ? cur : undefined}
-                    className={`btn sm${o.selected ? ' native-ask-cur' : ''}`}
-                    title={o.selected ? 'Highlighted in Claude’s terminal' : undefined}
-                    disabled={disabled}
-                    onClick={() => void answer({ option: o.n })}
-                  >
-                    {trust ? trustOption(o.label) : o.label}
-                  </button>
-                ))}
-              {desktop && (
-                <button type="button" className="btn sm ghost" onClick={onTerminal}>
-                  <Icon name="term" size="s" />
-                  Answer in the terminal
-                </button>
-              )}
-            </div>
-          )}
-          {!desktop &&
-            (d.reply ? (
-              <DialogControls
-                context={d.reply.context}
-                dialogId={d.reply.id}
-                hasOptions={d.options.length > 0}
-                answer={answer}
-                disabled={disabled}
-              />
-            ) : (
-              <div className="t2 sm">Waiting for Claude’s prompt…</div>
-            ))}
-        </div>
+      {attention && d && (
+        <Prompt
+          key={d.reply?.id}
+          sessionId={attention.sessionId}
+          dialog={d}
+          trust={trust}
+          workingPath={workingPath}
+          afterChoose={afterChoose}
+        />
       )}
-      {attention?.queued && (
+      {/* During folder trust, each queued bubble has its own Remove message action. */}
+      {attention?.queued && !(inChat && trust) && (
         <div className="banner native-queued" data-testid="native-queued">
           <Icon name="history" size="s" />
           <span className="ell grow">
             {inChat ? (
               d ? (
-                'Your task is queued. Answer the question above to start it.'
+                'Your message is queued until you answer.'
               ) : (
                 'Your message will send when Claude is ready.'
               )
@@ -137,6 +69,132 @@ export function NativeAsk({
   );
 }
 
+/** Scoped to one reply ID. A late response cannot disable the next question. */
+function Prompt({
+  sessionId,
+  dialog,
+  trust,
+  workingPath,
+  afterChoose,
+}: {
+  sessionId: string;
+  dialog: NativeDialog;
+  trust: ReturnType<typeof folderTrustChoices>;
+  workingPath: string;
+  afterChoose: (() => void) | undefined;
+}) {
+  const { api, conn } = useApp();
+  const { reply, options, title } = dialog;
+  const submitted = useRef(false);
+  const [chosen, setChosen] = useState<DialogAction>();
+  const [failed, setFailed] = useState(false);
+  const [answer, busy] = useAction(async (action: DialogAction) => {
+    if (!reply || conn !== 'open' || submitted.current) return;
+    if ('option' in action && !guard.allows(reply.id)) return;
+    submitted.current = true;
+    setFailed(false);
+    setChosen(action);
+    try {
+      await api.call('native.answer', { sessionId, dialogId: reply.id, action });
+    } catch (error) {
+      submitted.current = false;
+      setChosen(undefined);
+      setFailed(true);
+      throw error;
+    }
+    if ('option' in action) guard.answered(reply.id);
+    afterChoose?.();
+  });
+  const disabled = !reply || conn !== 'open' || busy || !!chosen;
+  const selected = chosen && 'option' in chosen ? chosen.option : undefined;
+  const status =
+    conn !== 'open'
+      ? 'Disconnected. Waiting to reconnect…'
+      : !reply
+        ? 'Waiting for Claude’s prompt…'
+        : failed
+          ? 'Couldn’t confirm your answer. Check the prompt and try again.'
+          : null;
+
+  // Never give the CLI cursor keyboard focus. Some versions preselect trust, others exit.
+  if (trust)
+    return (
+      <section className="native-ask native-trust" role="alert" data-testid="native-ask">
+        <div className="row lg b">
+          <span className="warn-t">
+            <Icon name="shield" />
+          </span>
+          Do you trust this folder?
+        </div>
+        <div className="row native-trust-path">
+          <Icon name="folder" size="s" />
+          <code className="mono" dir="ltr">
+            {workingPath}
+          </code>
+        </div>
+        {status && <div className="sm warn-t">{status}</div>}
+        <div className="row wrap native-trust-footer">
+          <div className="t2">
+            Claude Code can read and edit files and run commands here. Declining closes this session.
+          </div>
+          <div className="row wrap native-trust-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={disabled}
+              onClick={() => void answer({ option: trust.exit })}
+            >
+              {selected === trust.exit ? 'Closing…' : 'Don’t trust'}
+            </button>
+            <button
+              type="button"
+              className="btn pri"
+              disabled={disabled}
+              onClick={() => void answer({ option: trust.trust })}
+            >
+              {selected === trust.trust ? 'Waiting for Claude…' : 'Trust folder'}
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+
+  return (
+    <div className="native-ask" role="alert" data-testid="native-ask">
+      <div className="row native-ask-hd">
+        <i className="dot wait" aria-hidden="true" />
+        <div className="native-ask-txt">
+          <div className="b">{title ?? 'Claude needs your input'}</div>
+          {status && <div className="t2 sm">{status}</div>}
+        </div>
+      </div>
+      {reply && options.length > 0 && (
+        <div className="row native-ask-opts">
+          {options.map((o) => (
+            <button
+              type="button"
+              key={o.n}
+              className="btn sm"
+              disabled={disabled}
+              onClick={() => void answer({ option: o.n })}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {reply && (
+        <DialogControls
+          context={reply.context}
+          hasOptions={options.length > 0}
+          answer={answer}
+          disabled={disabled}
+        />
+      )}
+    </div>
+  );
+}
+
 const dialogKeys = [
   ['left', '←', 'Left'],
   ['up', '↑', 'Up'],
@@ -152,24 +210,21 @@ const dialogKeys = [
 /** Unfamiliar and multi-page prompts stay interactive even without parsed options. */
 function DialogControls({
   context,
-  dialogId,
   hasOptions,
   answer,
   disabled,
 }: {
   context: string;
-  dialogId: string;
   hasOptions: boolean;
   answer: (action: DialogAction) => void;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState({ id: dialogId, text: '' });
-  const text = draft.id === dialogId ? draft.text : '';
+  const [text, setText] = useState('');
   const controls = (
-    <div className="ph-dialog">
+    <div className="native-dialog">
       <pre className="mono sm m0 pre-wrap">{context}</pre>
-      <div className="ph-dialog-keys">
+      <div className="native-dialog-keys">
         {dialogKeys.map(([key, label, name]) => (
           <button
             key={key}
@@ -200,13 +255,13 @@ function DialogControls({
           spellCheck={false}
           maxLength={2000}
           value={text}
-          onChange={(e) => setDraft({ id: dialogId, text: e.target.value })}
+          onChange={(e) => setText(e.target.value)}
         />
         <button type="submit" className="btn sm" disabled={disabled || !text}>
           Type
         </button>
       </form>
-      <div className="t2 sm">Tap Type to enter text, then Enter to confirm.</div>
+      <div className="t2 sm">Choose Type to enter text, then Enter to confirm.</div>
     </div>
   );
   return hasOptions ? (

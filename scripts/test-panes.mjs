@@ -253,13 +253,22 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
 
   await click(css('[data-testid=composer] textarea'));
   await sleep(200);
+  // Replace the onboarding question so the chat has the expected title.
+  await js(`${css('[data-testid=composer] textarea')}.select()`);
   await type('Write a tide note #scenario:preview-link');
   await agent(
     'First send → chat',
     async () => {
       await click(id('send'));
       for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
-        for (const answer of ['Trust this folder', 'Allow']) await js(`${text('button', answer)}?.click()`);
+        const trust = text('[data-testid=native-ask] button', 'Trust folder');
+        if (await js(shown(trust))) {
+          assert.equal(await js(`!!document.activeElement?.closest('[data-testid=native-ask]')`), false);
+          assert(await js(shown(text('[data-testid=msg-queued] button', 'Remove message'))));
+          assert.equal(await js(shown(css('[data-testid=composer] .stopb'))), false);
+          await js(`${trust}.click()`);
+        }
+        await js(`${text('button', 'Allow')}?.click()`);
         await sleep(100);
       }
     },
@@ -272,13 +281,10 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
     [{backgroundColor:'transparent',backdropFilter:'none'},{}],300);0`),
     link,
   );
-  const toggle = id('native-view-toggle');
-  await agent('Chat → Claude’s terminal', toggle, id('native-session'));
-  await until(shown(id('native-rail')));
+  assert.equal(await js(`!!${id('native-view-toggle')}`), false, 'Claude chat has no terminal toggle');
   await click(id('usage-toggle'));
-  await until(shown(id('usage-overlay')));
+  await until(shown(id('usage-panel')));
   await click(label('Close usage'));
-  await agent('Claude’s terminal → chat', toggle, link);
   await agent('Chat → new draft', id('repo-group-new'), draft);
   await click(css('[data-testid=agent-tab] textarea'));
   await type('Keep this draft');

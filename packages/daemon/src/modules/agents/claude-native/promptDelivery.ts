@@ -189,6 +189,15 @@ export class PromptDelivery {
     return next;
   }
 
+  discardStartupPrompt(itemId: string): boolean {
+    const { gate } = this.#host;
+    if (gate.ready || gate.injecting || this.#host.closed()) return false;
+    const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
+    if (!held || held.dropped) return false;
+    held.dropped = true;
+    return true;
+  }
+
   sendNow(itemId: string): void {
     if (this.#interrupting || this.#host.state() !== 'running') return;
     const held = [...this.#held].find((h) => h.delivery?.itemId === itemId);
@@ -384,7 +393,7 @@ export class PromptDelivery {
     onStart: (() => void) | undefined,
   ): Promise<boolean> {
     const host = this.#host;
-    const block = await this.#waitForInput(clean);
+    const block = await this.#waitForInput(clean, held);
     if (held.dropped) throw notSent();
     if (block) throw new RpcFailure('conflict', BLOCK_MESSAGES[block], { gate: block });
     const sideQuestion = isSideQuestion(clean);
@@ -522,11 +531,11 @@ export class PromptDelivery {
     if (screen.input.found)
       throw new GateError(
         'not-confirmed',
-        'Your text is still in Claude’s input box: Claude did not take it. Press Enter in the terminal, or clear it and send again.',
+        'Your text is still in Claude’s input box. Check the conversation before sending again.',
       );
     throw new GateError(
       'not-confirmed',
-      'Could not tell whether Claude received this: check the terminal before sending it again.',
+      'Could not tell whether Claude received this. Check the conversation before sending it again.',
     );
   }
 
@@ -624,7 +633,7 @@ export class PromptDelivery {
    * - An input box not drawn yet, or a key pressed in Claude's terminal a moment ago: brief.
    * A draft, an approval or a question from a hook still refuses at once (rules 1, 4).
    */
-  async #waitForInput(text: string): Promise<GateBlock | null> {
+  async #waitForInput(text: string, prompt: Held): Promise<GateBlock | null> {
     const host = this.#host;
     const q = { text, dropped: false };
     const t0 = Date.now();
@@ -639,6 +648,7 @@ export class PromptDelivery {
           throw Object.assign(new RpcFailure('conflict', 'The queued message was cancelled'), {
             cancelled: true,
           });
+        if (prompt.dropped) throw notSent();
         const held = block === 'not-ready' || block === 'screen-dialog';
         const transient = block === 'screen-unknown' || block === 'typing';
         if (!held && !transient) return block;

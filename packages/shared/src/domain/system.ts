@@ -104,6 +104,23 @@ export interface NativeDialog {
   options: { n: number; label: string; selected: boolean }[];
 }
 
+/** Only replace a known pair. Claude has shipped both orders and either cursor position. */
+export function folderTrustChoices(dialog: NativeDialog | null | undefined) {
+  if (dialog?.options.length !== 2) return null;
+  const title = dialog.title?.trim().replace(/\s+/g, ' ');
+  if (
+    !title ||
+    !/^(?:Quick safety check: )?(?:Do you trust (?:the files in )?this folder|Is this a project you created or one you trust)\?(?: \(Like .*)?$/i.test(
+      title,
+    )
+  )
+    return null;
+  const trust = dialog.options.find((o) => /^yes,?\s+(?:i trust this folder|proceed)$/i.test(o.label.trim()));
+  const exit = dialog.options.find((o) => /^no,?\s+exit$/i.test(o.label.trim()));
+  if (!trust || !exit || trust.n === exit.n || trust.selected === exit.selected) return null;
+  return { trust: trust.n, exit: exit.n };
+}
+
 /** What a Claude native session needs from the user right now (W3, event + method `native.attention`). */
 export interface NativeAttention {
   sessionId: string;

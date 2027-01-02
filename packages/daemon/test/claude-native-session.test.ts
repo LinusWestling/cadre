@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { NativeAttention } from '@aieditor/shared';
-import { envVar, HUB_MCP_NAME } from '@aieditor/shared';
+import { envVar, folderTrustChoices, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -26,6 +26,7 @@ import { TerminalService } from '../src/modules/terminal/service.ts';
 import {
   FakePty,
   PERMISSION_DIALOG,
+  recorded,
   recordingSink,
   SIDECHAIN,
   tempDirSync,
@@ -583,6 +584,23 @@ describe('prompt delivery through the gate', () => {
     });
   });
 
+  it('returns to idle after removing the task and trusting without SessionStart', async () => {
+    const r = await rig({ drawn: false });
+    r.pty.emit(recorded('trust-dialog'));
+    const sent = r.session.prompt('hello', 'desktop');
+    await until(() => r.sinkLog.states.at(-1)?.[0] === 'waiting');
+    const d = (await r.session.attention()).dialog!;
+    expect(folderTrustChoices(d)).toEqual({ trust: 2, exit: 1 });
+    await r.session.cancel();
+    await expect(sent).rejects.toMatchObject({ cancelled: true });
+    await r.session.answerDialog(d.reply!.id, { option: 2 });
+    await expect(r.session.answerDialog(d.reply!.id, { option: 2 })).rejects.toThrow();
+    expect(r.pty.written).toEqual(['\x1b[B\r']);
+    r.pty.emit(tui());
+    await until(() => r.session.gate.ready, 2000);
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+  });
+
   it('becomes ready from the screen when SessionStart never arrives (folder trusted after launch)', async () => {
     const r = await rig();
     await until(() => r.session.gate.ready, 2000);
@@ -836,7 +854,7 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
       if (overlap) await until(() => r.sinkLog.permissions.length === 2);
       ac.abort();
       await reply;
-      if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
+      if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'waiting for your answer']);
       await until(() => seen.at(-1)?.dialog != null);
       expect(seen.at(-1)?.dialog?.options).toEqual([]);
       expect(seen.at(-1)?.dialog?.reply).toBeUndefined(); // still at the ordinary input box

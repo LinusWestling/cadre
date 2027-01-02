@@ -199,7 +199,12 @@ export class PromptDelivery {
       else if (e.summary.state === 'running' && !e.stopTimer && !e.limitLive) e.live?.sendNow?.(itemId);
       return;
     }
-    if (it?.kind !== 'user' || it.delivery !== 'not-sent')
+    const removed =
+      it?.kind === 'user' &&
+      it.delivery === 'queued' &&
+      action === 'discard' &&
+      e.live?.discardStartupPrompt?.(itemId);
+    if (it?.kind !== 'user' || (it.delivery !== 'not-sent' && !removed))
       return fail('not_found', 'this message was already sent or discarded');
     if (action === 'discard') {
       if (e.firstPrompt === itemId) e.firstPrompt = afterDiscard(e.items);

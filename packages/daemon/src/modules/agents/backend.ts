@@ -167,6 +167,8 @@ export interface BackendSession {
   prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void>;
   /** Advance the existing queue in order, if the active turn can be safely interrupted. */
   sendNow?(itemId: string): void;
+  /** Remove a single message still held before CLI startup, never one already handed over. */
+  discardStartupPrompt?(itemId: string): boolean;
   /** How the backend normally queues this message. */
   queueUntil?(text: string): 'step' | 'turn';
   cancel(): Promise<void>;
@@ -231,5 +233,5 @@ export interface BackendSink {
     pendingRelaunch?: PendingRelaunch | null;
   }): void;
   usage(raw: unknown): void;
-  exited(code: number | null, error?: string): void;
+  exited(code: number | null, error?: string, reason?: 'trust-declined'): void;
 }
