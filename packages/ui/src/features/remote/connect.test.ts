@@ -1,5 +1,6 @@
 import {
   type AccountSubscription,
+  APP_NAME,
   buildConnectQr,
   type ConnectPlan,
   type ConnectStatus,
@@ -253,7 +254,7 @@ it('leaves selling to the account once Connect asks for its subscription', () =>
   app.plan = { access: 'inactive' };
   app.sub = subscription({ state: 'none' });
   const html = render(status({ needsPlan: true, needs: 'account', link: 'offline' }));
-  expect(html).toContain('Cadre Connect needs a subscription now');
+  expect(html).toContain(`${APP_NAME} Connect needs a subscription now`);
   expect(html).toContain('Free instead');
   expect(html).not.toMatch(/Annual|Monthly|Subscription required/);
   // Nobody offers a second subscription beside one that gives access.
@@ -284,7 +285,7 @@ it.each([
     'subscribe',
     { state: 'out' },
     [
-      /Cadre Connect needs a subscription</,
+      /Connect needs a subscription</,
       /14 days free for new subscribers, then \$39.99 a year or \$4.99 a month. For three devices: computers and phones together./,
       /Already subscribed\?/,
       /Use Tailscale or Cloudflare/,
@@ -294,7 +295,7 @@ it.each([
   [
     'browser',
     { state: 'none', subscribing: true },
-    [/Finish in your browser/, /Cadre continues here by itself./, />Cancel</, />Open again</],
+    [/Finish in your browser/, / continues here by itself./, />Cancel</, />Open again</],
   ],
   ['pending', { state: 'pending' }, [/Not confirmed yet/, /Don’t pay again/, />Check again</]],
   ['silent', { state: 'unread', silent: true }, [/Couldn’t check your subscription/, />Retry</]],

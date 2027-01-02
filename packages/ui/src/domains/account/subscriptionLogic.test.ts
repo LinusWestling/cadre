@@ -1,4 +1,4 @@
-import type { AccountStatus, AccountSubscription } from '@aieditor/shared';
+import { type AccountStatus, type AccountSubscription, APP_NAME } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { added, bought, on, subscription, threeDevices } from '../../../test/support/subscription.ts';
 import {
@@ -74,7 +74,7 @@ describe('Settings → Account', () => {
 
   it('waits for the browser until there is something, and says that it did not open', () => {
     expect(account({ state: 'none', subscribing: true })).toEqual([
-      ['Finish in your browser', 'Cadre continues here by itself.', 'Cancel Open again'],
+      ['Finish in your browser', `${APP_NAME} continues here by itself.`, 'Cancel Open again'],
     ]);
     expect(read(accountRows(subscription({ state: 'none', subscribing: true }), now, true))[0]![0]).toBe(
       'Your browser didn’t open',
@@ -96,7 +96,7 @@ describe('Settings → Remote & devices', () => {
     for (const state of ['none', 'out'] as const)
       expect(connect(subscription({ state }))).toEqual([
         [
-          'Cadre Connect needs a subscription now',
+          `${APP_NAME} Connect needs a subscription now`,
           'Your phones stay paired. 14 days free, then $39.99 a year or $4.99 a month.',
           'Subscribe',
         ],
@@ -138,7 +138,7 @@ describe('Settings → Remote & devices', () => {
         'Your subscription is used by other devices.',
         'Use Connect on it',
       ],
-      ['Update Cadre on Alex’s iPhone', 'This version can’t use your subscription.', ''],
+      [`Update ${APP_NAME} on Alex’s iPhone`, 'This version can’t use your subscription.', ''],
     ]);
   });
 });

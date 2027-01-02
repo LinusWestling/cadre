@@ -1,4 +1,4 @@
-import type { AccountSubscription } from '@aieditor/shared';
+import { type AccountSubscription, APP_NAME } from '@aieditor/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
@@ -64,12 +64,12 @@ it('shows the subscription and its devices beside the account, and no word of th
     account.sub = null;
     return text;
   };
-  expect(html(null)).not.toMatch(/Cadre Connect|subscription|Three devices/i);
+  expect(html(null)).not.toMatch(/Connect|subscription|Three devices/i);
   const paid = html(
     subscription({ state: 'active', subscriptions: [bought()], devices: threeDevices, place: true }),
   );
   for (const text of [
-    'Cadre Connect',
+    `${APP_NAME} Connect`,
     'Yearly',
     'Renews on',
     'Manage',

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { APP_NAME } from '@aieditor/shared';
+import { APP_NAME, APP_SLUG } from '@aieditor/shared';
 import { z } from 'zod';
 
 /** Each part with its length before it, so that no two lists of parts give the same bytes. */
@@ -18,7 +18,8 @@ function frame(...parts: (string | Uint8Array)[]): Buffer {
 const digest = (...parts: (string | Uint8Array)[]) => createHash('sha256').update(frame(...parts));
 
 /** This computer's Connect account as the account service names it. It can't be turned back into the account. */
-export const roomOf = (object: string): string => digest('cadre-connect/room/v1', object).digest('base64url');
+export const roomOf = (object: string): string =>
+  digest(`${APP_SLUG}-connect/room/v1`, object).digest('base64url');
 /** A device, by the value that its app made for itself. Under another account the same device has another name. */
 export const deviceOf = (user: string, value: string): string =>
   digest('device/v1', user, Buffer.from(value, 'base64url')).digest('base64url');
