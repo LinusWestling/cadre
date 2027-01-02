@@ -49,6 +49,7 @@ export interface DeliveryHost {
 }
 
 interface Held {
+  startupPrefix?: () => string;
   dropped: boolean;
   /** Wants the running turn stopped first: by the follow-up setting, or by Send now. */
   interrupt?: 'setting' | 'now';
@@ -163,6 +164,7 @@ export class PromptDelivery {
         }
       : undefined;
     const held = hold(hooks?.canDeliver, delivery);
+    if (hooks?.startupPrefix) held.startupPrefix = hooks.startupPrefix;
     if (
       hooks?.whileWorking === 'interrupt' &&
       this.#host.state() === 'running' &&
@@ -187,6 +189,10 @@ export class PromptDelivery {
     const next = this.#chain.then(run);
     this.#chain = next.catch(() => {});
     return next;
+  }
+
+  get awaitingStartup(): boolean {
+    return !this.#host.gate.ready || [...this.#held].some((h) => h.startupPrefix && !h.dropped);
   }
 
   discardStartupPrompt(itemId: string): boolean {
@@ -263,6 +269,8 @@ export class PromptDelivery {
         if (host.state() === 'running' && !host.gate.check(screen, Date.now())) break;
       }
       if (state === 'waiting' || host.compacting() || host.gate.dialogTools.size) {
+        // A terminal dialog can return a draft without a hook changing our waiting state.
+        if (state === 'waiting' && host.gate.check(await host.screen.state(), Date.now()) === 'draft') break;
         await sleep(100);
         continue;
       }
@@ -396,6 +404,17 @@ export class PromptDelivery {
     const block = await this.#waitForInput(clean, held);
     if (held.dropped) throw notSent();
     if (block) throw new RpcFailure('conflict', BLOCK_MESSAGES[block], { gate: block });
+    if (held.startupPrefix) {
+      const prefix = held.startupPrefix();
+      delete held.startupPrefix;
+      if (prefix) {
+        try {
+          clean = sanitizePrompt(prefix + clean, true).text;
+        } catch (error) {
+          throw new RpcFailure('bad_request', (error as Error).message);
+        }
+      }
+    }
     const sideQuestion = isSideQuestion(clean);
     const queuedInClaude = host.state() === 'running' && !sideQuestion;
     const generation = host.generation();

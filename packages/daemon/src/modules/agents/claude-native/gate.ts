@@ -369,7 +369,7 @@ export const BLOCK_MESSAGES: Record<GateBlock, string> = {
   'dialog-tool': 'Answer Claude’s question or review its plan first',
   'screen-dialog': 'Answer Claude’s prompt first',
   'screen-unknown': 'Can’t read Claude’s input box, so the prompt was not sent',
-  draft: 'Claude’s input box has an unsent draft. Your message was not sent.',
+  draft: 'Clear the unsent draft in Claude’s input box before sending your message.',
   typing: 'Someone is typing in Claude’s terminal',
   busy: 'Another prompt is being delivered',
 };

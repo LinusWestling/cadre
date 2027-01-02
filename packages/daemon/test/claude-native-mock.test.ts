@@ -15,12 +15,13 @@ import { writeScenarioFiles } from '../../../scripts/qa-seed.mjs';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend.ts';
-import { LONG_PASTE_LEAD } from '../src/modules/agents/claude-native/gate.ts';
+import { ENTER, LONG_PASTE_LEAD, PASTE_END, PASTE_START } from '../src/modules/agents/claude-native/gate.ts';
 import { HookRouter } from '../src/modules/agents/claude-native/hooks.ts';
 import { resolveLaunch } from '../src/modules/agents/launch.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
 import { TerminalService } from '../src/modules/terminal/service.ts';
+import { FakePty, tui } from './claude-native-helpers.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -50,7 +51,7 @@ afterEach(async () => {
   }
 });
 
-async function rig(speed = '0', trusted = true): Promise<Rig> {
+async function rig(speed = '0', trusted = true, pty?: FakePty): Promise<Rig> {
   const cwd = await tempDir('w3-mock-repo-');
   writeScenarioFiles(cwd);
   const dir = await tempDir('w3-mock-data-');
@@ -75,6 +76,7 @@ async function rig(speed = '0', trusted = true): Promise<Rig> {
     log,
     dataDir: dir,
     baseUrl: () => `http://127.0.0.1:${port}`,
+    ...(pty ? { spawn: () => pty } : {}),
     resolveLaunch: () => {
       const l = resolveLaunch('claude-native', { env: { ...process.env, [envVar('MOCK_AGENTS')]: '1' } });
       return {
@@ -158,6 +160,55 @@ async function start(r: Rig, prompt: string, mode: ApprovalMode = 'ask') {
   });
   return s.id;
 }
+
+it('records a revised desktop chat send after discarding a returned Claude draft', async () => {
+  const pty = new FakePty();
+  const r = await rig('0', true, pty);
+  const original = 'Describe a blue square.';
+  const revised = 'Describe a green circle.';
+  const id = await start(r, original);
+  const session = await eventually(() => (r.backend.session(id)?.pid ? r.backend.session(id) : undefined));
+  const signal = new AbortController().signal;
+  const users = () => r.reg.items(id).filter((it) => it.kind === 'user');
+  const attempts: string[] = [];
+  let paste = '';
+  pty.onWrite = (data) => {
+    if (data.startsWith(PASTE_START)) paste = data.slice(PASTE_START.length, -PASTE_END.length);
+    else if (data === ENTER && paste) {
+      const prompt = paste;
+      paste = '';
+      attempts.push(prompt);
+      void session.onHook({ hook_event_name: 'UserPromptSubmit', prompt }, signal);
+    } else if (data === '\x1b[B\r') pty.emit(tui({ input: attempts[0]?.replaceAll('\n', '\r\n') }));
+    else if (data === '\x03') pty.emit(tui());
+  };
+  pty.emit(tui());
+  await session.onHook({ hook_event_name: 'SessionStart' }, signal);
+  await eventually(() => users().some((it) => it.delivery === 'sent'));
+  pty.emit(
+    tui({
+      dialog: [' Details: [cyber]', ' ❯ 1. Switch to Opus 4.8', '   2. Edit prompt and retry with Opus 5.6'],
+    }),
+  );
+  const dialog = (await session.attention()).dialog!;
+  await session.answerDialog(dialog.reply!.id, { option: 2 });
+  const draft = await eventually(async () => (await session.attention()).returnedDraft);
+  await session.answerDialog(draft.id, { discardReturnedDraft: true });
+  expect(r.reg.get(id)?.state).toBe('idle');
+
+  await r.reg.prompt(id, revised, 'desktop', undefined, false, 'revised-chat-send');
+  await eventually(() =>
+    users().some((it) => it.clientSendId === 'revised-chat-send' && it.delivery === 'sent'),
+  );
+  await session.onHook({ hook_event_name: 'Stop', last_assistant_message: 'A green circle.' }, signal);
+  expect(users().map((it) => [it.text, it.delivery])).toEqual([
+    [original, 'sent'],
+    [revised, 'sent'],
+  ]);
+  expect(attempts).toEqual([expect.stringContaining(original), revised]);
+  expect(r.reg.get(id)?.state).toBe('idle');
+  expect((await session.attention()).queued).toBeNull();
+});
 
 describe('W3 × W0 claude-tui (real PTY)', () => {
   it('the mock knows the gate’s rule-6 lead line', () => {

@@ -146,7 +146,12 @@ export function NativeSessionView({
             />
           )}
         </div>
-        {failed && failed.id !== dismissed && (
+        {attention?.blockedDraft && (
+          <div className="banner warn" role="status">
+            Claude has an unsent draft. Review and send it or clear it here to return to chat.
+          </div>
+        )}
+        {failed && !attention?.blockedDraft && failed.id !== dismissed && (
           <div className="banner warn native-notice" role="alert" data-testid="native-notice">
             <Icon name="warn" size="s" />
             <span className="ell native-notice-txt">{failed.text}</span>
@@ -186,7 +191,12 @@ export function NativeSessionView({
               <span>Claude Code runs in a terminal on your desktop. Approvals and activity are below.</span>
             </Empty>
           ) : terminal ? (
-            <XtermView key={terminal.id} terminalId={terminal.id} autoFocus alwaysDark />
+            <XtermView
+              key={terminal.id}
+              terminalId={terminal.id}
+              autoFocus={!attention?.blockedDraft}
+              alwaysDark
+            />
           ) : (
             <TermPlaceholder s={s} connected={conn === 'open'} />
           )}

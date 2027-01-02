@@ -142,6 +142,8 @@ export interface RelaunchOpts {
 export type PromptAuthority = () => boolean | 'full';
 
 export interface PromptHooks {
+  /** Claim notes and first-message guidance only once the startup gate opens for this message. */
+  startupPrefix?: () => string;
   /** Recheck a remote sender's authority before a queued turn can affect the CLI. */
   canDeliver?: PromptAuthority;
   onStart?: () => void;
@@ -167,6 +169,8 @@ export interface BackendSession {
   prompt(text: string, from: 'desktop' | 'device', hooks?: PromptHooks): Promise<void>;
   /** Advance the existing queue in order, if the active turn can be safely interrupted. */
   sendNow?(itemId: string): void;
+  /** A cancellable startup queue defers its prefix until just before the first paste. */
+  readonly awaitingStartup?: boolean;
   /** Remove a single message still held before CLI startup, never one already handed over. */
   discardStartupPrompt?(itemId: string): boolean;
   /** How the backend normally queues this message. */

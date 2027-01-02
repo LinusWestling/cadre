@@ -82,6 +82,7 @@ export function Chat({
   onSelect,
   back,
   waitingForTrust,
+  nativeBlock,
   aboveComposer,
   onStartNew,
   initialItem,
@@ -98,6 +99,7 @@ export function Chat({
   /** A sub-agent's transcript: the way back to where the user opened it. */
   back?: { id: string; title: string; run: () => void } | undefined;
   waitingForTrust?: boolean;
+  nativeBlock?: string | undefined;
   /** Native Claude prompts and queue status. */
   aboveComposer?: ReactNode;
   onStartNew: (preset: DraftPreset) => void;
@@ -488,7 +490,8 @@ export function Chat({
           modePending={modePending}
           info={info}
           provider={s.provider}
-          working={working && !isChild && !waitingForTrust}
+          working={working && !isChild && !waitingForTrust && !nativeBlock}
+          blocked={nativeBlock}
           stopping={stopping}
           disabled={!!controlLock}
           controlsLocked={controlLock}

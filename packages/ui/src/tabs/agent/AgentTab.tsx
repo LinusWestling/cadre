@@ -493,6 +493,7 @@ export function AgentTab({
                 repoPath={repo?.path}
                 onSelect={select}
                 waitingForTrust={x.waitingForTrust}
+                nativeBlock={x.nativeBlock}
                 aboveComposer={x.aboveComposer}
                 initialOpening={initialOpening}
                 onStartNew={openDraftWith}

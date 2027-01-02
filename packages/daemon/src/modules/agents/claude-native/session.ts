@@ -311,7 +311,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return;
       }
       this.gate.exited = true;
-      this.#attention.invalidate();
+      this.#attention.resetDraft();
       this.gate.ready = false;
       this.#delivery.resetConfirms();
       this.#tools.failPending('cancelled');
@@ -332,7 +332,7 @@ export class NativeSession implements BackendSession, HookTarget {
         onUserInput: (data) => {
           // xterm.js answers claude's terminal queries through the same channel: not typing.
           if (!isTerminalReport(data)) {
-            this.#attention.invalidate();
+            this.#attention.resetDraft();
             this.gate.lastKeyboardAt = Date.now();
           }
           // Esc / Ctrl-C interrupt a turn, and Claude fires no Stop hook for that.
@@ -358,6 +358,10 @@ export class NativeSession implements BackendSession, HookTarget {
 
   queueUntil(text: string): 'step' | 'turn' {
     return /^[!/]/.test(text.trimStart()) ? 'turn' : 'step';
+  }
+
+  get awaitingStartup(): boolean {
+    return this.#delivery.awaitingStartup;
   }
 
   discardStartupPrompt(itemId: string): boolean {
@@ -389,11 +393,62 @@ export class NativeSession implements BackendSession, HookTarget {
 
   async answerDialog(id: string, action: ParsedParams<'native.answer'>['action']): Promise<void> {
     await this.#screen.flushed();
-    const { data, declined } = this.#attention.consume(id, action);
+    if ('discardReturnedDraft' in action) return this.#discardReturnedDraft(id);
+    const { data, declined, editing } = this.#attention.consume(id, action);
     this.gate.lastKeyboardAt = Date.now();
     this.#requirePty().write(data);
     this.#declinedTrust = declined;
+    if (editing) void this.#waitForEditor(false);
     if (data === '\x1b') void this.#interrupts.watch();
+  }
+
+  async #discardReturnedDraft(id: string): Promise<void> {
+    this.#attention.consumeReturnedDraft(id);
+    try {
+      // Ctrl+C clears a draft at Claude's idle input. Discard sends only this key, once.
+      this.#requirePty().write('\x03');
+      if (await this.#waitForEditor(true)) return;
+      throw new RpcFailure(
+        'conflict',
+        'Could not confirm Claude cleared the draft. Check the latest prompt.',
+      );
+    } finally {
+      this.#attention.finishDiscard(id);
+    }
+  }
+
+  /** Edit may return an empty editor without a Stop hook. Never finish a newer turn. */
+  async #waitForEditor(clearing: boolean): Promise<boolean> {
+    const generation = this.#generation;
+    const turn = this.#turnGeneration;
+    const until = Date.now() + (clearing ? this.#timing.commandConfirmMs : this.#timing.screenWaitMs);
+    let empty = false;
+    do {
+      const screen = await this.#screen.state();
+      if (!this.isAlive() || generation !== this.#generation || turn !== this.#turnGeneration) return false;
+      const block = this.gate.check(screen, Date.now());
+      if ((!block || block === 'typing') && !showsWork(this.#screen.rows())) {
+        // A brief blank frame can precede the restored draft.
+        if (clearing || empty) {
+          if (this.#state === 'running' || this.#state === 'waiting') {
+            this.#endTurn();
+            this.#setState('idle', undefined);
+          }
+          return true;
+        }
+        empty = true;
+      } else {
+        if (clearing ? screen.dialog : screen.input.draft) return false;
+        empty = false;
+      }
+      await sleep(clearing ? 25 : 80);
+    } while (
+      Date.now() < until &&
+      this.isAlive() &&
+      generation === this.#generation &&
+      turn === this.#turnGeneration
+    );
+    return false;
   }
 
   /** Current dialog / queued message, for a view that mounts later. */
@@ -430,6 +485,7 @@ export class NativeSession implements BackendSession, HookTarget {
     if (this.#delivery.cancel()) return;
     if (this.#state !== 'running' && this.#state !== 'waiting') return;
     if (!this.#interrupts.takeEsc()) return;
+    this.#attention.resetDraft();
     this.#requirePty().write('\x1b');
     void this.#interrupts.watch();
   }
@@ -520,7 +576,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#generation += 1; // ignore the old process's exit
     old.kill();
     // The old process's rows (its dialogs included) must not outlive it in the gate's screen.
-    this.#attention.invalidate();
+    this.#attention.resetDraft();
     this.#screen.write('\x1bc');
     this.gate.ready = false;
     this.#setState('starting', statusLine);
@@ -704,6 +760,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return {};
       case 'SessionEnd':
         this.gate.ready = false;
+        this.#attention.resetDraft();
         this.#endTurn();
         // After a restart the old process's SessionEnd can arrive behind the new SessionStart (seen
         // with claude 2.1.341). A process that is still at its input box becomes ready again.
@@ -720,6 +777,7 @@ export class NativeSession implements BackendSession, HookTarget {
   }
 
   #onSessionStart(p: HookPayload): unknown {
+    this.#attention.resetDraft();
     const sid = str(p.session_id);
     if (sid && sid !== this.#claudeId) {
       // `/clear` starts a new conversation: it is saved only once a prompt goes in.
@@ -769,14 +827,16 @@ export class NativeSession implements BackendSession, HookTarget {
   async #onPrompt(p: HookPayload): Promise<unknown> {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
+    const synthetic = isSyntheticPrompt(prompt);
+    this.#attention.resetDraft(synthetic || p.agent_id ? '' : prompt);
     this.#turnGeneration += 1;
-    this.#promptTaken = !isSyntheticPrompt(prompt);
+    this.#promptTaken = !synthetic;
     this.#prompted = true;
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
     this.#transcript.turnStarted();
     this.#setState('running', 'thinking');
-    if (isSyntheticPrompt(prompt)) {
+    if (synthetic) {
       for (const t of endedTasks(prompt)) {
         if (t.how === 'done') await this.#subagentDone(t.id);
         else this.#subagentEnded(t.id, t.how);

@@ -230,7 +230,7 @@ async function openWindow(url, results, preload) {
 
 /* ---------------- the flows, one window each ---------------- */
 
-async function documents({ freeze, js, until, click, watch, type, glass, flash }) {
+async function documents({ fresh, freeze, js, until, click, watch, type, glass, flash }) {
   // Pixel sampling can miss a glass layer being destroyed and recreated between paints.
   const draft = id('agent-tab');
   const link = text('[data-testid=chat] :is(a,button)', 'Open the note');
@@ -260,6 +260,7 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
     'First send → chat',
     async () => {
       await click(id('send'));
+      let handledTrust = false;
       for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
         const trust = text('[data-testid=native-ask] button', 'Trust folder');
         if (await js(shown(trust))) {
@@ -267,10 +268,12 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
           assert(await js(shown(text('[data-testid=msg-queued] button', 'Remove message'))));
           assert.equal(await js(shown(css('[data-testid=composer] .stopb'))), false);
           await js(`${trust}.click()`);
+          handledTrust = true;
         }
         await js(`${text('button', 'Allow')}?.click()`);
         await sleep(100);
       }
+      if (fresh) assert(handledTrust, 'A fresh folder must require explicit trust');
     },
     link,
   );
@@ -453,7 +456,7 @@ async function test() {
     const first = await openWindow(url, results, consent);
     if (process.env.CI) {
       // Shared runners draw without a GPU: side by side, the windows paint too few frames to see a leak.
-      await documents({ ...first, freeze });
+      await documents({ ...first, freeze, fresh: !!server });
       first.close();
       for (const flow of flows.slice(1)) {
         const window = await openWindow(url, results);
@@ -463,7 +466,7 @@ async function test() {
     } else {
       const windows = [first];
       for (const _ of flows.slice(1)) windows.push(await openWindow(url, results));
-      await Promise.all(flows.map((flow, i) => flow({ ...windows[i], freeze })));
+      await Promise.all(flows.map((flow, i) => flow({ ...windows[i], freeze, fresh: !!server })));
     }
     console.log(`${Math.round(painted / (watched / 1000))} frames a second`);
     const leaks = results.filter((r) => r.worst > LIMIT).map((r) => r.name);
