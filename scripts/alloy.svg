@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 192 192">
+  <title>Cadre</title>
+  <defs>
+    <linearGradient id="tone" x1="30%" y1="0%" x2="70%" y2="100%">
+      <stop stop-color="#383838"/>
+      <stop offset="1" stop-color="#0C0C0C"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="42" fill="url(#tone)"/>
+  <path d="M96 58 58 128H134Z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="11" stroke-linejoin="round"/>
+  <g fill="#fff">
+    <circle cx="96" cy="58" r="22.75"/>
+    <circle cx="58" cy="128" r="22.75"/>
+    <circle cx="134" cy="128" r="22.75"/>
+  </g>
+</svg>

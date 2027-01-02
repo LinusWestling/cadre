@@ -1,10 +1,10 @@
-// Same proportions as MARK in scripts/make-icons.mjs. Sample its links and
+// Same proportions as scripts/alloy.svg. Sample its links and
 // put the dots on sphere surfaces so rotation has depth at every angle.
-const dot = 0.118;
-const half = 0.197;
-const height = 0.366;
-const lift = 0.015;
-const radius = 0.028;
+const dot = 22.75 / 192;
+const half = 38 / 192;
+const height = 70 / 192;
+const lift = 3 / 192;
+const radius = 5.5 / 192;
 const vertices = [
   [0, -height / 2 - lift],
   [-half, height / 2 - lift],
