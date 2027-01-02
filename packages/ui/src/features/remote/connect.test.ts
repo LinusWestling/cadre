@@ -83,6 +83,7 @@ it('warns before Connect is turned off that the subscription goes on, and says w
     const text = turnOffWarning({ access: 'active', ...(store ? { store } : {}) });
     expect(text).toContain('does not cancel your subscription');
     expect(text).toContain(where);
+    expect(text).not.toContain('iPhone');
   }
   expect(turnOffWarning({ access: 'pending' })).toContain('does not cancel');
   // No answer is not "no subscription".

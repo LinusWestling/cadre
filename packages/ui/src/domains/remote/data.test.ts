@@ -1,7 +1,7 @@
 import type { PendingPairing } from '@aieditor/shared';
 import { expect, it } from 'vitest';
 import { FakeApi, flush } from '../../../test/support/fakeApi.ts';
-import { pendingPairings, remoteStatus } from './data.ts';
+import { pairedDevices, pendingPairings, remoteStatus } from './data.ts';
 
 it('drops words on disconnect and restores only still pending checks on reconnect', async () => {
   const api = new FakeApi();
@@ -49,4 +49,30 @@ it('shares the configured provider with setup and ignores a late status from bef
   await flush();
   leave();
   expect(remoteStatus(api).getSnapshot().data).toMatchObject({ provider: 'cloudflare', state: 'error' });
+});
+
+it('keeps a newer phone event when an old list arrives, including after reopening', async () => {
+  const api = new FakeApi();
+  api.answer('devices.list', () => []);
+  api.setState('open');
+  const store = pairedDevices(api);
+  const leave = store.subscribe(() => {});
+  const phone = {
+    id: 'one',
+    name: 'Android phone',
+    kind: 'installed-app' as const,
+    createdAt: '',
+    connected: true,
+    push: true,
+    notificationsAllowed: true,
+  };
+  api.emit('devices.changed', [phone]);
+  await flush();
+  expect(store.getSnapshot().data).toEqual([phone]);
+  leave();
+  expect(api.listeners('devices.changed')).toBe(0);
+  const stop = pairedDevices(api).subscribe(() => {});
+  await flush();
+  expect(pairedDevices(api).getSnapshot().data).toEqual([]);
+  stop();
 });

@@ -140,7 +140,7 @@ export function PairPanel({
         </div>
       ) : invitation?.typed ? (
         <>
-          <b>Enter in {APP_NAME} on iPhone</b>
+          <b>Enter in {APP_NAME} on your phone</b>
           <span className="mono sm">{invitation.typed.address}</span>
           <span className="mono rpair-code" data-testid="pair-code">
             {fmtCode(invitation.typed.code)}
@@ -148,7 +148,7 @@ export function PairPanel({
         </>
       ) : (
         <>
-          <b>Scan with {APP_NAME} on iPhone</b>
+          <b>Scan with {APP_NAME} on your phone</b>
           <div className="qrbox">
             {invitation?.qr ? <QrCode text={invitation.qr} /> : <div className="qr-ph" />}
           </div>

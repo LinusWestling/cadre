@@ -31,8 +31,8 @@ export const connectPairingEnd = {
 };
 
 const CANCEL = {
-  app_store: 'in the App Store on your iPhone',
-  play_store: 'in Google Play on your phone',
+  app_store: 'in the App Store',
+  play_store: 'in Google Play',
   rc_billing: 'through the link in your receipt email',
 };
 const cancelAt = (store: ConnectPlan['store']) => (store ? CANCEL[store] : 'where you bought it');
