@@ -24,6 +24,7 @@ import { installMenu } from './menu.ts';
 import { confirmQuit, guardWindowClose, isQuitConfirmed, quitNow, requestQuit } from './quit.ts';
 import { createUpdater } from './updater.ts';
 import {
+  comeForward,
   createWindow,
   currentWindow,
   hasWindow,
@@ -138,7 +139,15 @@ app.whenReady().then(async () => {
   const appearance = await createAppearanceStore(app.getPath('userData'), (pref) => {
     nativeTheme.themeSource = pref;
   });
-  registerIpc({ appVersion, appearance, quit: quitNow, menuSubscribe, setOverlayColors, updater });
+  registerIpc({
+    appVersion,
+    appearance,
+    comeForward,
+    quit: quitNow,
+    menuSubscribe,
+    setOverlayColors,
+    updater,
+  });
   installMenu({
     settings: () => {
       showWindow();

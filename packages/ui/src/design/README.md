@@ -30,6 +30,7 @@ Keep action state independent of animation completion.
 | `providerHue` / `providerVar` | Icon.tsx | Provider colour class (`cl`) / CSS value (`var(--p-cl)`) | `provider` |
 | `ProviderDot` | ProviderDot.tsx | Tiny hued provider dot (`.pdot`) | `provider` |
 | `Orb` | Orb.tsx (shapes: `orb.ts`) | What the open agent does, as a ball of dots that changes shape: thinking, tool, writing (these move), waiting, done, failed, at rest (these stand still). In place of a running lamp, one per screen; decorative, colour = text colour | `shape`, `className` |
+| `points`, `markCamera` | markGeometry.ts | The Cadre mark as points in space, for the welcome, the workspace entrance and the signed-in film | — |
 | `Dot` | Dot.tsx | Status dot; decorative, say the state in text too | `tone: run\|wait\|done\|idle\|err\|warn\|ok\|cold` |
 | `Modal` | Modal.tsx | Any centered dialog; Escape and backdrop close it | `title`, `onClose`, `footer?`, `glyph?`, `glyphTone?`, `lead?` (header content before the title), `actions?` (header content after the title, top right: Copy, Archive …; the footer keeps only confirm and cancel), `danger?`, `size?: s\|m\|l\|xl`, `width?`, `closeButton?`, `bare?` (children fill it, no header), `className?`, `testId?` |
 | `ConfirmModal` | Modal.tsx | Yes/no question (archive, close, quit, revoke …) | `title`, `body`, `confirmLabel`, `onConfirm`, `onCancel`, `danger?`, `busy?`, `confirmDisabled?` (allow cancellation while waiting for eligibility), `glyph?`, `testId?`, `confirmTestId?` |

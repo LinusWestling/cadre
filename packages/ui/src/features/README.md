@@ -24,8 +24,12 @@ in one settings write. Settings → Privacy can change both choices. Guided setu
 | `onboarding/AgentSetup.tsx` | Provider rows shared by first-run and Guided setup. Installation and subscription sign-in open the terminal, while API setup opens a key form in the row. |
 | `onboarding/SetupSteps.tsx` | The numbered markers for Project, Agents and Sharing. |
 | `onboarding/SharingStep.tsx` | The first-run crash and analytics choices, with inline save feedback. |
-| `onboarding/WorkspaceEntrance.tsx` | The one-time overlay that reveals the laid-out workspace, measured in the DOM. It shares the welcome mark’s geometry and camera in `markGeometry.ts`. |
+| `onboarding/WorkspaceEntrance.tsx` | The one-time overlay that reveals the laid-out workspace, measured in the DOM. It shares the welcome mark’s geometry and camera in `design/markGeometry.ts`. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
+| `settings/AccountSettings.tsx` | The optional account: one row, and the link to delete the account. The section exists only where `useAccount` has something to show. Each opening of Settings, and of this page, asks the daemon to look (`account.refresh`). That is the only place that asks. |
+| `signedIn/SignedInMoment.tsx` | Mounted in the shell. Plays the film when a sign-in that began in this window arrives, and tells a screen reader. |
+| `signedIn/moment.ts` | Runs and ends the film, and keeps the input that ended it from the app. It measures the screen. Its key listener is there before every other one, so keep the import static. |
+| `signedIn/film.ts` | The drawing, loaded when it is needed: the points come in from the left, are the mark and open into the screen. |
 | `settings/AgentsSettings.tsx` | Agent connections, defaults, model visibility and follow-up behaviour. |
 | `settings/Connection.tsx` | Provider disclosure with account and API key actions and each agent’s settings. `connections.ts` derives connection state from the agent probe. |
 | `settings/PromptSettings.tsx` | `PromptSettings` edits, disables and restores guidance. `PromptReviews` shows pending revisions in Skills & guidance and the desktop shell. |

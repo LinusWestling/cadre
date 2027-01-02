@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useMedia } from '../../design/hooks/useMedia.ts';
 
-import { clamp, markCamera, points } from './markGeometry.ts';
+import { clamp, markCamera, points } from '../../design/markGeometry.ts';
 
 const ease = (n: number) => 1 - (1 - n) ** 3;
 

@@ -9,7 +9,7 @@ the iPhone app has its own client in cadrePhone.
 | `client.ts` | `ApiClient` (`call`, `on`, `onState`, `wake`, reconnect), `ApiError`, desktop token helpers and connection timing. |
 | `context.ts` | `AppProvider` supplies the client, connection status and error toast through `ApiContext`. API hooks use `useApiContext` and stay independent of app state. |
 | `foreground.ts` | `watchForeground`: page visibility and network events → `wake()`; mounted by `state/app.tsx`. |
-| `live.ts` | `LiveStore` (including `refreshAfterWrite` for missed mutation events), `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state. |
+| `live.ts` | `LiveStore` (including `refreshAfterWrite` for missed mutation events), `liveFamily`, `useLiveStore`; `createLiveStore`/`useLiveList` and `createLiveValue`/`useLiveValue` for snapshot + event state (`reloadOn`: an event that carries nothing, so the value is loaded again). |
 | `action.ts` | `useAction`: busy state and error toast for screen mutations; `attempt`, `toastError`; `Attempt` result type. |
 | `savedSwitch.ts` | `useSavedSwitch`: a switch that moves at once, saves one choice at a time per setting (also when it is closed and opened again) and goes back when the save fails (`SwitchFailed` in the kit says so). |
 | `switches.ts` | `useSwitches` / `createSwitches`: the same for a switch in a list (a row of integrations, of automations). It moves at once, settles quick taps with one more save on top of what the last one returned, and goes back when a save fails. |

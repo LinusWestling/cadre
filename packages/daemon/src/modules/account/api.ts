@@ -1,7 +1,6 @@
-import { ACCOUNT_WAYS, type AccountWay } from '@aieditor/shared';
+import { ACCOUNT_ORIGIN, ACCOUNT_WAYS, type AccountWay } from '@aieditor/shared';
 import { z } from 'zod';
 
-export const ACCOUNT_ORIGIN = 'https://account.norrbits.com';
 const TIMEOUT_MS = 10_000;
 /** Every answer is a few hundred bytes. */
 const MOST_BYTES = 16 * 1024;

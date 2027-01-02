@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -17,25 +16,18 @@ export interface Listener {
   redirect: string;
   /** Ends the wait if the hour has passed without an answer. For whoever looks before the timer does. */
   check(): void;
-  /** Does nothing once the answer is here: the browser's page is still on its way then, and the port closes by itself. */
+  /** Does nothing once the answer is here: the browser still waits for its reply then, and the port closes by itself. */
   close(): void;
 }
 
-const style =
-  'body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:20vh auto;padding:0 1.5rem}h1{font-size:1.5rem}';
 const headers = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  'Content-Security-Policy':
+    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   Connection: 'close',
 };
-
-/** Always the same, because nobody knows yet whether the sign-in will finish. */
-const page = (name: string) => `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Go back to ${name}</title><style>${style}</style>
-<h1>Go back to ${name}</h1><p>You can close this page. If you aren’t signed in there, press Sign in again.</p></html>
-`;
 
 async function text(req: IncomingMessage): Promise<string | undefined> {
   const parts: Buffer[] = [];
@@ -70,7 +62,6 @@ async function codeOf(req: IncomingMessage, host: string, state: string): Promis
 const steady = () => (process.platform === 'linux' ? os.uptime() * 1000 : performance.now());
 
 interface Wait {
-  name: string;
   state: string;
   /** Called at most once. */
   take(code: string): void;
@@ -83,7 +74,7 @@ interface Wait {
  * Waits on a free port of 127.0.0.1 for the one answer with `state`. Every other call gets a 404 and changes nothing.
  * After the answer, the hour or `close`, nothing listens here.
  */
-export async function listen({ name, state, take, late, elapsed = steady }: Wait): Promise<Listener> {
+export async function listen({ state, take, late, elapsed = steady }: Wait): Promise<Listener> {
   let open = true;
   let host = '';
   let end = 0;
@@ -108,7 +99,8 @@ export async function listen({ name, state, take, late, elapsed = steady }: Wait
       return;
     }
     shut(res);
-    res.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' }).end(page(name));
+    // No page: the browser stays on the one that sent this, and that one says what comes next.
+    res.writeHead(204, headers).end();
     take(code);
   };
   const server = createServer(

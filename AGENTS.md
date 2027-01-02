@@ -56,6 +56,7 @@ TestFlight. A change here to the daemon or `packages/shared` must keep installed
 | Settings | `packages/ui/src/features/settings/SettingsPage.tsx`, `packages/ui/src/domains/settings/data.ts`, `packages/daemon/src/modules/settings/index.ts` |
 | Theme / accent colour | `packages/ui/src/design/tokens.css` (`--accent-h`), `packages/ui/src/state/accentHue.ts`, `packages/ui/src/domains/settings/ThemeControl.tsx` |
 | iPhone app: pairing, access, push (screens are in cadrePhone) | `packages/daemon/src/modules/remote/index.ts`, `packages/shared/src/methods/remote.ts`, `packages/shared/src/connectAccess.ts` |
+| Optional account | `packages/ui/src/features/settings/AccountSettings.tsx`, `packages/ui/src/domains/account/flow.ts`, `packages/daemon/src/modules/account/index.ts` |
 | Remote access / devices | `packages/ui/src/features/remote/RemoteOverlay.tsx`, `packages/ui/src/domains/remote/data.ts`, `packages/daemon/src/modules/remote/index.ts` |
 | Electron shell / updater | `apps/desktop/src/main.ts`, `apps/desktop/src/daemon.ts`, `apps/desktop/src/updater.ts` |
 | Mock agent / scenarios | `packages/mock-agent/src/cli.ts`, `packages/mock-agent/src/personas.ts`, `packages/mock-agent/scenarios/README.md` |

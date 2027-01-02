@@ -1,0 +1,5 @@
+/* Above everything of the app, also its dialogs and toasts. */
+.signed-in-moment{position:fixed;inset:0;z-index:200;overflow:hidden;-webkit-app-region:no-drag}
+.signed-in-moment>*{position:absolute;inset:0;width:100%;height:100%}
+.signed-in-moment>div{background:var(--bg);opacity:0}
+.signed-in-moment>canvas{color:var(--ac)}

@@ -7,11 +7,13 @@ import { ProfileMenu } from './ProfileMenu.tsx';
 
 const shown = vi.hoisted(() => ({
   update: { state: 'none' } as { state: string; version?: string },
+  account: undefined as object | undefined,
   devices: { list: [] as object[], loading: false, error: undefined as Error | undefined },
 }));
 vi.mock('../state/app.tsx', () => ({
   useApp: () => ({ api: { app: { hostname: 'private-host' } }, repo: { id: 'private-repo' } }),
 }));
+vi.mock('../domains/account/data.ts', () => ({ useAccount: () => ({ shown: shown.account }) }));
 vi.mock('../state/update.ts', () => ({ useUpdate: () => shown.update }));
 vi.mock('../state/desktop.ts', () => ({ desktop: undefined, hint: (key: string) => key }));
 vi.mock('../state/overlays.ts', () => ({ overlays: {} }));
@@ -22,6 +24,7 @@ const render = () => renderToStaticMarkup(createElement(ProfileMenu, { onClose: 
 
 beforeEach(() => {
   shown.update = { state: 'none' };
+  shown.account = undefined;
   shown.devices = { list: [], loading: false, error: undefined };
 });
 
@@ -58,4 +61,18 @@ it('offers pairing only when the device list is known to be empty', () => {
     expect(render()).toContain('Devices');
     expect(render()).not.toContain('Pair phone');
   }
+});
+
+it('has a row for the account only where there is one to show', () => {
+  expect(render()).not.toContain('account-item');
+  shown.account = {
+    status: { state: 'in', available: true },
+    row: { title: 'a•••@<i>example.com', address: true, buttons: [] },
+  };
+  expect(render()).toContain('<bdi class="ell grow">a•••@&lt;i&gt;example.com</bdi>');
+  shown.account = {
+    status: { state: 'out', available: true },
+    row: { title: 'Not signed in', buttons: [{ does: 'signIn', label: 'Sign in' }] },
+  };
+  expect(render()).toContain('>Sign in</span>');
 });

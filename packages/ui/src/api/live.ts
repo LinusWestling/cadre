@@ -33,6 +33,8 @@ export interface LiveSource<S> {
   initial: S;
   load: () => Promise<S>;
   on: LiveHandlers<S>;
+  /** An event that says only that the data changed: load it again. */
+  reloadOn?: EventTopic;
   /** Receives the accepted snapshot after events that overtook it are applied. */
   onLoad?: (data: S) => void;
   /** `on` for an event applied again on an answer it overtook, where that differs. */
@@ -221,6 +223,7 @@ export class LiveStore<S> {
         }),
       );
     }
+    if (this.#source.reloadOn) offs.push(this.#api.on(this.#source.reloadOn, load));
     this.#offs = offs;
     if (this.#api.state === 'open') load();
   }
@@ -504,6 +507,8 @@ export interface LiveValueSpec<M extends MethodName> {
   params: MethodParams<M>;
   /** Events that carry a newer value. */
   on?: { [T in EventTopic]?: (data: EventMap[T], current: MethodResult<M> | undefined) => MethodResult<M> };
+  /** An event that carries nothing and says that there is a newer value. */
+  reloadOn?: EventTopic;
 }
 
 export interface LiveValue<V> {
@@ -528,7 +533,12 @@ export function createLiveValue<M extends MethodName>(
     ]),
   ) as LiveHandlers<V | undefined>;
   return liveFamily<V | undefined>(
-    (api) => ({ initial: undefined, load: () => api.call(spec.method, spec.params), on }),
+    (api) => ({
+      initial: undefined,
+      load: () => api.call(spec.method, spec.params),
+      on,
+      ...(spec.reloadOn ? { reloadOn: spec.reloadOn } : {}),
+    }),
     false,
   );
 }

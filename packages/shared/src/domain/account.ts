@@ -1,5 +1,10 @@
 /** The optional Cadre account on this computer, as the desktop window may see it. Nothing in Cadre needs one. */
 
+/** The account's website: where the person signs in, and where the daemon asks about the session. */
+export const ACCOUNT_ORIGIN = 'https://account.norrbits.com';
+/** Where somebody deletes the account. The website asks them to sign in once more. */
+export const ACCOUNT_DELETE_URL = `${ACCOUNT_ORIGIN}/delete`;
+
 /** How the person signed in. */
 export const ACCOUNT_WAYS = ['google', 'apple', 'github', 'password'] as const;
 export type AccountWay = (typeof ACCOUNT_WAYS)[number];

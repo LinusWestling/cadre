@@ -3,13 +3,15 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Icon } from '../../design/Icon.tsx';
 import { PanelHeader } from '../../design/layout.tsx';
 import { Pane } from '../../design/Pane.tsx';
+import { useAccount } from '../../domains/account/data.ts';
 import { PrivacySettings } from '../../domains/settings/PrivacySettings.tsx';
 import { ThemeControl } from '../../domains/settings/ThemeControl.tsx';
 import { useApp } from '../../state/app.tsx';
 import { desktop } from '../../state/desktop.ts';
 import { overlays, useOverlays } from '../../state/overlays.ts';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSection } from '../../state/settingsSections.ts';
+import { type SettingsSection, settingsGroups, settingsName } from '../../state/settingsSections.ts';
 import { useUpdate } from '../../state/update.ts';
+import { AccountSettings } from './AccountSettings.tsx';
 import { AgentsSettings } from './AgentsSettings.tsx';
 import { ApprovalsSettings } from './ApprovalsSettings.tsx';
 import { IntegrationsSettings } from './IntegrationsSettings.tsx';
@@ -23,6 +25,20 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
   const update = useUpdate();
   const open = settings !== null;
   const scroll = useRef<HTMLDivElement>(null);
+  const onAccount = settings === 'account';
+  const account = useAccount(open);
+  // The quietest place to ask whether this app has accounts: somebody opened Settings, or this section of it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each opening asks, and so does a visit to the section.
+  useEffect(() => {
+    if (open && api.role !== 'device') account.flow.look();
+  }, [open, onAccount, account.flow]);
+  // Without an account to show, its link is an unknown one. Somebody who was on the page stays in Settings.
+  const seen = useRef(false);
+  const missing = onAccount && account.known && !account.shown;
+  useEffect(() => {
+    if (missing) overlays.insteadOfSettings(seen.current ? 'agents' : null);
+    seen.current = onAccount && !missing && !!account.shown;
+  }, [missing, onAccount, account.shown]);
   useEffect(() => {
     if (settings && scroll.current) scroll.current.scrollTop = 0;
   }, [settings]);
@@ -42,8 +58,10 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
     return () => window.removeEventListener('keydown', on);
   }, [open]);
   if (!settings) return null;
-  const page = SETTINGS_SECTIONS.find(([id]) => id === settings);
+  const groups = settingsGroups(!!account.shown);
+  const title = onAccount && !account.shown ? undefined : settingsName(settings);
   const body = {
+    account: account.shown && <AccountSettings {...account.shown} flow={account.flow} />,
     appearance: <ThemeControl />,
     agents: <AgentsSettings />,
     approvals: <ApprovalsSettings />,
@@ -71,7 +89,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
       <Pane as="aside" className="side sets" data-testid="settings-nav">
         <PanelHeader title={<b>Settings</b>} onBack={overlays.closeSettings} backLabel="Close settings" />
         <nav className="settings-nav-list" aria-label="Settings sections">
-          {SETTINGS_GROUPS.map(({ label, sections }) => (
+          {groups.map(({ label, sections }) => (
             <div className="settings-nav-group" key={label}>
               <h3>{label}</h3>
               {sections.map(([id, icon, name]) => (
@@ -105,7 +123,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
                 value={settings}
                 onChange={(event) => overlays.openSettings(event.currentTarget.value as SettingsSection)}
               >
-                {SETTINGS_GROUPS.map(({ label, sections }) => (
+                {groups.map(({ label, sections }) => (
                   <optgroup key={label} label={label}>
                     {sections.map(([id, , name]) => (
                       <option key={id} value={id}>
@@ -121,7 +139,7 @@ export function SettingsPage({ remote }: { remote: ReactNode }) {
         <div ref={scroll} className="fill settings-scroll" data-testid="settings-scroll">
           <div className="settings-body" data-section={settings} key={settings}>
             <header className="settings-hd">
-              <h2>{page?.[2]}</h2>
+              <h2>{title}</h2>
             </header>
             {body}
             <div className="settings-compact-version">{version}</div>

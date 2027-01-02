@@ -23,7 +23,8 @@ everything on quit or update. Product behavior belongs in `packages/daemon` and 
 | `src/window.ts` | The one `BrowserWindow`, navigation/context menus, renderer readiness, `createWindow`, `send`, `showWindow`, `setOverlayColors`. |
 | `src/windowRecovery.ts` | Whether to load the UI again after its process ended (at most 3 times in a minute); `createWindowRecovery`. |
 | `src/chrome.ts` | Pure window chrome per platform: `windowChrome` (macOS hidden-inset title bar; Windows/Linux no title bar, native buttons as an overlay on the UI's top bar), `parseOverlayColors` for the renderer's colours. |
-| `src/navigation.ts` | `isSameOrigin` for the window navigation policy. |
+| `src/navigation.ts` | `isSameOrigin` for the window navigation policy, `isHttps` for what may open in the browser. |
+| `src/forward.ts` | `bringForward`: the window to the front when something arrives that the person waits for elsewhere. Kept back by the system, its icon asks once. |
 | `src/ipc.ts` | Main side of every `desktop:*` channel; `registerIpc` connects the preload bridge to native operations. |
 | `src/appearance.ts` | Per-user appearance storage in Electron's `userData` directory. |
 | `src/menu.ts` | Native application menu; `installMenu` sends settings/update/quit actions. Not drawn on Windows/Linux (no title bar): installed there for its accelerators only. |

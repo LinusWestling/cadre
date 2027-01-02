@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   openPath: vi.fn(async () => ''),
+  openExternal: vi.fn(async (_url: string) => {}),
   showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['/chosen'] })),
 }));
 
@@ -16,7 +17,7 @@ vi.mock('electron', () => ({
       mocks.handlers.set(channel, handler),
     on: () => {},
   },
-  shell: { openPath: mocks.openPath },
+  shell: { openPath: mocks.openPath, openExternal: mocks.openExternal },
 }));
 
 import { registerIpc } from './ipc.ts';
@@ -74,4 +75,20 @@ it('labels the native folder picker for its caller', async () => {
     properties: ['openDirectory'],
     title: 'Choose worktree folder',
   });
+});
+
+it('opens only https pages in the browser, and says whether it did', async () => {
+  const open = mocks.handlers.get('desktop:openInBrowser');
+  await expect(open?.({}, 'https://example.test/a')).resolves.toBe(true);
+  for (const other of [
+    'http://example.test',
+    'file:///etc/hosts',
+    'x',
+    undefined,
+    { href: 'https://x.test' },
+  ])
+    await expect(open?.({}, other)).resolves.toBe(false);
+  expect(mocks.openExternal.mock.calls).toEqual([['https://example.test/a']]);
+  mocks.openExternal.mockRejectedValueOnce(new Error('no browser'));
+  await expect(open?.({}, 'https://example.test/a')).resolves.toBe(false);
 });

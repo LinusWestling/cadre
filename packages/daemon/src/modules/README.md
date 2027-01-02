@@ -349,13 +349,15 @@ Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on
 
 ## Account
 
-Optional, and off in the UI. Nothing is read, sent or written before the window calls one of its methods.
+Optional. Nothing is read, sent or written before the window calls one of its methods. The UI says nothing about accounts
+until `available`, unless a sign-in is saved here or ended badly.
 
-1. `account.refresh` (Settings → Account was opened) reads the public list of open apps, at most once an hour.
+1. `account.refresh` (Settings or its Account page was opened) reads the public list of open apps, at most once an hour.
    `available` says whether this app is in it. `account.signIn` refuses otherwise.
 2. `account.signIn` checks the protected storage, listens on a free port of 127.0.0.1 and then returns the link.
    The UI opens it in the browser. A new sign-in ends the one before.
-3. The page posts `code` and `state` to `/signed-in`. Every other call gets a 404 and changes nothing. The wait ends
+3. The page posts `code` and `state` to `/signed-in` and gets a 204, so the browser stays on that page, which says what
+   comes next. Every other call gets a 404 and changes nothing. The wait ends
    after an hour, on `account.cancel` and when the app closes. The hour is measured on a clock that nobody can set and that
    goes on during sleep. Whoever notices first that it is over, a call to the port, the status or the timer, ends the wait
    once and tells the window.

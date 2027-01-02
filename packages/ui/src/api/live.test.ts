@@ -272,6 +272,21 @@ describe('createLiveStore / createLiveValue', () => {
     expect(store.getSnapshot().data).toEqual({ defaultMode: 'plan' });
   });
 
+  it('asks again on an event that only says that something changed, and the newest answer wins', async () => {
+    const account = createLiveValue({ method: 'account.status', params: {}, reloadOn: 'account.changed' });
+    const replies: Array<(v: null) => void> = [];
+    const api = new FakeApi().answer('account.status', () => new Promise((r) => replies.push(r as never)));
+    api.state = 'open';
+    const store = account(api);
+    store.subscribe(() => {});
+    api.emit('account.changed', null);
+    expect(replies).toHaveLength(2);
+    replies[1]?.({ state: 'finishing', available: true } as never);
+    replies[0]?.({ state: 'out', available: true } as never);
+    await flush();
+    expect(store.getSnapshot().data).toEqual({ state: 'finishing', available: true });
+  });
+
   it('only accepts `true` for topics whose payload is the item', () => {
     createLiveStore({
       ...sessionSpec,

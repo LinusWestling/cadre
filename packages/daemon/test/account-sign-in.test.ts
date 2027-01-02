@@ -21,14 +21,14 @@ const wrong = calls.filter((c) => c.does === 'ignore');
 describe('the port that waits for the browser', () => {
   it.each(calls)('AP-3.desktop: $says → $does', async ({ request, does }) => {
     const taken: string[] = [];
-    const listener = await listen({ name: 'Cadre', state, take: (c) => taken.push(c) });
+    const listener = await listen({ state, take: (c) => taken.push(c) });
     const real = portOf(listener.redirect);
     const answer = await callPort(real, at(real, request));
-    expect(answer.status).toBe(does === 'take' ? 200 : 404);
+    expect(answer.status).toBe(does === 'take' ? 204 : 404);
     expect(taken).toEqual(does === 'take' ? [code] : []);
     if (does === 'ignore') {
       expect(answer.text).toBe('');
-      expect((await callPort(real, { body: `code=${code}&state=${state}` })).status).toBe(200);
+      expect((await callPort(real, { body: `code=${code}&state=${state}` })).status).toBe(204);
       expect(taken).toEqual([code]);
     }
     listener.close();
@@ -48,7 +48,7 @@ describe('the port that waits for the browser', () => {
     expect(await c.status()).toMatchObject({ state: 'waiting', url });
     expect(service.asked('/api/token')).toBe(0);
     const both = await Promise.all([bring(form), bring(form)]);
-    expect(both.filter((a) => a.status === 200)).toHaveLength(1);
+    expect(both.filter((a) => a.status === 204)).toHaveLength(1);
     expect(await c.until('in')).toMatchObject({ email: 's•••@example.test', way: 'github', stale: false });
     expect(service.asked('/api/token')).toBe(1);
     expect((await bring(form)).status).toBe(0);
@@ -78,7 +78,7 @@ describe('the port that waits for the browser', () => {
 
   it('AP-1: refuses two Host headers and none', async () => {
     const taken: string[] = [];
-    const listener = await listen({ name: 'Cadre', state, take: (c) => taken.push(c) });
+    const listener = await listen({ state, take: (c) => taken.push(c) });
     const real = portOf(listener.redirect);
     const body = `code=${code}&state=${state}`;
     for (const hosts of [[`127.0.0.1:${real}`, `127.0.0.1:${real}`], []]) {
@@ -101,7 +101,7 @@ describe('the port that waits for the browser', () => {
 
   it('AP-1: refuses the right fields in another method or type, and in a long body', async () => {
     const taken: string[] = [];
-    const listener = await listen({ name: 'Cadre', state, take: (c) => taken.push(c) });
+    const listener = await listen({ state, take: (c) => taken.push(c) });
     const real = portOf(listener.redirect);
     const body = `code=${code}&state=${state}`;
     for (const other of [
@@ -117,7 +117,7 @@ describe('the port that waits for the browser', () => {
 
   it('AP-1: takes one of two right answers that arrive in the same moment', async () => {
     const taken: string[] = [];
-    const listener = await listen({ name: 'Cadre', state, take: (c) => taken.push(c) });
+    const listener = await listen({ state, take: (c) => taken.push(c) });
     const real = portOf(listener.redirect);
     const body = `code=${code}&state=${state}`;
     const head = `POST /signed-in HTTP/1.1\r\nHost: 127.0.0.1:${real}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ${body.length}\r\n\r\n`;
@@ -129,22 +129,19 @@ describe('the port that waits for the browser', () => {
     expect(taken).toEqual([code]);
   });
 
-  it('AP-1: shows one fixed page that keeps and tells nothing', async () => {
+  it('AP-1: answers without a page, so the browser stays on the one that brought the code', async () => {
     const service = await fakeAccounts();
-    const c = await accountComputer(service, { version: '1.2.3-beta.4' });
-    const form = service.login(await c.signIn());
-    const answer = await bring(form);
+    const c = await accountComputer(service);
+    const answer = await bring(service.login(await c.signIn()));
+    expect(answer).toMatchObject({ status: 204, text: '' });
     expect(answer.headers).toMatchObject({
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
       connection: 'close',
     });
-    expect(answer.headers['content-security-policy']).toMatch(/^default-src 'none'; style-src 'sha256-/);
-    expect(answer.text).toContain('Go back to Cadre Beta');
-    expect(answer.text).not.toContain(form.code);
-    expect(answer.text).not.toContain(form.state);
-    expect(answer.text).not.toMatch(/<script|<a |<form|https?:/);
+    expect(answer.headers['content-security-policy']).toMatch(/^default-src 'none';/);
+    expect(answer.headers['content-type']).toBeUndefined();
   });
 
   it('AP-1: stops after an hour, whatever the clock of the computer says', async () => {
@@ -202,7 +199,7 @@ describe('the end of the hour when the timer is late', () => {
     };
     const form = service.login(await c.signIn());
     elapsed += HOUR - 1;
-    expect((await bring(form)).status).toBe(200);
+    expect((await bring(form)).status).toBe(204);
     await asking.reached;
     elapsed += HOUR;
     vi.advanceTimersByTime(HOUR);
@@ -289,7 +286,7 @@ describe('who the answer is for', () => {
     const service = await fakeAccounts();
     const c = await accountComputer(service);
     const got: string[] = [];
-    const program = await listen({ name: 'Cadre', state, take: (found) => got.push(found) });
+    const program = await listen({ state, take: (found) => got.push(found) });
     const form = service.login(await c.signIn());
     // The page brings the code to the port that Cadre holds, and the program can't take that port.
     expect(form.redirect).not.toBe(program.redirect);

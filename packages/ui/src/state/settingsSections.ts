@@ -9,15 +9,25 @@ const SECTIONS = [
   ['privacy', 'lock', 'Privacy', 'Application'],
 ] as const;
 
-/** Id, icon, name and navigation group of every Settings page. */
+/** The optional account. Only where `domains/account` has something to show, so it is not among the others. */
+const ACCOUNT = ['account', 'user', 'Account', 'Application'] as const;
+
+/** Id, icon, name and navigation group of every Settings page that everybody has. */
 export const SETTINGS_SECTIONS = SECTIONS;
 
-export const SETTINGS_GROUPS = [...new Set(SETTINGS_SECTIONS.map((section) => section[3]))].map((label) => ({
-  label,
-  sections: SETTINGS_SECTIONS.filter((section) => section[3] === label),
-}));
+type Section = (typeof SECTIONS)[number] | typeof ACCOUNT;
+export type SettingsSection = Section[0];
+const ALL: readonly Section[] = [ACCOUNT, ...SECTIONS];
 
-export type SettingsSection = (typeof SECTIONS)[number][0];
+const grouped = (sections: readonly Section[]) =>
+  [...new Set(SECTIONS.map((section) => section[3]))].map((label) => ({
+    label,
+    sections: sections.filter((section) => section[3] === label),
+  }));
+export const SETTINGS_GROUPS = grouped(SECTIONS);
+const WITH_ACCOUNT = grouped(ALL);
+export const settingsGroups = (account: boolean) => (account ? WITH_ACCOUNT : SETTINGS_GROUPS);
+export const settingsName = (id: SettingsSection) => ALL.find((section) => section[0] === id)?.[2];
 
 /** Pages that are part of another one now. Their links still work. */
 const MOVED: Partial<Record<string, SettingsSection>> = {
@@ -32,7 +42,7 @@ export function settingsSection(search: string): SettingsSection | null {
   const section = new URLSearchParams(search).get('settings');
   const moved = section && MOVED[section];
   if (moved) return moved;
-  return SETTINGS_SECTIONS.find(([id]) => id === section)?.[0] ?? null;
+  return ALL.find(([id]) => id === section)?.[0] ?? null;
 }
 
 export function settingsUrl(url: URL, section: SettingsSection | null): URL {

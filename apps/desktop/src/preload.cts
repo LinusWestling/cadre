@@ -46,6 +46,8 @@ const bridge = {
   /** The real quit. Call it only after the UI's own confirm; main asks the UI first via `onMenu({action:'quit'})`. */
   quit: (): void => ipcRenderer.send('desktop:quit'),
   openPath: (p: string): Promise<void> => ipcRenderer.invoke('desktop:openPath', p),
+  openInBrowser: (url: string): Promise<boolean> => ipcRenderer.invoke('desktop:openInBrowser', url),
+  comeForward: (): void => ipcRenderer.send('desktop:comeForward'),
   revealPath: (p: string): Promise<void> => ipcRenderer.invoke('desktop:revealPath', p),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('desktop:checkForUpdates'),
   restartForUpdate: (): void => ipcRenderer.send('desktop:restartForUpdate'),

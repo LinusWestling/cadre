@@ -28,6 +28,7 @@ async function startMain() {
   registerIpc({
     appVersion: 'test',
     appearance: await createAppearanceStore(dir),
+    comeForward: vi.fn(),
     quit: vi.fn(),
     menuSubscribe: vi.fn(),
     setOverlayColors: vi.fn(),

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsSection, settingsUrl } from './settingsSections.ts';
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+  settingsGroups,
+  settingsSection,
+  settingsUrl,
+} from './settingsSections.ts';
 
 describe('Settings deep links', () => {
   it('round-trips every section and preserves other URL parameters and fragments', () => {
@@ -18,6 +24,13 @@ describe('Settings deep links', () => {
       ['Devices', ['remote']],
       ['Application', ['appearance', 'privacy']],
     ]);
+  });
+
+  it('adds the account before Appearance only when it is shown', () => {
+    expect(settingsGroups(false)).toBe(SETTINGS_GROUPS);
+    const last = settingsGroups(true).at(-1);
+    expect(last?.sections.map(([id]) => id)).toEqual(['account', 'appearance', 'privacy']);
+    expect(settingsSection('?settings=account')).toBe('account');
   });
 
   it.each([

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { type AccountStatus, APP_SLUG, type ErrorCode, isBeta, releaseName } from '@aieditor/shared';
+import { type AccountStatus, APP_SLUG, type ErrorCode, isBeta } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
 import { fail } from '../../core/errors.ts';
 import type { Sealer } from '../remote/index.ts';
@@ -189,7 +189,6 @@ export class AccountService {
       'This computer has no unlocked password store, so the account cannot be kept safely.',
     );
     const listening = listen({
-      name: releaseName(this.#ctx.config.version),
       state: attempt.state,
       take: (code) => void this.#finish(attempt, code),
       late: () => this.#failed(attempt),

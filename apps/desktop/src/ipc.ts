@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { dialog, ipcMain, shell } from 'electron';
 import type { AppearanceStore } from './appearance.ts';
+import { isHttps } from './navigation.ts';
 import type { Updater } from './updater.ts';
 
 /**
@@ -12,6 +13,7 @@ export interface IpcDeps {
   appVersion: string;
   appearance: AppearanceStore;
   quit(): void;
+  comeForward(): void;
   menuSubscribe(delta: number): void;
   /** The UI's colours for the native window buttons. Untrusted: the receiver checks it. */
   setOverlayColors(payload: unknown): void;
@@ -56,6 +58,14 @@ export function registerIpc(d: IpcDeps): void {
     const f = await usableFile(p);
     if (f) shell.showItemInFolder(f);
   });
+  ipcMain.handle('desktop:openInBrowser', async (_e, url: unknown) => {
+    if (typeof url !== 'string' || !isHttps(url)) return false;
+    return shell.openExternal(url).then(
+      () => true,
+      () => false,
+    );
+  });
+  ipcMain.on('desktop:comeForward', () => d.comeForward());
   ipcMain.on('desktop:quit', d.quit);
   ipcMain.on('desktop:appVersion', (e) => {
     e.returnValue = d.appVersion;

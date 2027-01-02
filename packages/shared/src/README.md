@@ -29,7 +29,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 
 | File | Purpose / key exports |
 |---|---|
-| `account.ts` | The optional account as the desktop window sees it: `AccountStatus`, `ACCOUNT_WAYS`. |
+| `account.ts` | The optional account as the desktop window sees it: `AccountStatus`, `ACCOUNT_WAYS`, and the website (`ACCOUNT_ORIGIN`, `ACCOUNT_DELETE_URL`). |
 | `agents.ts` | Provider/backend ids, approval modes, backend/model metadata, sessions (including wait and completion timestamps), chat items, tool formatting. |
 | `approvals.ts` | Permissions, AskUserQuestion answers, spawn requests, hub messages and session-limit overrides. |
 | `desktop.ts` | Electron bridge contracts for appearance, updates and menu events, plus daemon-to-Electron keep-awake and login messages. |

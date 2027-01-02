@@ -58,6 +58,11 @@ export const overlays = {
   openPairing: () => showSettings('remote', 'pairing'),
   closePairing: () => set({ pairing: false }),
   closeSettings: () => showSettings(null),
+  /** This section is not there, so the address bar and Back forget it. Null: as with an unknown name. */
+  insteadOfSettings: (section: SettingsSection | null) => {
+    window.history.replaceState(null, '', settingsUrl(new URL(window.location.href), section));
+    set({ settings: section });
+  },
   setQuit: (open: boolean) => set({ quit: open }),
   openOnboarding: () => {
     showSettings(null);

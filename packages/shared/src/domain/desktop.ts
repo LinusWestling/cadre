@@ -75,6 +75,10 @@ export interface DesktopBridge {
   quit(): void;
   /** Open a file with the OS default app. */
   openPath(absPath: string): Promise<void>;
+  /** Opens an https page in the person's browser. False: it was not one, or the system could not open it. */
+  openInBrowser(url: string): Promise<boolean>;
+  /** Brings the window to the front. If the system keeps it back, its icon asks for attention, once. */
+  comeForward(): void;
   /** Show a file in the file manager. */
   revealPath(absPath: string): Promise<void>;
   checkForUpdates(): Promise<void>;
