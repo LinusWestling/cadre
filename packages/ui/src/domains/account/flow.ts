@@ -86,6 +86,8 @@ export class AccountFlow {
       // Somebody who is signed in all the same has no problem, now or after a later sign-out.
       const out = this.status.getSnapshot().data?.state === 'out';
       this.#set({ busy: undefined, problem: !out ? undefined : storage ? 'storage' : 'signIn' });
+      // Another window can sign in, and then this is over.
+      this.#watch();
     }
   }
 
@@ -164,8 +166,11 @@ export class AccountFlow {
   #heard = (): void => {
     const { data } = this.status.getSnapshot();
     if (accountShown(data) && !this.#here.visit?.seen) this.#onVisit({ seen: true });
+    if (data?.state !== 'in') return;
+    // Whoever signed in and wherever, what failed here before is over, also after a later sign-out.
+    if (this.#here.problem) this.#set({ problem: undefined });
     // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
-    if (data?.state !== 'in' || !this.#ours.delete(data.number)) return;
+    if (!this.#ours.delete(data.number)) return;
     this.#set({ arrived: this.#here.arrived + 1 });
     this.#bridge?.comeForward();
   };

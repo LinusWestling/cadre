@@ -108,7 +108,7 @@ describe('where the secrets are', () => {
   const everything = (dir: string) =>
     readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((f) => f.isFile())
-      .map((f) => readFileSync(path.join(f.parentPath, f.name), 'latin1'))
+      .map((f) => readFileSync(path.join(f.parentPath, f.name), 'utf8'))
       .join('\n');
 
   it('AP-10.desktop: only sealed, in account.json, through the daemon’s real server', async () => {
@@ -140,6 +140,9 @@ describe('where the secrets are', () => {
       expect(seen).not.toContain(hidden);
     const { sealed } = JSON.parse(readFileSync(path.join(dataDir, 'account.json'), 'utf8'));
     expect(await vault.open(sealed)).toContain(session);
+    // The masked address is not plain ASCII, and would be found all the same.
+    writeFileSync(path.join(dataDir, 'open.json'), JSON.stringify(person));
+    expect(everything(dataDir)).toContain(person.email);
   });
 
   it.each(['asking', 'written', 'renamed'] as const)(

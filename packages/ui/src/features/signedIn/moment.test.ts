@@ -13,7 +13,7 @@ class Page extends EventTarget {
     );
   }
   activeElement: { matches(what: string): boolean; blur(): void; focus(): void } | null = null;
-  body = { append: (one: object) => void this.on.add(one) };
+  body = { append: (one: object) => void this.on.add(one), matches: () => false, blur() {}, focus() {} };
   createElement = () => {
     const one = {
       style: {},
@@ -58,6 +58,15 @@ const play = async () => {
   const stop = moment.playMoment(load);
   await vi.advanceTimersByTimeAsync(50);
   return stop;
+};
+/** An embedded page that has the focus until it is taken away. */
+const embedded = () => {
+  const blur = vi.fn(() => {
+    page.activeElement = page.body;
+  });
+  const frame = { matches: () => true, blur, focus: vi.fn() };
+  page.activeElement = frame;
+  return frame;
 };
 /** How many times the page is listened to for being hidden. */
 const watching = () => page.watching.size;
@@ -259,8 +268,7 @@ it('does not play when its file does not come, or when it was ended before', asy
 
 it('is calm with reduced motion, follows the size, and gives an embedded page its keys back', async () => {
   reduce = true;
-  const frame = { matches: () => true, blur: vi.fn(), focus: vi.fn() };
-  page.activeElement = frame;
+  const frame = embedded();
   await play();
   expect(drawn.calm).toBe(true);
   expect(frame.blur).toHaveBeenCalledOnce();
@@ -269,4 +277,15 @@ it('is calm with reduced motion, follows the size, and gives an embedded page it
   await vi.advanceTimersByTimeAsync(600);
   expect(drawn.fits).toBe(1);
   expect(frame.focus).toHaveBeenCalledOnce();
+});
+
+it('leaves the focus where somebody put it after the film was dismissed', async () => {
+  const frame = embedded();
+  const field = { matches: () => false, blur: vi.fn(), focus: vi.fn() };
+  await play();
+  key('keydown', 'Escape');
+  page.activeElement = field;
+  key('keyup', 'Escape');
+  expect(watching()).toBe(0);
+  expect(frame.focus).not.toHaveBeenCalled();
 });

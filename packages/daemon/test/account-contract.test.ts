@@ -28,12 +28,12 @@ describe.skipIf(!folder)('the service’s own examples', () => {
 
   it('has the same calls to the app, with the same outcome', () => {
     const theirs = read('callback.json');
-    const other = /state=(\w+)/.exec(
+    const other = new URLSearchParams(
       theirs.desktop.find(
         (c: { request: { body: string } }) =>
           /state=/.test(c.request.body) && !c.request.body.includes(theirs.waiting.state),
       ).request.body,
-    )![1]!;
+    ).get('state')!;
     const list = (all: { request: object; does: string }[], names: [string, string][]) =>
       all.map(({ request, does }) => same([request, does], names)).sort();
     expect(

@@ -193,6 +193,44 @@ describe('closing, while the disk hangs longer than it waits', () => {
     expect(existsSync(fileOf(c))).toBe(false);
     expect(service.requests).toEqual([]);
   });
+
+  it('AP-8.desktop: a note whose own read lets go by then is not written', async () => {
+    const { service, disk, c } = await computer();
+    disk.noReads = 'EIO';
+    await c.status();
+    const held = gate();
+    let reads = 0;
+    // The look at what is saved, the question for the list, and then its note.
+    disk.reading = { ...held, pass: () => (++reads < 3 ? Promise.resolve() : held.pass()) };
+    const looking = c.ok('account.refresh');
+    await held.reached;
+    await closed(c);
+    disk.noReads = undefined;
+    held.go();
+    await looking;
+    expect(reads).toBe(3);
+    expect(existsSync(fileOf(c))).toBe(false);
+    expect(service.requests).toEqual([]);
+  });
+
+  it('AP-8.desktop: a removal that the disk refused before is made up for, also when its read lets go by then', async () => {
+    const { disk, start, c } = await computer();
+    await c.signedIn();
+    await c.stop();
+    disk.noReads = 'EIO';
+    const store = new AccountStore(fakeVault(), c.dataDir, () => {});
+    expect(await store.remove()).toBe(false);
+    disk.noReads = undefined;
+    const held = gate();
+    disk.reading = held;
+    const removing = store.finishRemoval();
+    await held.reached;
+    store.close();
+    held.go();
+    await removing;
+    expect(saved(c).sealed).toBeNull();
+    expect(await (await start(c.dataDir)).ok('account.refresh')).toEqual({ state: 'out', available: true });
+  });
 });
 
 describe('when an answer came', () => {

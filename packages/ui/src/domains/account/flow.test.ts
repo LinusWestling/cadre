@@ -109,6 +109,21 @@ it('tells what a failed sign-in means, and forgets it where somebody is signed i
   expect(flow.here().problem).toBeUndefined();
 });
 
+it('forgets what failed once somebody is signed in from another window, also if Settings was never open', async () => {
+  for (const code of ['unsupported', 'conflict'] as const) {
+    const { api, flow } = pc.window();
+    api.answer('account.signIn', () => {
+      throw new ApiError({ code, message: 'raw text' });
+    });
+    await flow.signIn();
+    await flush();
+    expect(flow.here().problem).toBeDefined();
+    await pc.says(inside(50));
+    await pc.says(out);
+    expect(flow.here()).toMatchObject({ problem: undefined, arrived: 0 });
+  }
+});
+
 it('only ends what was pressed: a link that comes after that is not opened, and waits with its own Cancel', async () => {
   let answer = () => {};
   api.answer('account.signIn', () => {

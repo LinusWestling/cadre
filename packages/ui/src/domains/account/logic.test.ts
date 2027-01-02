@@ -129,8 +129,12 @@ it('names the Keychain only on a Mac', () => {
 
 it('says when the account was last checked, with the day if that was not today', () => {
   const hint = (checkedAt: number) => row({ ...inside, stale: true, checkedAt })[1];
-  expect(hint(now - 60_000)).toMatch(/^Google\. Last checked at \d\d.\d\d/);
-  expect(hint(now - 48 * 3600_000)).toMatch(/^Google\. Last checked on .*3/);
+  const [today, earlier] = [now - 60_000, now - 48 * 3600_000];
+  // In the language of the computer, whichever that is.
+  const time = new Date(today).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const day = new Date(earlier).toLocaleDateString([], { day: 'numeric', month: 'long' });
+  expect(hint(today)).toBe(`Google. Last checked at ${time}.`);
+  expect(hint(earlier)).toBe(`Google. Last checked on ${day}.`);
   expect(hint(0)).toBe('Google');
   expect(row({ ...inside, way: 'password' })[1]).toBe('Email and password');
 });

@@ -111,7 +111,9 @@ function run(make: (given: Given) => Film): () => void {
     clearTimeout(rest);
     keys = undefined;
     over.remove();
-    embedded?.focus({ preventScroll: true });
+    // Unless somebody chose something else meanwhile. The body has the focus when nothing has.
+    const chosen = document.activeElement;
+    if (!chosen || chosen === document.body) embedded?.focus({ preventScroll: true });
   };
   const late = setTimeout(() => end(), LONGEST);
 

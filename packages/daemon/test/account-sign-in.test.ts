@@ -13,7 +13,7 @@ afterEach(() => void vi.useRealTimers());
 /** The examples name a port and a state of their own. */
 const at = (real: number, request: (typeof calls)[number]['request'], waiting = state) => ({
   ...request,
-  host: request.host.replace(`${port + 1}`, `${real + 1}`).replace(`${port}`, `${real}`),
+  host: request.host.replace(/:(\d+)$/, (_, theirs) => `:${real + Number(theirs) - port}`),
   body: request.body.replaceAll(state, waiting),
 });
 const wrong = calls.filter((c) => c.does === 'ignore');
