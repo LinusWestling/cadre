@@ -253,6 +253,8 @@ async function documents({ freeze, js, until, click, watch, type, glass, flash }
 
   await click(css('[data-testid=composer] textarea'));
   await sleep(200);
+  // Replace the onboarding question so the chat has the expected title.
+  await js(`${css('[data-testid=composer] textarea')}.select()`);
   await type('Write a tide note #scenario:preview-link');
   await agent(
     'First send → chat',
