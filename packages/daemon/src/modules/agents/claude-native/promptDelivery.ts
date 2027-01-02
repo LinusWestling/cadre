@@ -714,7 +714,7 @@ export class PromptDelivery {
           ) {
             this.#abandoned = undefined;
           } else {
-            if (q.dropped) throw notSent();
+            if (q.dropped || prompt.dropped) throw notSent();
             if (Date.now() - t0 >= host.timing.screenWaitMs)
               throw new RpcFailure(
                 'conflict',

@@ -323,7 +323,17 @@ async function documents({ fresh, freeze, js, until, click, watch, type, glass, 
   await agent(
     'First send → chat',
     async () => {
+      if (freeze) freeze(1100);
       await click(id('send'));
+      if (freeze) {
+        await until(`${id('attach')}?.disabled`);
+        await js(`(()=>{
+          const dt=new DataTransfer();
+          dt.items.add(new File(['x'],'late.png',{type:'image/png'}));
+          ${id('composer')}.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt}));
+        })()`);
+        await until("document.querySelector('.ag-attach-err')?.textContent.includes('Image not attached')");
+      }
       let handledTrust = false;
       for (let i = 0; i < 80 && !(await js(`!!${link}`)); i++) {
         const trust = text('[data-testid=native-ask] button', 'Trust folder');
@@ -442,6 +452,23 @@ async function review({ js, click, flash, until, watch, glass }) {
   await watch('Code review: Changes', id('tab-changes'));
   await watch('Code review: hide the sidebar', label('Hide review sidebar'));
   await watch('Code review: show the sidebar', label('Show review sidebar'));
+  // Fail just the first launch, before spawning. Reopening must retry without a manual New shell click.
+  await js(`(()=>{
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function(data) {
+      const msg=JSON.parse(data);
+      if(msg.method!=='terminal.open')return send.call(this,data);
+      WebSocket.prototype.send=send;
+      msg.params.cwd='/proc/invalid-setup-checkout';
+      return send.call(this,JSON.stringify(msg));
+    };
+  })()`);
+  await click(id('terminal-button'));
+  await until(
+    "document.querySelector('.term-drawer .empty') && !document.querySelector('.term-drawer').innerText.includes('Starting a shell')",
+  );
+  await click(id('terminal-button'));
+  await until("!document.querySelector('.term-drawer')");
   await watch('Open the terminal', id('terminal-button'));
   await until(css('.term-drawer [role=tab]'));
   const failure = await js(`(async () => {

@@ -1,8 +1,7 @@
 import type { GitOpResult, GitStatus } from '@aieditor/shared';
-import { fileVersion } from '../../core/fileVersion.ts';
-import { resolveOutsideGit } from '../../core/paths.ts';
 import { fullStatus } from './checkoutStatus.ts';
 import { type GitRunResult, runGit } from './runner.ts';
+import type { UndoCheck } from './undo.ts';
 
 const NET_TIMEOUT_MS = 120_000;
 
@@ -15,15 +14,10 @@ export async function opResult(
   repo: RepoRef,
   r: GitRunResult,
   display?: string,
-  undoPath?: string,
+  checkUndo?: UndoCheck,
 ): Promise<GitOpResult> {
   // Capture before the slower status refresh. An unreadable file must not turn a successful discard into a failure.
-  const undoVersion =
-    undoPath && r.exitCode === 0
-      ? await resolveOutsideGit(repo.path, undoPath)
-          .then(fileVersion)
-          .catch(() => undefined)
-      : undefined;
+  const undoVersion = r.exitCode === 0 ? await checkUndo?.().catch(() => undefined) : undefined;
   let status: GitStatus | undefined;
   try {
     status = await fullStatus(repo);
@@ -44,7 +38,7 @@ export async function opResult(
 export async function act(
   repo: RepoRef,
   args: string[],
-  opts: { input?: string; net?: boolean; display?: string; undoPath?: string | undefined } = {},
+  opts: { input?: string; net?: boolean; display?: string; checkUndo?: UndoCheck | undefined } = {},
 ): Promise<GitOpResult> {
   const run: Parameters<typeof runGit>[2] = {};
   if (opts.input !== undefined) run.input = opts.input;
@@ -61,5 +55,5 @@ export async function act(
       command: `git ${args.join(' ')}`,
     };
   }
-  return opResult(repo, r, opts.display, opts.undoPath);
+  return opResult(repo, r, opts.display, opts.checkUndo);
 }

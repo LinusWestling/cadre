@@ -471,19 +471,15 @@ export function promptMatches(sent: string, hookPrompt: string): boolean {
   if (a === raw) return true;
   const b = raw.startsWith(LONG_PASTE_LEAD) ? raw.slice(LONG_PASTE_LEAD.length) : raw;
   if (b === a) return true;
-  // Claude can replace image paths with numbered tokens at the start of the prompt.
-  if (hasImages(sent)) {
-    const tokens = b.match(/^(?:\[Image #\d+\]\s*)+/)?.[0];
-    const paths = sent.match(IMAGE_PATHS)?.[0].trim().split('\n').slice(1);
-    if (
-      tokens &&
-      paths &&
-      tokens.split('[').length - 1 === paths.length &&
-      norm(b.slice(tokens.length)) === norm(sent.replace(IMAGE_PATHS, '$1'))
-    )
-      return true;
-  }
-  // An unrelated submission can share a prefix, or contain the entire text of a short prompt.
-  // Only a whole collapsed paste with our typed lead can stand for a long send.
-  return raw !== b && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/.test(b) && !!planInjection(sent).lead;
+  // A collapsed paste must have our typed lead and be the entire remainder.
+  const collapsed = (s: string) =>
+    raw !== b && /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/.test(s) && !!planInjection(sent).lead;
+  if (!hasImages(sent)) return collapsed(b);
+  const tokens = b.match(/^(?:\[Image #\d+\]\s*)+/)?.[0];
+  const paths = sent.match(IMAGE_PATHS)?.[0].trim().split('\n').slice(1);
+  if (!tokens || !paths || tokens.split('[').length - 1 !== paths.length) return false;
+  const rest = norm(b.slice(tokens.length));
+  if (rest === norm(sent.replace(IMAGE_PATHS, '$1'))) return true;
+  const label = paths.length === 1 ? ' Attached image:' : ' Attached images:';
+  return collapsed(rest.endsWith(label) ? rest.slice(0, -label.length) : rest);
 }

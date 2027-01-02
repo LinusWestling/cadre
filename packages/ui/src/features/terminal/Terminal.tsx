@@ -217,6 +217,7 @@ export function TerminalDrawer() {
     if (!open) {
       opened.current = false;
       hadShells.current = false;
+      setLaunchFailure(undefined);
       return;
     }
     if (!repo || !desktop || conn !== 'open' || !loaded || loading || error) return;

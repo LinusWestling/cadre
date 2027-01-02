@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { lstat, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileContent, FileEntry } from '@aieditor/shared';
 import type { DaemonContext } from '../../core/context.ts';
@@ -90,16 +90,23 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
     return readContent(await resolveOutsideGit(repo.path, rel), rel);
   });
 
+  // Resolve aliases before queuing. A new file has no realpath yet.
+  const writeTarget = (abs: string) =>
+    realpath(abs).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return path.join(await realpath(path.dirname(abs)), path.basename(abs));
+    });
   // Two overlapping editor saves must not both pass the same version check.
   const writes = new Map<string, Promise<FileContent>>();
   router.register('fs.write', async ({ repoId, path: rel, content, expectedMtimeMs, expectedVersion }) => {
     const repo = await ctx.repos.requireLocation(repoId);
     if (isGitInternal(rel)) fail('forbidden', '.git is not writable');
     const abs = await resolveOutsideGit(repo.path, rel);
+    const key = await writeTarget(abs);
     const write = async () => {
       if (expectedVersion !== undefined && expectedMtimeMs !== undefined)
         fail('bad_request', 'Specify only one file version check.');
-      if ((await resolveOutsideGit(repo.path, rel)) !== abs)
+      if ((await writeTarget(await resolveOutsideGit(repo.path, rel))) !== key)
         fail('conflict', `${rel} changed while waiting to save`);
       if (expectedVersion === null) {
         try {
@@ -123,12 +130,12 @@ export function registerFs(router: Router, ctx: DaemonContext): void {
       await writeFile(abs, content, 'utf8');
       return readContent(abs, rel);
     };
-    const next = Promise.resolve(writes.get(abs)).then(write, write);
-    writes.set(abs, next);
+    const next = Promise.resolve(writes.get(key)).then(write, write);
+    writes.set(key, next);
     try {
       return await next;
     } finally {
-      if (writes.get(abs) === next) writes.delete(abs);
+      if (writes.get(key) === next) writes.delete(key);
     }
   });
 }

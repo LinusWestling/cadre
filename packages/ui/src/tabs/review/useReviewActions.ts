@@ -1,11 +1,11 @@
 import type { DiffHunk, GitStatus } from '@aieditor/shared';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAction } from '../../api/action.ts';
-import { ApiError } from '../../api/client.ts';
-import { copyText } from '../../domains/CopyButton.tsx';
+
 import { baseName } from '../../domains/git/logic.ts';
 import { useApp } from '../../state/app.tsx';
 import type { DiscardTarget } from './DiscardModal.tsx';
+import { discardSnapshot, offerDiscardedText } from './discardRecovery.ts';
 import { pushToast } from './gitToast.tsx';
 import { latestStatus, projectedStatus, reviewWrites } from './reviewWrites.ts';
 import { remoteOps, type useGit } from './useGit.ts';
@@ -115,20 +115,16 @@ export function useReviewActions(
       return;
     }
     const id = repoId as string;
-    let snapshot: string | null = null;
+    let snapshot: string | null;
     try {
-      const file = await api.call('fs.read', { repoId: id, path: t.path });
-      if (!file.binary && file.encoding === 'utf8') snapshot = file.content;
-    } catch (error) {
-      // Deleted paths and directories have no text snapshot. Other failures may be temporary.
-      if (!(error instanceof ApiError && ['not_found', 'bad_request'].includes(error.code))) {
-        pushToast({
-          ok: false,
-          title: 'Discard canceled',
-          output: 'Could not read the file for Undo. Check the file and try again.',
-        });
-        return;
-      }
+      snapshot = await discardSnapshot(api, id, t.path);
+    } catch {
+      pushToast({
+        ok: false,
+        title: 'Discard canceled',
+        output: 'Could not read the file for Undo. Check the file and try again.',
+      });
+      return;
     }
     const params =
       t.kind === 'hunk' ? { hunks: [{ path: t.path, hunkIds: [t.hunkId] }] } : { paths: [t.path] };
@@ -154,26 +150,7 @@ export function useReviewActions(
                       onFilesChanged();
                       pushToast({ ok: true, title: `Restored ${baseName(t.path)}`, output: '' });
                     })
-                    .catch((e: Error) =>
-                      pushToast({
-                        ok: false,
-                        title: 'Could not undo the discard',
-                        output: e.message,
-                        actions: [
-                          {
-                            label: 'Copy discarded version',
-                            run: () =>
-                              void copyText(snapshot).then(
-                                (ok) => {
-                                  if (ok) pushToast({ ok: true, title: 'Copied discarded version' });
-                                },
-                                (error: Error) =>
-                                  pushToast({ ok: false, title: 'Could not copy', output: error.message }),
-                              ),
-                          },
-                        ],
-                      }),
-                    ),
+                    .catch((e: Error) => offerDiscardedText(snapshot, e.message)),
               },
             ],
     });

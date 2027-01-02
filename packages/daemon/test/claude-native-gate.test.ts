@@ -516,6 +516,17 @@ describe('messages with images', () => {
     ).toBe(false);
   });
 
+  it('recognizes a collapsed long caption only with its lead and the right image count', () => {
+    const long = sent('x'.repeat(900), ['/a/1.png']);
+    const paste = '[Image #1] [Pasted text #3 +6 lines]';
+    expect(promptMatches(long, LONG_PASTE_LEAD + paste)).toBe(true);
+    expect(promptMatches(long, `${LONG_PASTE_LEAD}${paste} Attached image:`)).toBe(true);
+    expect(promptMatches(long, paste)).toBe(false);
+    expect(promptMatches(long, `${LONG_PASTE_LEAD}${paste} Attached images:`)).toBe(false);
+    expect(promptMatches(long, `${LONG_PASTE_LEAD}[Image #2] ${paste}`)).toBe(false);
+    expect(promptMatches(long, `${LONG_PASTE_LEAD}[Pasted text #3 +6 lines]`)).toBe(false);
+  });
+
   it('counts a paste as shown only when more than the typed lead line is in the box', () => {
     const lead = 'Do what the pasted text asks: ';
     expect(pasteShown('', lead)).toBe(false);

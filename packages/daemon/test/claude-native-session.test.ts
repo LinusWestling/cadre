@@ -798,6 +798,22 @@ describe('prompt delivery through the gate', () => {
       expect(started).toEqual(['a', 'b']);
     });
 
+    it('cancels the next send cleanly while the previous image is still arriving', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const first = expect(r.session.prompt('look', 'desktop', hooks)).rejects.toMatchObject({
+        cancelled: true,
+      });
+      await until(() => r.session.gate.injecting === 'reading-images');
+      await r.session.cancel();
+      await first;
+      const next = expect(r.session.prompt('next', 'desktop')).rejects.toMatchObject({ cancelled: true });
+      await tick(100);
+      await r.session.cancel();
+      await next;
+      expect(r.pty.written).not.toContain(ENTER);
+    });
+
     it('does not submit a late image after Stop', async () => {
       const r = await rig({ claudeEchoes: false });
       await start(r.session);

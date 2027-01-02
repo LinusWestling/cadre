@@ -123,7 +123,10 @@ export const Composer = forwardRef<
     () => '',
   );
   const unsent = text.length > 0 || imgs.length > 0 || preparing > 0;
-  const canSend = !!text.trim() && !p.disabled && !p.blocked && !p.modePending && !preparing;
+  const sendingDraft = useRef(false);
+  const [sending, setSending] = useState(false);
+  const attachLocked = sending ? 'Sending this message…' : p.controlsLocked;
+  const canSend = !sending && !!text.trim() && !p.disabled && !p.blocked && !p.modePending && !preparing;
   // biome-ignore lint/correctness/useExhaustiveDependencies: report changes only
   useEffect(() => onUnsent?.(unsent), [unsent]);
   // Unsent text is saved per conversation once typing pauses, and right away when the composer goes or the
@@ -236,8 +239,13 @@ export const Composer = forwardRef<
   const [ph, setPh] = useState<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const addFiles = (files: File[]) => {
-    if (!p.attach || p.controlsLocked || sendingDraft.current) return;
+    if (!p.attach || !files.length) return;
     const { key } = draft.current;
+    if (sendingDraft.current) {
+      setImageError(key, 'Image not attached. Wait for this message to send, then attach it again.');
+      return;
+    }
+    if (p.controlsLocked) return;
     const { take, error } = pickImages(files, readDraftImages(key).length + preparingImages(key));
     return prepareImages(
       key,
@@ -298,7 +306,6 @@ export const Composer = forwardRef<
   // Optimistic send: the box empties at once and the chat shows the message as pending. `onSend` resolves
   // false when it did not go out (RPC error, timeout, lost socket): the text and images come back below anything
   // typed meanwhile, and the chat keeps the failed send with Retry.
-  const sendingDraft = useRef(false);
   const send = () => {
     const t = text.trim();
     if (
@@ -334,15 +341,18 @@ export const Composer = forwardRef<
     };
     if (p.keepDraftUntilSent) {
       sendingDraft.current = true;
+      setSending(true);
       writeDraft(d.key, kept);
     } else {
       clearSent();
     }
     void Promise.resolve()
       .then(() => p.onSend(t, images, origin))
+      .catch(() => false)
       .then((ok) => {
         if (p.keepDraftUntilSent) {
           sendingDraft.current = false;
+          setSending(false);
           if (ok !== false) clearSent();
           else if (d === draft.current) requestAnimationFrame(() => ta.current?.focus());
           return;
@@ -398,6 +408,7 @@ export const Composer = forwardRef<
                 type="button"
                 title="Remove"
                 aria-label="Remove image"
+                disabled={sending}
                 onClick={() =>
                   writeDraftImages(
                     draft.current.key,
@@ -525,6 +536,7 @@ export const Composer = forwardRef<
               <>
                 <input
                   ref={fileIn}
+                  disabled={!!attachLocked}
                   type="file"
                   accept={IMAGE_TYPES.join(',')}
                   multiple
@@ -539,9 +551,9 @@ export const Composer = forwardRef<
                   label="Attach image"
                   size="s"
                   ghost
-                  disabled={!!p.controlsLocked}
-                  className={p.controlsLocked ? 'ag-locked' : undefined}
-                  title={p.controlsLocked ?? 'Attach image'}
+                  disabled={!!attachLocked}
+                  className={attachLocked ? 'ag-locked' : undefined}
+                  title={attachLocked ?? 'Attach image'}
                   data-testid="attach"
                   onClick={() => fileIn.current?.click()}
                 />

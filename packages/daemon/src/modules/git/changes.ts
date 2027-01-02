@@ -15,6 +15,7 @@ import { buildPatch, type ParsedDiffFile, parseDiff, stripRaw } from './diff.ts'
 import { hasHead } from './refs.ts';
 import { GitOutputLimitError, type GitRunResult, git, runGit } from './runner.ts';
 import { STATE } from './status.ts';
+import { prepareUndo, type UndoCheck } from './undo.ts';
 
 const MAX_UNTRACKED_DIFF = 1_000_000;
 
@@ -288,6 +289,7 @@ async function applyHunks(
     sels.reduce((n, s) => n + s.hunkIds.length, 0) === 1 ? '' : 's'
   })`;
   let last: GitRunResult | undefined;
+  let checkUndo: UndoCheck | undefined;
   for (const sel of sels) {
     const [file] = await readDiff(repo, { ...query, path: sel.path });
     if (!file || file.status === 'untracked') {
@@ -300,6 +302,12 @@ async function applyHunks(
     const missing = sel.hunkIds.filter((id) => !known.has(id));
     if (missing.length) fail('conflict', `${sel.path}: the file changed since the diff was loaded, refresh`);
     const patch = buildPatch(file, sel.hunkIds);
+    if (mode === 'discard' && sels.length === 1)
+      checkUndo = await prepareUndo(
+        repo.path,
+        sel.path,
+        file.hunks.filter((h) => !sel.hunkIds.includes(h.id)),
+      );
     last = await runGit(repo.path, ['apply', ...flags, '--whitespace=nowarn', '-'], { input: patch });
     if (last.exitCode !== 0) return opResult(repo, last, display);
   }
@@ -307,7 +315,7 @@ async function applyHunks(
     repo,
     last ?? { stdout: '', stderr: '', exitCode: 0, command: 'git apply' },
     display,
-    mode === 'discard' && sels.length === 1 ? sels[0]?.path : undefined,
+    checkUndo,
   );
 }
 
@@ -315,9 +323,9 @@ async function applyHunks(
  * A write on files the user picked. The names are names, never patterns: without this `pages/[id].tsx` also
  * matches `pages/i.tsx`, and discarding the first would throw away the work in the second.
  */
-const onFiles = (repo: RepoRef, args: string[], paths: string[], undoPath?: string) =>
+const onFiles = (repo: RepoRef, args: string[], paths: string[], checkUndo?: UndoCheck) =>
   act(repo, ['--literal-pathspecs', ...args, '--', ...paths], {
-    undoPath,
+    checkUndo,
     display: `git ${[...args, '--', ...paths].join(' ')}`,
   });
 
@@ -349,7 +357,8 @@ export async function discard(repo: RepoRef, paths?: string[], hunks?: HunkSel[]
     const restore = paths.filter((p) => !isUntracked(p));
     let res: GitOpResult | undefined;
     if (restore.length) {
-      res = await onFiles(repo, ['restore'], restore, paths.length === 1 ? paths[0] : undefined);
+      const checkUndo = paths.length === 1 && paths[0] ? await prepareUndo(repo.path, paths[0]) : undefined;
+      res = await onFiles(repo, ['restore'], restore, checkUndo);
       if (!res.ok) return res;
     }
     if (clean.length) {

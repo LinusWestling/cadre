@@ -457,6 +457,25 @@ describe('fs methods', () => {
     });
   });
 
+  it('serializes competing writes through a directory alias', async () => {
+    const { repo, call } = await setup();
+    const dir = path.join(repo.dir, 'real');
+    await mkdir(dir);
+    await symlink(dir, path.join(repo.dir, 'alias'), 'junction');
+    const file = path.join(dir, 'a.txt');
+    await writeFile(file, 'old');
+    await utimes(file, 1000, 1000);
+    const expectedMtimeMs = (await stat(file)).mtimeMs;
+    const replies = await Promise.all(
+      ['real', 'alias'].map((name) =>
+        call('fs.write', { path: `${name}/a.txt`, content: name, expectedMtimeMs }),
+      ),
+    );
+    expect(replies.filter((r) => r.ok)).toHaveLength(1);
+    expect(replies.find((r) => !r.ok)).toMatchObject({ error: { code: 'conflict' } });
+    expect(await readFile(file, 'utf8')).toBe(replies[0]?.ok ? 'real' : 'alias');
+  });
+
   it('confines paths: no .., no absolute, no .git, no symlink escape', async () => {
     const { repo, call } = await setup();
     const outside = await tempDir();
