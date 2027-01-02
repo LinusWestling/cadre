@@ -10,7 +10,8 @@ export interface ConnectVault {
   write(value: string | null): Promise<void>;
 }
 
-interface Port {
+/** Electron's private port to the daemon. */
+export interface SealerPort {
   postMessage(message: ConnectVaultRequest): void;
   on(event: 'message', receive: (event: { data: unknown }) => void): void;
 }
@@ -19,9 +20,14 @@ const FILE = 'connect.json';
 /** The first use can wait for the user to allow the keychain. */
 const REPLY_MS = 60_000;
 
-/** `<dataDir>/connect.json` holds one string that only Electron's safeStorage can open. Never plain text. */
-export function connectVault(port: Port, dataDir: string): ConnectVault {
-  const file = path.join(dataDir, FILE);
+/** Electron's safeStorage behind the private port. Both reject when it is missing, locked or refuses the value. */
+export interface Sealer {
+  seal(value: string): Promise<string>;
+  open(sealed: string): Promise<string>;
+}
+
+/** One kind of record. What was sealed as another kind does not open. */
+export function sealer(port: SealerPort, record?: ConnectVaultRequest['record']): Sealer {
   const pending = new Map<string, (value: string | null) => void>();
   port.on('message', ({ data }) => {
     const reply = data as ConnectVaultReply;
@@ -40,21 +46,28 @@ export function connectVault(port: Port, dataDir: string): ConnectVault {
       timer.unref();
       pending.set(id, finish);
       try {
-        port.postMessage({ type: 'connect.vault', id, operation, value });
+        port.postMessage({ type: 'connect.vault', id, operation, ...(record ? { record } : {}), value });
       } catch {
         finish(null);
       }
     });
+  return { seal: (value) => request('seal', value), open: (sealed) => request('open', sealed) };
+}
+
+/** `<dataDir>/connect.json` holds one string that only Electron's safeStorage can open. Never plain text. */
+export function connectVault(port: SealerPort, dataDir: string): ConnectVault {
+  const file = path.join(dataDir, FILE);
+  const { seal, open } = sealer(port);
   return {
     async check() {
-      await request('seal', 'check');
+      await seal('check');
     },
     async read() {
       const data = await readJson<string | null>(file, null);
-      return typeof data === 'string' ? request('open', data) : null;
+      return typeof data === 'string' ? open(data) : null;
     },
     async write(value) {
-      await writeJson(file, value === null ? null : await request('seal', value));
+      await writeJson(file, value === null ? null : await seal(value));
     },
   };
 }

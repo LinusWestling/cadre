@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_NAME, type ConnectVaultRequest, envVar } from '@aieditor/shared';
+import { APP_NAME, type ConnectVaultRequest, envVar, KEEP_ACCOUNT_ARG } from '@aieditor/shared';
 import { app, dialog, safeStorage, utilityProcess } from 'electron';
 import { vaultReply } from './connectVault.ts';
 import type { CrashFiles } from './crashEvent.ts';
@@ -66,7 +66,7 @@ export function startDaemon(opts: {
     delete childEnv[envVar('MOCK_REMOTE')];
   }
   const fork = (port: number) => {
-    const child = utilityProcess.fork(entry, [], {
+    const child = utilityProcess.fork(entry, app.isPackaged ? [KEEP_ACCOUNT_ARG] : [], {
       serviceName: `${APP_NAME}-daemon`,
       stdio: 'inherit',
       env: {

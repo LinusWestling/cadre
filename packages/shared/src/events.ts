@@ -81,6 +81,8 @@ export interface EventMap {
   'pairing.pending': PendingPairing;
   /** Desktop only: `connect.status` changed. */
   'connect.changed': { phones: number };
+  /** Desktop only: `account.status` changed. Carries nothing. */
+  'account.changed': null;
   'pairing.resolved': { pairingId: string; outcome: 'paired' | 'rejected' | 'expired' | 'cancelled' };
   /** Desktop only: device list changed (paired, revoked, connected, push on/off). */
   'devices.changed': PairedDevice[];
@@ -109,6 +111,7 @@ export const DESKTOP_ONLY_TOPICS: ReadonlySet<EventTopic> = new Set<EventTopic>(
   'terminal.exit',
   'pairing.pending',
   'connect.changed',
+  'account.changed',
   'pairing.resolved',
   'devices.changed',
   'settings.prompt.changed',

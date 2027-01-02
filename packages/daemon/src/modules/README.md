@@ -184,6 +184,18 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
   calls the user: D104), **hub** for which requests a parent agent may answer.
 
+### `account`
+- **Owns:** the optional account on this computer: one sign-in at a time, its loopback port, the session in
+  `<dataDir>/account.json`, and when the account service is asked about it. Nothing else in the app may need an account.
+- **Entry / public:** `account/index.ts` → `registerAccount` (returns its stop), `accountDeps`, `AccountDeps`.
+- **Files:** `service.ts` states, sign-in, sign-out and questions; `listener.ts` the port that waits for the browser, and
+  for how long; `api.ts` the HTTPS calls and what each answer means; `store.ts` the only writer of `account.json`.
+- **RPCs:** `account.status/refresh/signIn/cancel/signOut` (all desktop only). Without the desktop app `signIn` fails with
+  `unsupported` and the other four answer null.
+- **Events:** `account.changed` (desktop only, carries nothing: read `account.status`).
+- **Talks to:** **remote** for the sealer only. `daemon.ts` stops it beside remote access, before it waits
+  for the agents. See Account below.
+
 ### `skills`
 - **Owns:** shared skill discovery/linking, instruction import inspection/fixes and Claude plugin reads.
 - **Entry / public:** `skills/index.ts` → `registerSkills`; `claudePlugins`, `pluginMcpServers`, `ClaudePlugin` type.
@@ -334,6 +346,55 @@ Native alerts for Connect phones have no answer buttons, because those answer ov
 
 Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on loopback) and
 `connectComputer.ts`. Never test against a deployed relay.
+
+## Account
+
+Optional, and off in the UI. Nothing is read, sent or written before the window calls one of its methods.
+
+1. `account.refresh` (Settings → Account was opened) reads the public list of open apps, at most once an hour.
+   `available` says whether this app is in it. `account.signIn` refuses otherwise.
+2. `account.signIn` checks the protected storage, listens on a free port of 127.0.0.1 and then returns the link.
+   The UI opens it in the browser. A new sign-in ends the one before.
+3. The page posts `code` and `state` to `/signed-in`. Every other call gets a 404 and changes nothing. The wait ends
+   after an hour, on `account.cancel` and when the app closes. The hour is measured on a clock that nobody can set and that
+   goes on during sleep. Whoever notices first that it is over, a call to the port, the status or the timer, ends the wait
+   once and tells the window.
+4. The daemon exchanges the code together with its verifier, seals the session and writes it. Only then is the state
+   `in`. A session that arrives and cannot be kept is ended at the service, once. Nothing is sent a second time.
+
+**Rules**
+- Each sign-in, cancel, sign-out and stop takes a number before it waits for anything, and that ends the sign-in before it.
+  What is saved is opened, replaced and removed in turns (`#inTurn`). So a save that has begun is finished, and a sign-out
+  after it removes what it saved. Closing finishes both and throws away everything else.
+- Never put the session, verifier, code or account ID in a log, error, event, status or argument. Only the link goes to
+  the window. The account ID is checked and not kept.
+- Signing out tells the service once, at once if the session is known, and removes the session here. If the disk refuses,
+  the call fails, the status is `out`, and the next refresh, sign-in, cancel or sign-out removes it without opening it. A
+  restart before that finds it again. Without a network the session stays in the person's list on the website.
+- The same holds when the service ended the session and the disk keeps it. After a restart the service says 401 again at the
+  next question, and that is enough, so the window is not told about it.
+- Closing waits for the disk at most 3 seconds altogether, and then at most 1.5 seconds for the service to hear of a
+  sign-out. The desktop app gives the daemon 5.
+- The service is asked about a session only from `account.refresh`, when the last good answer is a day old. Failures in a
+  row pause it for 1, 5 and 30 minutes, then a day, also across restarts. Each pause begins with the answer, or with the
+  question if none came before the app closed. A clock that went back starts it anew. Only its own 401 with `session` signs
+  out. Questions at once share the one for the list, and the one about the account if it is about the same session.
+- New details and the time of their answer are saved in one write. If that fails, the window shows them until the app
+  closes, `stale` and with the time of the last saved answer, and the service is asked again after a day.
+  A disk that refuses that note too does not keep the pause, so after a restart the service can be asked sooner.
+- In `account.json` the session, the address (masked by the service) and the way are sealed together. Not sealed: the times
+  of the last questions and answers, the failures in a row, and whether the public list names this app (`list.open`, so
+  that `available` is known without asking).
+- `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
+- Only a missing file is an empty one. One that can't be read blocks writing and is tried again by the next action. What is
+  known by then is added to it, and a guess never replaces what it says. One that is not ours, or does not open, stays
+  until a new session is saved or somebody signs out (`locked`). A bad time or count never costs the session.
+- Only the installed desktop app keeps the file: it starts the daemon with `--keep-account`. An unpackaged Electron shell
+  shares its folder, so that daemon keeps everything in memory. A daemon on plain Node (`npm run dev`) has no account.
+
+Test with `packages/daemon/test/support/accountService.ts` (the service and a browser on loopback). Never test against
+the deployed service. `accountExamples.ts` holds the agreed examples. With the service's own example files at hand, set
+`CADRE_ACCOUNT_CONTRACT` to their folder and run `account-contract.test.ts` to compare them.
 
 The daemon entry point forwards bounded errors through the Electron utility-process port while the shell
 allows crash reporting. The existing handlers still log locally and keep the daemon running.

@@ -108,11 +108,16 @@ export interface OpenAtLoginMessage {
   on: boolean;
 }
 
+/** Electron main → daemon, as an argument: this is the installed app, so the account is kept on disk. Otherwise in memory. */
+export const KEEP_ACCOUNT_ARG = '--keep-account';
+
 /** Utility process to Electron main only. Never available through preload or RPC. */
 export type ConnectVaultRequest = {
   type: 'connect.vault';
   id: string;
   operation: 'seal' | 'open';
+  /** What is sealed. Missing: the Connect record. One kind never opens as the other. */
+  record?: 'account';
   value: string;
 };
 export type ConnectVaultReply = { type: 'connect.vault.reply'; id: string; value: string | null };
