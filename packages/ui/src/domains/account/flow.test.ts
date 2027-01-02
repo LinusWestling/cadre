@@ -124,6 +124,58 @@ it('forgets what failed once somebody is signed in from another window, also if 
   }
 });
 
+/** A Sign in that the daemon refuses only when the test says so. */
+function heldSignIn(code: 'conflict' | 'unsupported') {
+  let refuse = () => {};
+  api.answer(
+    'account.signIn',
+    () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new ApiError({ code, message: 'raw text' }));
+      }),
+  );
+  const pressed = flow.signIn();
+  return async () => {
+    refuse();
+    await pressed;
+    await flush();
+  };
+}
+
+it('says nothing of a press from before somebody was seen signed in, also if it fails after they signed out', async () => {
+  const fail = heldSignIn('conflict');
+  await flush();
+  await pc.says(inside(50));
+  await pc.says(out);
+  await fail();
+  expect(flow.here()).toMatchObject({ busy: undefined, problem: undefined, arrived: 0 });
+  // The next press speaks for itself.
+  await heldSignIn('conflict')();
+  expect(flow.here().problem).toBe('signIn');
+});
+
+it('keeps no error where no account is offered, and none of it is there when one is offered again', async () => {
+  const closed: AccountStatus = { state: 'out', available: false };
+  // Refused because of that.
+  pc.status = closed;
+  await heldSignIn('conflict')();
+  await pc.says(out);
+  expect(flow.here()).toMatchObject({ busy: undefined, problem: undefined });
+  for (const code of ['conflict', 'unsupported'] as const) {
+    // Known before it, or only after it.
+    await heldSignIn(code)();
+    expect(flow.here().problem).toBe(code === 'conflict' ? 'signIn' : 'storage');
+    await pc.says(closed);
+    await pc.says(out);
+    expect(flow.here().problem).toBeUndefined();
+    const fail = heldSignIn(code);
+    await pc.says(closed);
+    await pc.says(out);
+    await fail();
+    expect(flow.here()).toMatchObject({ busy: undefined, problem: undefined });
+  }
+});
+
 it('only ends what was pressed: a link that comes after that is not opened, and waits with its own Cancel', async () => {
   let answer = () => {};
   api.answer('account.signIn', () => {

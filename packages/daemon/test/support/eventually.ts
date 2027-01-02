@@ -14,3 +14,12 @@ export async function eventually<T>(
     await new Promise((r) => setTimeout(r, intervalMs));
   }
 }
+
+/** The same for something that comes by itself: what never does fails as what it is, and not as a slow test. */
+export function soon<T>(work: Promise<T>, what: string, timeoutMs = 2000): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const never = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`never came: ${what}`)), timeoutMs);
+  });
+  return Promise.race([work, never]).finally(() => clearTimeout(timer));
+}

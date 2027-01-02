@@ -90,6 +90,44 @@ describe('Sign in, when something else has begun', () => {
     expect(await anew.leave(number)).toMatchObject({ state: 'waiting', url });
   });
 
+  it.each(['saved', 'cancelled', 'not saved'])(
+    'AP-11.desktop: nor does one that is being saved, before it has taken the place of that (then: %s)',
+    async (how) => {
+      const { service, disk, vault, start, c } = await computer();
+      await c.signedIn();
+      await c.stop();
+      vault.open = () => Promise.reject(new Error('not yet'));
+      const anew = await start(c.dataDir);
+      const old = await anew.number();
+      const { url, number } = await anew.ok<Link>('account.signIn');
+      disk.noWrites = 'ENOSPC';
+      await expect(anew.leave(old)).rejects.toThrow('could not be saved');
+      disk.noWrites = undefined;
+      const stuck = { state: 'leaving', number: old, stuck: true, available: true };
+      await anew.told();
+      const held = gate();
+      disk.written = held;
+      service.state.person.email = other;
+      await bring(service.login(url));
+      await held.reached;
+      expect(await anew.status()).toEqual(stuck);
+      const ending = how === 'cancelled' ? anew.leave(number) : undefined;
+      expect(await anew.status()).toEqual(stuck);
+      const before = await anew.told();
+      expect(before).toEqual(before.map(() => stuck));
+      disk.written = undefined;
+      if (how === 'not saved') disk.noWrites = 'EIO';
+      held.go();
+      await ending;
+      if (how === 'saved') expect(await anew.until('in')).toMatchObject({ number, email: other });
+      if (how === 'cancelled') expect(await anew.status()).toEqual({ state: 'out', available: true });
+      if (how !== 'not saved') return;
+      await anew.news();
+      expect(await anew.told()).toEqual([stuck]);
+      expect(await anew.status()).toEqual(stuck);
+    },
+  );
+
   it('AP-11.desktop: what is locked keeps its number and its way out after a sign-in that failed', async () => {
     const { vault, start, c } = await computer();
     await c.signedIn();
@@ -231,6 +269,37 @@ describe('closing, while the disk hangs longer than it waits', () => {
     expect(saved(c).sealed).toBeNull();
     expect(await (await start(c.dataDir)).ok('account.refresh')).toEqual({ state: 'out', available: true });
   });
+
+  const lists = ['a recent list', 'an old list'] as const;
+  it.each(lists.flatMap((list) => [false, true].map((late) => [list, late] as const)))(
+    'AP-8.desktop: with %s, a note whose read lets go by then only makes up for a removal (after the wait: %s)',
+    async (list, late) => {
+      const { service, disk, clock, start, c } = await computer();
+      await c.signedIn();
+      await c.stop();
+      const before = saved(c);
+      if (list === 'an old list') clock.now += DAY;
+      const anew = await start(c.dataDir);
+      disk.noReads = 'EIO';
+      const number = await anew.number();
+      await expect(anew.leave(number)).rejects.toThrow('could not be saved');
+      const requests = service.requests.length;
+      const held = gate();
+      let reads = 0;
+      // The removal that is owed, the question for the list, and then its note.
+      disk.reading = { ...held, pass: () => (++reads < 3 ? Promise.resolve() : held.pass()) };
+      const looking = anew.ok('account.refresh');
+      await held.reached;
+      const stopping = late ? closed(anew) : anew.stop();
+      if (late) await stopping;
+      disk.noReads = undefined;
+      held.go();
+      await Promise.all([looking, stopping]);
+      expect(saved(c)).toEqual({ ...before, sealed: null });
+      expect(service.requests.length).toBe(requests);
+      expect(await (await start(c.dataDir)).status()).toEqual({ state: 'out', available: true });
+    },
+  );
 });
 
 describe('when an answer came', () => {

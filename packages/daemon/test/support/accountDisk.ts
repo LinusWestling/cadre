@@ -18,7 +18,8 @@ export function accountDisk() {
     /** An error code for each write, or for each read. */
     noWrites: undefined as string | undefined,
     noReads: undefined as string | undefined,
-    /** How many more reads `noReads` is for. */
+    /** How many more writes `noWrites` is for, and reads `noReads`. */
+    brokenWrites: Number.POSITIVE_INFINITY,
     brokenReads: Number.POSITIVE_INFINITY,
     restore() {
       Object.assign(fs, { readFile, rename });
@@ -35,7 +36,7 @@ export function accountDisk() {
     async rename(from: string, to: string) {
       if (!ours(to)) return rename(from, to);
       await disk.written?.pass();
-      if (disk.noWrites) throw broken(disk.noWrites);
+      if (disk.noWrites && disk.brokenWrites-- > 0) throw broken(disk.noWrites);
       await rename(from, to);
       await disk.renamed?.pass();
     },

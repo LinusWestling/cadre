@@ -29,6 +29,8 @@ export class AccountFlow {
   #here: AccountHere = { arrived: 0 };
   /** Only the newest press may say what came of it. */
   #press = 0;
+  /** What failed for this press or an earlier one is over, also if the daemon says so only later. */
+  #over = 0;
   /** The sign-ins that began in this window and have not arrived. One that was ended never does. */
   readonly #ours = new Set<number>();
   #watching = false;
@@ -67,11 +69,13 @@ export class AccountFlow {
   async signIn(): Promise<void> {
     const mine = this.#begin('signIn');
     if (!mine) return;
+    const press = this.#press;
     this.#set({ problem: undefined, unopened: undefined });
+    // Another window can sign in, and then this is over.
+    this.#watch();
     try {
       const { url, number } = await this.#api.call('account.signIn', {});
       this.#ours.add(number);
-      this.#watch();
       void this.#read();
       // Something else was pressed meanwhile, about another one. This one waits with its own Cancel, or was ended by the
       // daemon if that was a newer Sign in.
@@ -79,15 +83,12 @@ export class AccountFlow {
       const opened = await this.#open(url);
       if (mine()) this.#set({ busy: undefined, unopened: opened ? undefined : url });
     } catch (error) {
-      // First what is true now: the service may have closed this app meanwhile.
+      // First what is true now: no account may be offered any more.
       await this.#read();
       if (!mine()) return;
       const storage = error instanceof ApiError && error.code === 'unsupported';
-      // Somebody who is signed in all the same has no problem, now or after a later sign-out.
-      const out = this.status.getSnapshot().data?.state === 'out';
-      this.#set({ busy: undefined, problem: !out ? undefined : storage ? 'storage' : 'signIn' });
-      // Another window can sign in, and then this is over.
-      this.#watch();
+      const fails = press > this.#over && this.status.getSnapshot().data?.state === 'out';
+      this.#set({ busy: undefined, problem: !fails ? undefined : storage ? 'storage' : 'signIn' });
     }
   }
 
@@ -166,9 +167,14 @@ export class AccountFlow {
   #heard = (): void => {
     const { data } = this.status.getSnapshot();
     if (accountShown(data) && !this.#here.visit?.seen) this.#onVisit({ seen: true });
-    if (data?.state !== 'in') return;
-    // Whoever signed in and wherever, what failed here before is over, also after a later sign-out.
-    if (this.#here.problem) this.#set({ problem: undefined });
+    if (!data) return;
+    // Whoever signed in and wherever, what was pressed here before is over, also after a later sign-out. So it is where no
+    // account is offered.
+    if (data.state === 'in' || !data.available) {
+      this.#over = this.#press;
+      if (this.#here.problem) this.#set({ problem: undefined });
+    }
+    if (data.state !== 'in') return;
     // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
     if (!this.#ours.delete(data.number)) return;
     this.#set({ arrived: this.#here.arrived + 1 });

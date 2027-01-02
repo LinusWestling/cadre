@@ -123,11 +123,11 @@ export class AccountService {
     this.#attempt?.listener?.check();
     const { available } = this.#store;
     const [attempt, saving, number] = [this.#attempt, this.#saving, this.#disk];
-    if (saving?.left) return { state: 'leaving', number: saving.number, stuck: false, available };
-    if (saving) return { state: 'finishing', number: saving.number, available };
-    // Before a sign-in that waits: that one must not hide what is still saved.
+    // Before any sign-in since: until that one is on the disk, it must not hide what is still saved there.
     if (this.#leaving) return { state: 'leaving', number, stuck: this.#leaving === 'stuck', available };
-    if (attempt?.finishing) return { state: 'finishing', number: attempt.number, available };
+    if (saving?.left) return { state: 'leaving', number: saving.number, stuck: false, available };
+    const coming = saving ?? (attempt?.finishing && attempt);
+    if (coming) return { state: 'finishing', number: coming.number, available };
     if (attempt?.url) return { state: 'waiting', number: attempt.number, url: attempt.url, available };
     if (this.#kept) {
       const { stale, shown, email, way } = this.#kept;
@@ -209,7 +209,7 @@ export class AccountService {
       if (number !== this.#number) return gone();
       if (this.#kept) return fail('conflict', 'Somebody is signed in on this computer. Sign out first.');
       if (!this.#store.readable) return fail('conflict', 'The saved account can’t be read now. Try again.');
-      if (!this.#store.available) return fail('unsupported', 'Signing in isn’t available yet.');
+      if (!this.#store.available) return fail('conflict', 'Signing in isn’t available yet.');
       this.#attempt = attempt;
       this.#why = undefined;
       this.#changed();

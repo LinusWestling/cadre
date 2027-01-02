@@ -173,11 +173,12 @@ export class AccountStore {
         () => undefined,
         (error: unknown) => ({ error }),
       );
-      // The app can have closed during that read. Only a removal that is still owed goes on.
-      if (this.#closed && !finishes && !this.#owed) throw new Error('The app is closing');
-      const change = typeof what === 'function' ? what() : what;
-      if (!change) return;
       const late = this.#owed;
+      // The app can have closed during that read. Then only a removal that is still owed is written, and nothing else.
+      const closed = this.#closed && !finishes;
+      if (closed && !late) throw new Error('The app is closing');
+      const change = closed ? {} : typeof what === 'function' ? what() : what;
+      if (!change) return;
       if (counts) this.#keep(merged(this.#saved, change));
       if (counts && change.sealed === null) this.#owed = true;
       if (unread) throw unread.error;
