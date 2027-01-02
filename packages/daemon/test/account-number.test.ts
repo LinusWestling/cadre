@@ -206,13 +206,14 @@ it('AP-8.desktop: a cancelled sign-in that was never saved did not fail because 
   vault.open = () => Promise.reject(new Error('not yet'));
   const anew = await again();
   const number = await anew.number();
-  const form = service.login(await anew.signIn());
+  const newer = await anew.ok<{ url: string; number: number }>('account.signIn');
+  const form = service.login(newer.url);
   disk.noWrites = 'EIO';
   await expect(anew.leave(number)).rejects.toThrow(unsaved);
   disk.written = gate();
   await bring(form);
   await disk.written.reached;
-  const leaving = anew.leave(await anew.number());
+  const leaving = anew.leave(newer.number);
   disk.written.go();
   expect(await leaving).toEqual({ state: 'leaving', number, stuck: true, available: true });
 });

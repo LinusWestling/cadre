@@ -142,6 +142,34 @@ export const portOf = (url: string) => Number(new URL(url).port);
 export const bring = ({ redirect, code, state }: Form) =>
   callPort(portOf(redirect), { body: `${new URLSearchParams({ code, state })}` });
 
+/** One computer's requests: how many it has sent, and whether anything of it is still under way. */
+export function countedFetch() {
+  const wire = {
+    sent: 0,
+    open: 0,
+    fetch: (async (...args) => {
+      wire.sent++;
+      wire.open++;
+      try {
+        const answer = await fetch(...args);
+        return new Response(await answer.arrayBuffer(), answer);
+      } finally {
+        wire.open--;
+      }
+    }) as typeof fetch,
+    /** No request without its whole answer, and its disk not `busy`. Whatever the status says, nothing more comes then. */
+    quiet: (busy: () => boolean) =>
+      eventually(
+        async () => {
+          await new Promise(setImmediate);
+          return !wire.open && !busy();
+        },
+        { what: 'an end of what is under way', intervalMs: 0, timeoutMs: 2000 },
+      ),
+  };
+  return wire;
+}
+
 interface Options extends Partial<AccountDeps> {
   dataDir?: string;
   version?: string;
@@ -170,7 +198,7 @@ export async function accountComputer(service: FakeAccounts, options: Options = 
         const s = await status();
         return s.state === state && s;
       },
-      { what: state, intervalMs: 5 },
+      { what: state, intervalMs: 1 },
     );
   /** Which sign-in the window shows now. */
   const number = async () => {

@@ -354,7 +354,8 @@ Optional. Nothing is read, sent or written before the window calls one of its me
 until `available`, unless something of a sign-in is on this computer.
 
 1. `account.refresh` (Settings or its Account page was opened) reads the public list of open apps, at most once an hour.
-   `available` says whether this app is in it. `account.signIn` refuses otherwise.
+   `available` says whether this app is in it. `account.signIn` refuses otherwise, with `conflict`: `unsupported` says that
+   this computer can't keep a session safely.
 2. `account.signIn` checks the protected storage, listens on a free port of 127.0.0.1 and then returns the link.
    The UI opens it in the browser. A new sign-in ends the one before, also while that is being saved. Somebody who is
    `in` stays, and the new one is refused.
@@ -372,7 +373,8 @@ until `available`, unless something of a sign-in is on this computer.
   had when the daemon started gets one too. The number lives in this process only, begins anywhere and says nothing about the account.
 - `account.signIn` returns the number, `account.status` shows it, and `account.signOut` names it. One that is over is refused
   with `conflict`, so a button, a question or a retry about one sign-in never ends the next one, even if the window has not
-  heard of that yet. A window counts an arrival only when the number that is `in` is the one it started.
+  heard of that yet. A window counts an arrival only when the number that is `in` is the one it started. If the connection
+  goes before the number comes, no window counts that sign-in: it arrives without the film, and no window comes forward.
 - The last press about a sign-in wins. Before its save begins, nothing of it is on disk and what was saved stays. During the
   save the service is told at once, the save is finished and removed again, and the state goes from `finishing` to `leaving`
   without an `in`. What that save replaced, something `locked`, is gone then.
@@ -383,8 +385,9 @@ until `available`, unless something of a sign-in is on this computer.
 - Signing out tells the service once, at once if the session is known, and removes the session here. Meanwhile the status is
   `leaving`. If the disk refuses, the call fails and the status stays `leaving` and `stuck`, for every window, until a later
   write removed it. The next refresh, sign-in or sign-out tries that without opening it, and a sign-in is refused if the
-  disk still refuses. One that waits already, over something `locked`, does not hide it, and can take its place. A restart
-  before that finds it again. Without a network the session stays in the person's list on the website.
+  disk still refuses. One that waits or is being saved already, over something `locked`, does not hide it before it is on
+  the disk in its place. A restart before that finds it again. Without a network the session stays in the person's list on
+  the website.
 - When the service ended the session and the disk keeps it, the next write removes it too. After a restart the service says
   401 again at the next question, and that is enough, so the window is not told about it.
 - Closing waits for the disk at most 3 seconds altogether, and then at most 1.5 seconds for the service to hear of a
@@ -402,10 +405,14 @@ until `available`, unless something of a sign-in is on this computer.
 - `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
 - Whether the list has to be asked for is decided in the turn that notes the question, after the file was read if that is
   possible at all. What a disk gives late counts for that and for the account in the same look.
-- Once the app closes, the store (`close`) starts no read and no note any more, also none that waits for its turn. A note
-  that still reads the file by then is dropped, unless a removal is owed. Only a sign-in that is being saved and a
-  removal still go on, also when a disk that hangs lets go after the 3 seconds. A removal reads the file first if nothing
-  could before.
+- Every write of the file takes its turn in the store (`#write`), with the read it needs if nothing was read yet. A plain
+  read (`load`) goes beside the turns, so one that hangs holds up none of them. Of two reads at once the first counts.
+- Once a removal is owed, whatever read succeeds later writes that removal, whatever it was for, also after closing and
+  after the 3 seconds. A plain read takes one turn for that. Closing waits for the reads too.
+- Once the app closes, the store (`close`) starts no read and no note any more, also none that waits for its turn. What
+  still reads the file by then writes nothing but a removal that is owed, with what had counted before. Only a sign-in
+  that is being saved and a removal still go on, also when a disk that hangs lets go after the 3 seconds. A removal reads
+  the file first if nothing could before.
 - Only a missing file is an empty one. One that can't be read blocks writing and is tried again by the next action. What is
   known by then is added to it, and a guess never replaces what it says. One that is not ours, or does not open, stays
   until a new session is saved or somebody signs out (`locked`, which goes before `unfinished`, so that its number and
@@ -416,7 +423,8 @@ until `available`, unless something of a sign-in is on this computer.
 Test with `packages/daemon/test/support/accountService.ts` (the service and a browser on loopback). Never test against
 the deployed service. `accountExamples.ts` holds the agreed examples. With the service's own example files at hand, set
 `CADRE_ACCOUNT_CONTRACT` to their folder and run `account-contract.test.ts` to compare them. `account-pairs.test.ts` runs
-every two things that can happen at once in every state. Add a new state or action there.
+every two things that can happen at once in every state, also on a disk that refuses once, twice or always. Add a new state
+or action there.
 
 The daemon entry point forwards bounded errors through the Electron utility-process port while the shell
 allows crash reporting. The existing handlers still log locally and keep the daemon running.

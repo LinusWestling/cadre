@@ -275,7 +275,8 @@ describe('a sign-in, step by step', () => {
 
     service.state.open = { web: ['github'], 'cadre-desktop': [] };
     const unlisted = await accountComputer(service);
-    const refused = { ok: false, error: { code: 'unsupported' } };
+    // Not `unsupported`: that one says that this computer can't keep a session.
+    const refused = { ok: false, error: { code: 'conflict' } };
     expect(await unlisted.call('account.signIn')).toMatchObject(refused);
     expect(await unlisted.ok('account.refresh')).toEqual({ state: 'out', available: false });
     expect(await unlisted.call('account.signIn')).toMatchObject(refused);
