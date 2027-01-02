@@ -172,6 +172,14 @@ describe('electron-builder config', () => {
     );
   });
 
+  it('includes the Store helper only for the Store package', () => {
+    const helper = { from: 'build/store', to: 'store' };
+    expect(buildConfig(zebra, { env: {} }).extraResources).not.toContainEqual(helper);
+    expect(buildConfig(zebra, { env: { ZEBRA_TEST_STORE_PACKAGE: '1' } }).extraResources).toContainEqual(
+      helper,
+    );
+  });
+
   it('Windows Store identity: placeholders are marked, real values come from env', () => {
     expect(missingStoreEnv(zebra, {})).toEqual([
       'ZEBRA_TEST_WIN_STORE_IDENTITY_NAME',

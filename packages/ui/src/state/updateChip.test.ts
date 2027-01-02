@@ -48,3 +48,12 @@ describe('updateChip', () => {
     });
   });
 });
+
+it('offers a Store update without claiming it has downloaded', () => {
+  expect(updateChip({ state: 'store' })).toMatchObject({
+    label: 'Update',
+    title: 'Update with Microsoft Store',
+    busy: false,
+  });
+  expect(updateChip({ state: 'store', installing: true })).toMatchObject({ label: 'Updating…', busy: true });
+});
