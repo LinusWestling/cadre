@@ -50,7 +50,7 @@ export function RemoteSettings({
   return (
     <div className="stack rset" data-testid="remote-settings">
       <Phones onPair={onPair} />
-      <ConnectSettings {...connect} />
+      <ConnectSettings {...connect} onPair={onPair} />
       {(configured || !!connect.data?.phones) && (
         <SettingsGroup title="Your own connection">
           {configured && (

@@ -94,6 +94,12 @@ export const remoteMethods = {
   /** Connect phone: its own access. Allowed in limited access too, so lowering it is never a one-way trip. */
   'devices.access.get': def<ConnectAccess>()(empty, 'device'),
   'devices.access.set': def<ConnectAccess>()(z.strictObject({ access: connectScope }), 'device'),
+  /** Phone: the random value that its app made for itself once, and always the same. It counts as one device by that, with
+      however many computers it is paired. An older desktop doesn't know this method. */
+  'devices.identify': def<null>()(
+    z.strictObject({ value: z.string().regex(/^[A-Za-z0-9_-]{43}$/), system: z.enum(['ios', 'android']) }),
+    'device',
+  ),
   'devices.revoke': def<null>()(z.object({ deviceId: z.string() }).strict(), 'desktop'),
   /**
    * Where the native app registers this daemon's public key for relayed APNs pushes (it proves itself to the

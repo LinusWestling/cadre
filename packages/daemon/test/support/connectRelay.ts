@@ -32,6 +32,8 @@ interface Account {
   desktop: string;
   recovery: string;
   routes: Route[];
+  /** The proof that it got last, and the phones that it lets through. */
+  proof?: { n: number; until: number; routes: string[] };
 }
 interface Seat {
   ws: WebSocket;
@@ -50,6 +52,10 @@ export async function fakeRelay() {
   const state = {
     /** Refuse every request and socket, as if the network were gone. */
     down: false,
+    /** Phones get through only with a proof of the account's subscription. */
+    account: false,
+    /** A phone that was just paired gets through without a place, so that it can be given one. */
+    firstHour: true,
     /** Change or delay a reply. Undefined keeps the real one. */
     reply: undefined as
       | ((operation: string, real: Reply) => Reply | undefined | Promise<Reply | undefined>)
@@ -111,7 +117,23 @@ export async function fakeRelay() {
       accounts.delete(object);
       return { status: 200, body: { ok: true } };
     }
-    if (operation === 'plan') return { status: 200, body: { access: 'free' } };
+    const good = a.proof && a.proof.until > Date.now() ? a.proof : undefined;
+    if (operation === 'plan') {
+      if (!state.account) return { status: 200, body: { access: 'free' } };
+      return {
+        status: 200,
+        body: good ? { access: 'active', until: good.until } : { access: 'unavailable', needs: 'account' },
+      };
+    }
+    if (operation === 'entitle') {
+      const { token, routes } = body as unknown as { token: string; routes: string[] };
+      const { n, exp, phones } = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
+      if (a.proof && n < a.proof.n) return { status: 403 };
+      if (routes.length > phones || !routes.every((id) => a.routes.some((r) => r.id === id && r.confirmed)))
+        return { status: 400 };
+      a.proof = { n, until: exp * 1000, routes };
+      return { status: 200, body: { until: exp * 1000, phones } };
+    }
     if (operation === 'checkout') return { status: 200, body: { url: `https://pay.rev.cat/x/${object}` } };
     if (!route) return { status: 410 };
     if (operation === 'revoke') {
@@ -126,6 +148,8 @@ export async function fakeRelay() {
       return { status: 200, body: { ok: true } };
     }
     if (!route.confirmed) return { status: 409 };
+    if (state.account && !(good && (state.firstHour || good.routes.includes(route.id))))
+      return { status: 402 };
     if (operation === 'renew') return { status: 200, body: { expiresAt: Date.now() + 3_600_000 } };
     const grant = `${object}.${secret()}`;
     grants.set(grant, { role: role === 'phone' ? 'phone' : 'desktop', route: route.id });

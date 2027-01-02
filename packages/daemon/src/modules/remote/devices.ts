@@ -53,6 +53,8 @@ export interface StoredDevice {
   connectPeer?: string;
   /** Connect phones only. Missing means full access that the phone may change. */
   connectAccess?: ConnectAccess;
+  /** What the phone's app calls itself everywhere, and what it runs on. Older apps have never said it. */
+  installation?: { value: string; system: 'ios' | 'android' };
   createdAt: string;
   lastSeenAt?: string;
   /** Forwarded identity at pairing time (Tailscale login / Access email), for display only. */
@@ -379,6 +381,16 @@ export class Devices implements DeviceAuthority {
       this.#changed();
     }
     return this.access(id);
+  }
+
+  /** The phone says it with each connection. */
+  async identify(id: string, installation: NonNullable<StoredDevice['installation']>): Promise<void> {
+    const d = this.get(id) ?? fail('not_found', 'No such device');
+    const { value, system } = installation;
+    if (d.installation?.value === value && d.installation.system === system) return;
+    d.installation = { value, system };
+    await this.#save(true);
+    this.#changed();
   }
 
   /** Token dies, sockets close with 4410, the push registration goes with the record (st-revoke). */

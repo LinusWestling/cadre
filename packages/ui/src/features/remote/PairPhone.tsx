@@ -1,13 +1,17 @@
 import { APP_NAME, type ConnectStatus, type RemoteProviderId } from '@aieditor/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { useSubscription } from '../../domains/account/data.ts';
+import { ReplaceDevice } from '../../domains/account/ReplaceDevice.tsx';
+import { newPhone, pairStep } from '../../domains/account/subscriptionLogic.ts';
 import { useConnect, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { Subscription } from './ConnectSettings.tsx';
-import { connectBlocked, type PairMethod, providerNames, startProvider } from './logic.ts';
+import { connectBlocked, needsAccount, type PairMethod, providerNames, startProvider } from './logic.ts';
 import { PairPanel } from './PairPanel.tsx';
+import { PairSubscribe } from './PairSubscribe.tsx';
 import { RemoteSetup } from './RemoteSetup.tsx';
 import './remote.css';
 
@@ -22,6 +26,11 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
   const [method, setMethod] = useState<PairMethod | null>(null);
   const [replace, setReplace] = useState<{ from: RemoteProviderId; to: RemoteProviderId } | null>(null);
 
+  const subscription = useSubscription();
+  /** Connect lets a phone through only with a subscription. */
+  const [gate, setGate] = useState(false);
+  const step = gate ? pairStep(subscription.sub, subscription.status) : 'go';
+
   const [startOwn, starting] = useAction(async (to: RemoteProviderId, confirmed?: boolean) => {
     setReplace(null);
     const from = await startProvider(api, to, !!confirmed);
@@ -33,16 +42,21 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
       await api.call('connect.turnOn', {});
       connect.reload();
     }
+    setGate(await needsAccount(api));
     setMethod('connect');
   });
 
-  const back = () => setMethod(null);
+  const back = () => {
+    setMethod(null);
+    setGate(false);
+  };
   const busy = starting || turningOn;
 
-  if (method === 'connect') return <PairConnect status={connect.data} onBack={back} onDone={onDone} />;
+  if (method === 'connect' && step === 'go')
+    return <PairConnect status={connect.data} onBack={back} onDone={onDone} />;
   if (method && status.provider === method && status.state === 'on')
     return <PairPanel route="direct" onBack={back} onDone={onDone} />;
-  if (method) return <RemoteSetup provider={method} onBack={back} />;
+  if (method && method !== 'connect') return <RemoteSetup provider={method} onBack={back} />;
 
   const blocked = connectBlocked(connect.data);
   return (
@@ -81,6 +95,9 @@ export function PairPhone({ onDone }: { onDone: () => void }) {
           </SettingsRow>
         ))}
       </SettingsGroup>
+      {method === 'connect' && step !== 'go' && (
+        <PairSubscribe step={step} here={subscription} onOther={back} onClose={back} />
+      )}
       {replace && (
         <ConfirmModal
           title={`Switch to ${providerNames[replace.to]}?`}
@@ -111,8 +128,24 @@ export function PairConnect({
 }) {
   return (
     <div className="stack rsetup">
-      {status?.needsPlan && <Subscription needed />}
+      {status?.needsPlan && status.needs !== 'account' && <Subscription needed />}
       <PairPanel route="connect" state={status?.pairing} onBack={onBack} onDone={onDone} />
+      <NewPhone />
     </div>
   );
+}
+
+/**
+ * The phone that was just paired is a fourth device: which one goes? Asked once, because whatever goes waits for a place
+ * from then on too. Afterwards Settings says it.
+ */
+function NewPhone() {
+  const { sub } = useSubscription();
+  /** The ones that waited before this one came. */
+  const before = useRef<string[]>(undefined);
+  const [asked, setAsked] = useState(false);
+  if (!sub) return null;
+  before.current ??= sub.waiting.map(({ deviceId }) => deviceId);
+  const phone = asked ? undefined : newPhone(sub, before.current);
+  return phone ? <ReplaceDevice sub={sub} phone={phone} onClose={() => setAsked(true)} /> : null;
 }

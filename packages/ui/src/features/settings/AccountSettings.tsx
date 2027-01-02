@@ -4,9 +4,12 @@ import { useAction } from '../../api/action.ts';
 import { Icon } from '../../design/Icon.tsx';
 import { SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { useSubscription } from '../../domains/account/data.ts';
 import type { AccountFlow } from '../../domains/account/flow.ts';
 import { type AccountButton, type AccountRow, accountNews } from '../../domains/account/logic.ts';
+import { signOutCosts } from '../../domains/account/subscriptionLogic.ts';
 import { copyText } from '../../domains/CopyButton.tsx';
+import { AccountSubscription } from './AccountSubscription.tsx';
 import './account.css';
 
 /** The optional account: one row that says where things stand, and what can be done about it. */
@@ -19,6 +22,7 @@ export function AccountSettings({
   row: AccountRow;
   flow: AccountFlow;
 }) {
+  const subscription = useSubscription();
   const number = 'number' in status ? status.number : undefined;
   const url = status.state === 'waiting' ? status.url : undefined;
   /** The sign-in that the question is about. */
@@ -106,6 +110,7 @@ export function AccountSettings({
           </span>
         </SettingsRow>
       </div>
+      {status.state === 'in' && <AccountSubscription here={subscription} />}
       {status.state === 'in' && (
         <div>
           <button
@@ -124,12 +129,13 @@ export function AccountSettings({
         <ConfirmModal
           // This section scrolls. The question covers the whole window.
           origin={null}
-          {...(navigator.onLine
-            ? { title: 'Sign out on this computer?', body: 'Your chats and paired phones stay.' }
-            : {
-                title: 'Sign out while offline?',
-                body: 'This computer stays in your list until you remove it on the website.',
-              })}
+          {...(signOutCosts(subscription.sub) ??
+            (navigator.onLine
+              ? { title: 'Sign out on this computer?', body: 'Your chats and paired phones stay.' }
+              : {
+                  title: 'Sign out while offline?',
+                  body: 'This computer stays in your list until you remove it on the website.',
+                }))}
           confirmLabel={signingOut ? 'Signing out…' : 'Sign out'}
           busy={signingOut}
           onConfirm={() => void flow.signOut(asking)}

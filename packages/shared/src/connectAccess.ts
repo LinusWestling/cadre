@@ -37,6 +37,7 @@ const connectMethods: ReadonlySet<MethodName> = new Set<MethodName>([
   'devices.unpairSelf',
   'devices.access.get',
   'devices.access.set',
+  'devices.identify',
   // These three concern only the phone that asks.
   'devices.notificationPreferences.get',
   'devices.notificationPreferences.set',

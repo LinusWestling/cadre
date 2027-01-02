@@ -1,4 +1,4 @@
-import { type AccountApi, readAccount, readOpen, type View } from './api.ts';
+import { type AccountApi, readAccount, readOpen, readSelling, type View } from './api.ts';
 import type { AccountStore, Kept } from './store.ts';
 
 const MINUTE = 60_000;
@@ -51,7 +51,7 @@ export class Questions {
     return this.#listing;
   }
 
-  /** About the session, when the last good answer is a day old. */
+  /** About the session, when the last good answer is a day old, or the account ID is not known here yet. */
   account(kept: SignedIn): Promise<void> {
     if (this.#asking?.kept !== kept) {
       const done = this.#askAccount(kept).finally(() => {
@@ -74,8 +74,10 @@ export class Questions {
       return due || since < 0 ? { list: { tried: now() } } : undefined;
     });
     if (!due || stop.aborted) return;
-    const open = readOpen(await api.accounts(stop), client);
-    await store.note({ list: { tried: now(), open } });
+    const answer = await api.accounts(stop);
+    const open = readOpen(answer, client);
+    const selling = open === undefined ? undefined : readSelling(answer);
+    await store.note({ list: { tried: now(), open, selling } });
   }
 
   async #askAccount(kept: SignedIn): Promise<void> {
@@ -86,7 +88,8 @@ export class Questions {
     const since = begun - (failures ? tried : good);
     if (failures && since < 0) return note(failures, begun);
     // A good answer from the future says nothing, so then the service is asked.
-    if (since >= 0 && since < (failures ? PAUSES[Math.min(failures, PAUSES.length) - 1]! : DAY)) return;
+    const pause = failures ? PAUSES[Math.min(failures, PAUSES.length) - 1]! : kept.user ? DAY : 0;
+    if (since >= 0 && since < pause) return;
     // Closing, or signed out meanwhile, perhaps in again: this is about an older session.
     const old = () => stop.aborted || !current(kept);
     await note(failures + 1, begun);
@@ -100,7 +103,7 @@ export class Questions {
       await note(failures + 1, at);
     } else {
       const asked = { good: at, tried: at, failures: 0 };
-      if (answer.email === kept.email && answer.way === kept.way) {
+      if (answer.email === kept.email && answer.way === kept.way && answer.user === kept.user) {
         Object.assign(kept, { shown: undefined, stale: false });
         await store.note({ asked });
       } else {
@@ -111,7 +114,8 @@ export class Questions {
         if (old()) return;
         if (saved) Object.assign(kept, answer, { shown: undefined, stale: false });
         else {
-          Object.assign(kept, { shown: answer, stale: true });
+          const { user, ...shown } = answer;
+          Object.assign(kept, { user, shown, stale: true });
           await note(PAUSES.length, at);
         }
       }

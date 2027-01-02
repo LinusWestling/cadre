@@ -73,7 +73,11 @@ function when(time: number, now: number): string {
   return `on ${then.toLocaleDateString([], { day: 'numeric', month: 'long' })}`;
 }
 
-function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, mac: boolean): AccountRow {
+function signedOut(
+  status: AccountStatus & { state: 'out' },
+  here: AccountHere,
+  { mac, sold }: { mac: boolean; sold?: boolean },
+): AccountRow {
   const busy = here.busy === 'signIn';
   const again = (label: string): AccountButton[] => [
     { does: 'signIn', label: busy ? 'Opening…' : label, busy },
@@ -104,7 +108,9 @@ function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, 
   if (status.why === 'ended') return { title: 'You were signed out', buttons: again('Sign in') };
   return {
     title: 'Not signed in',
-    hint: `Optional. ${APP_NAME} and Connect work without an account.`,
+    hint: sold
+      ? `Optional. Only a ${APP_NAME} Connect subscription needs an account.`
+      : `Optional. ${APP_NAME} and Connect work without an account.`,
     buttons: again('Sign in'),
   };
 }
@@ -113,7 +119,8 @@ function signedOut(status: AccountStatus & { state: 'out' }, here: AccountHere, 
 export function accountRow(
   status: AccountStatus,
   here: AccountHere,
-  { mac, now = Date.now() }: { mac: boolean; now?: number },
+  /** `sold`: there are subscriptions. */
+  { mac, sold = false, now = Date.now() }: { mac: boolean; sold?: boolean; now?: number },
 ): AccountRow {
   if (status.state === 'leaving' && !status.stuck) return { title: 'Signing you out', buttons: [] };
   if (status.state === 'leaving')
@@ -151,7 +158,7 @@ export function accountRow(
       buttons,
     };
   }
-  if (status.state === 'out') return signedOut(status, here, mac);
+  if (status.state === 'out') return signedOut(status, here, { mac, sold });
   const way = WAYS[status.way];
   return {
     title: status.email,

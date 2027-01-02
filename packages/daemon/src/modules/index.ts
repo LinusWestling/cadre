@@ -54,13 +54,13 @@ export function registerModules(
   registerPreview(router, ctx, { chatFile: sessions.chatFile });
   const terminals = registerTerminal(router, ctx);
   registerAgents(router, ctx, { terminals });
-  const stopRemote = registerRemote(router, ctx, {
+  const remote = registerRemote(router, ctx, {
     connect,
     agentMayAnswer: (r) => hub.service.agentMayAnswer(r),
   });
   registerSkills(router, ctx);
   registerKnowledge(router, ctx, { connectors: connectors.list });
   registerSettings(router, ctx);
-  const stopAccount = registerAccount(router, ctx, account);
-  return { stopRemote, stopAccount };
+  const stopAccount = registerAccount(router, ctx, account, remote.room);
+  return { stopRemote: remote.stop, stopAccount };
 }

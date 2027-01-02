@@ -1,6 +1,7 @@
 import {
   type ConnectPlan,
   type ConnectStatus,
+  connectObject,
   connectProtocol,
   isConnectCredential,
   type ParsedParams,
@@ -18,6 +19,7 @@ import {
   startConnect,
 } from '../../server/connect.ts';
 import { ConnectPairing, type Phone } from './connectPairing.ts';
+import { ConnectNeeds } from './connectPlan.ts';
 import { ConnectRelay, relayStatus } from './connectRelay.ts';
 import type { ConnectVault } from './connectVault.ts';
 import type { Devices } from './devices.ts';
@@ -42,8 +44,6 @@ const MAX_PHONES = 5;
 const RECEIPT_MS = 250;
 const RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
-/** A subscription can start on another device. */
-const PLAN_RECHECK_MS = 5 * 60_000;
 /** It may be bought on the phone that is being paired, and its code ends in minutes. The relay's own limit is the same. */
 const JOINED_RECHECK_MS = 10_000;
 
@@ -65,6 +65,13 @@ const record = z.object({
   remove: z.array(credential).max(8),
 });
 type Saved = z.infer<typeof record>;
+
+/** A phone that is paired over the relay, as the subscription needs to know it. */
+export interface RoomPhone {
+  route: string;
+  peer: string;
+  deviceId: string;
+}
 
 interface Link {
   phone: Phone;
@@ -89,12 +96,10 @@ export class ConnectService {
   readonly #log: Logger;
   readonly #accept: (socket: ConnectSocket) => void;
 
-  readonly #joinedRecheckMs: number;
-
   #saved = blank();
   #storage = true;
   #gone = false;
-  #needsPlan = false;
+  readonly #needs: ConnectNeeds;
   #links = new Map<string, Link>();
   readonly pairing: ConnectPairing;
   #busy = false;
@@ -103,7 +108,6 @@ export class ConnectService {
   #flushing = false;
   #flushWait = RETRY_MS;
   #flushTimer?: NodeJS.Timeout;
-  #planTimer?: NodeJS.Timeout;
   /** The last write failed, so the disk holds something older. */
   #unsaved = false;
   #unwatch?: () => void;
@@ -116,11 +120,19 @@ export class ConnectService {
     this.#relay = new ConnectRelay(deps.fetch ?? fetch, deps.origin);
     this.#dial = deps.dial ?? connectDial(deps.origin);
     this.#watch = deps.watch ?? watchNetwork;
-    this.#joinedRecheckMs = deps.joinedRecheckMs ?? JOINED_RECHECK_MS;
     this.#devices = own.devices;
     this.#bus = own.bus;
     this.#log = own.log;
     this.#accept = own.accept;
+    this.#needs = new ConnectNeeds({
+      relay: this.#relay,
+      session: () => (this.#gone || this.#closed ? null : (this.#saved.account?.session ?? null)),
+      waiting: () =>
+        this.pairing.state === 'joined' ? (deps.joinedRecheckMs ?? JOINED_RECHECK_MS) : undefined,
+      redial: () => this.#redial('offline'),
+      lost: (session) => this.#lost(session),
+      changed: () => this.#changed(),
+    });
     this.pairing = new ConnectPairing(
       { relay: this.#relay, devices: own.devices, bus: own.bus, log: own.log, pollMs: deps.pollMs },
       {
@@ -166,7 +178,7 @@ export class ConnectService {
           : links.includes('connecting')
             ? 'connecting'
             : 'offline',
-      needsPlan: this.#needsPlan,
+      ...this.#needs.status,
       phones: paired.length,
       maxPhones: MAX_PHONES,
       ...(this.pairing.state ? { pairing: this.pairing.state } : {}),
@@ -251,7 +263,7 @@ export class ConnectService {
         this.#lost(session);
         return fail('conflict', 'This account no longer exists. Turn Connect on again.');
       case 402:
-        this.#askForPlan();
+        void this.#needs.refused();
         return fail('conflict', 'A subscription is needed to connect phones.');
       case 409:
         return fail('conflict', `Up to ${MAX_PHONES} phones can be paired. Remove one first.`);
@@ -313,7 +325,7 @@ export class ConnectService {
     // Phones of an account that is gone have no route left to revoke.
     this.#saved = { ...this.#saved, account, phones: [], revoke: [] };
     this.#gone = false;
-    this.#needsPlan = false;
+    this.#needs.reset();
     try {
       await this.#save();
     } catch {
@@ -345,8 +357,7 @@ export class ConnectService {
           account && !this.#gone ? [...this.#saved.remove, account.session].slice(-8) : this.#saved.remove,
       };
       this.#gone = false;
-      this.#needsPlan = false;
-      clearTimeout(this.#planTimer);
+      this.#needs.reset();
       this.#changed();
       const saved = await this.#save().then(
         () => true,
@@ -391,25 +402,12 @@ export class ConnectService {
 
   /* ---------------- subscription ---------------- */
 
-  #askForPlan(): void {
-    clearTimeout(this.#planTimer);
-    const wait = this.pairing.state === 'joined' ? this.#joinedRecheckMs : PLAN_RECHECK_MS;
-    this.#planTimer = setTimeout(() => this.#redial(), wait).unref();
-    if (this.#needsPlan) return;
-    this.#needsPlan = true;
-    this.#changed();
-  }
-
   async plan(): Promise<ConnectPlan> {
     const session = this.#session();
     try {
       const plan = await this.#relay.plan(session);
       if (this.#saved.account?.session !== session) return fail('conflict', 'Turn Connect on first.');
-      if (this.#needsPlan && (plan.access === 'free' || plan.access === 'active')) {
-        this.#needsPlan = false;
-        this.#redial();
-        this.#changed();
-      }
+      this.#needs.said(plan);
       return plan;
     } catch (error) {
       if (error instanceof RpcFailure) throw error;
@@ -427,6 +425,36 @@ export class ConnectService {
     }
   }
 
+  /** What the relay knows this computer by, and the phones that are paired. Null while Connect is off. */
+  room(): { object: string; phones: RoomPhone[] } | null {
+    const { account, phones } = this.#saved;
+    if (!account || this.#gone || this.#closed) return null;
+    return {
+      object: connectObject(account.session),
+      phones: phones.flatMap(({ route, peer, confirmed }) => {
+        const deviceId = confirmed && this.#devices.pairedPeer(peer);
+        return deviceId && this.#devices.has(deviceId) ? [{ route, peer, deviceId }] : [];
+      }),
+    };
+  }
+
+  /** Brings the relay a proof that the account has a subscription. 200: it has it. 0: nobody knows. */
+  async entitle(token: string, routes: string[]): Promise<number> {
+    const session = this.#saved.account?.session;
+    if (!session || this.#gone || this.#closed) return 401;
+    try {
+      await this.#relay.entitle(session, token, routes);
+    } catch (error) {
+      const status = relayStatus(error);
+      if (status === 401) this.#lost(session);
+      return status;
+    }
+    // Also a phone that had no place until now.
+    this.#needs.settled();
+    this.#redial('offline');
+    return 200;
+  }
+
   #session(): string {
     const { account } = this.#saved;
     if (!account || this.#gone || this.#closed) return fail('conflict', 'Turn Connect on first.');
@@ -442,8 +470,8 @@ export class ConnectService {
     return this.status();
   }
 
-  #redial(): void {
-    for (const link of this.#links.values()) link.transport.redial();
+  #redial(only?: 'offline'): void {
+    for (const link of this.#links.values()) if (!only || link.state === only) link.transport.redial();
     this.#flushWait = RETRY_MS;
     void this.#flush();
   }
@@ -473,7 +501,7 @@ export class ConnectService {
         if (status === 401) this.#lost(session);
         else if (status === 402) {
           link.state = 'offline';
-          this.#askForPlan();
+          void this.#needs.refused();
         } else this.#drop(p);
         return null;
       }
@@ -495,11 +523,7 @@ export class ConnectService {
               await this.#save();
             }
             const lease = await checked(this.#relay.grant(session, p.route, signal));
-            if (lease && this.#needsPlan) {
-              this.#needsPlan = false;
-              clearTimeout(this.#planTimer);
-              this.#changed();
-            }
+            if (lease) this.#needs.settled();
             return lease;
           },
           renew: async (signal) => {
@@ -622,7 +646,7 @@ export class ConnectService {
       this.#closed = true;
       this.pairing.close();
       clearTimeout(this.#flushTimer);
-      clearTimeout(this.#planTimer);
+      this.#needs.reset();
       for (const link of this.#links.values()) link.transport.stop();
       this.#links.clear();
       this.#watching();

@@ -32,3 +32,4 @@ html[data-theme=light] .phone-paired{color:color-mix(in srgb,var(--ok) 60%,var(-
 .phone-paired svg.i{border:1.5px solid currentColor;border-radius:50%;stroke-width:2.4}
 .phone-notifications .grow{flex-basis:7rem}
 .phone-notifications .tog.on{background:var(--ok)}
+.pair-signin{text-decoration:underline}

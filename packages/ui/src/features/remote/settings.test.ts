@@ -41,6 +41,7 @@ vi.mock('../../state/app.tsx', () => ({ useApp: () => app }));
 vi.mock('../../domains/settings/data.ts', () => ({
   useSettings: () => ({ settings: { remote: app.remote }, save: app.save }),
 }));
+vi.mock('../../domains/account/data.ts', () => ({ useSubscription: () => ({ sub: null }) }));
 vi.mock('../../domains/remote/data.ts', () => ({
   useRemoteStatus: () => app.status,
   useProviders: () => ({ info: { cloudflare: { installed: true, ready: true } } }),

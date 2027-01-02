@@ -71,10 +71,16 @@ describe('who may ask, and what they hear', () => {
     await c.signedIn();
     const requests = service.requests.length;
     expect(methods.sort()).toEqual([
+      'account.devices.add',
+      'account.devices.remove',
       'account.refresh',
       'account.signIn',
       'account.signOut',
       'account.status',
+      'account.subscribe',
+      'account.subscribe.cancel',
+      'account.subscription',
+      'account.subscription.check',
     ]);
     const connected = { ...device, connect: new AbortController().signal };
     for (const caller of [
