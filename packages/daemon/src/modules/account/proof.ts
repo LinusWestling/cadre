@@ -41,6 +41,8 @@ const record = z.object({
   devices: z.array(deviceRecord),
   /** The end of the proof that Connect has. */
   until: z.number().nullable(),
+  /** The room whose Connect took the proof of this list. Null: none yet, so it is still owed. */
+  brought: z.string().nullable(),
   /** The phones as they were in the last answer, each with its route and whether it has a place. */
   phones: z.array(z.string()),
   /** The routes that had their one chance to get a place by themselves, when they were paired. */
@@ -122,13 +124,15 @@ export class Places {
   #turns: Promise<unknown> = Promise.resolve();
   #waiting = false;
   #timer?: NodeJS.Timeout;
-  /** Signed, and not with Connect yet. It goes there as it is, as often as that takes. */
-  #proof: (Proof & { routes: string[] }) | null = null;
+  /** Signed, and not with Connect yet. It goes to its room as it is, as often as that takes. */
+  #proof: (Proof & { room: string; routes: string[] }) | null = null;
+  /** The room whose Connect wanted none. In this run it is not made anew for that. */
+  #declined: string | null = null;
   readonly #asking: Pause;
   readonly #bringing: Pause;
   /** Connect does not want the phones of one proof after another. */
   readonly #unwanted: Pause;
-  /** The answer to an addition was lost. The list says what became of it, and it is not sent again. */
+  /** The answer to an addition was lost, or there was no place. The list says what is so, and it is not sent again. */
   #unsure = false;
   #heard = 0;
   /** Whose these are. */
@@ -170,6 +174,7 @@ export class Places {
       paid: null,
       devices: [],
       until: null,
+      brought: null,
       phones: [],
       known: [],
       want: false,
@@ -179,6 +184,12 @@ export class Places {
   async #keep(kept: { user: string }, change: Partial<Saved>): Promise<void> {
     const before = this.#of(kept);
     const next = { ...before, ...change };
+    // Another account. The phones that are here already are not new for it: somebody may have removed one of them.
+    if (this.#saved !== before) {
+      const here = await this.#host.room.read();
+      const routes = [this.#saved?.known, next.known, here?.phones.map(({ route }) => route)];
+      next.known = [...new Set(routes.flatMap((some) => some ?? []))].slice(-50);
+    }
     if (this.#saved === before && JSON.stringify(before) === JSON.stringify(next)) return;
     this.#saved = next;
     this.#host.changed();
@@ -208,6 +219,7 @@ export class Places {
     if (this.#session !== kept.session) {
       this.#session = kept.session;
       this.#proof = null;
+      this.#declined = null;
       this.#unsure = false;
       for (const pause of [this.#asking, this.#bringing, this.#unwanted]) pause.over();
     }
@@ -308,10 +320,11 @@ export class Places {
       if (!ref) return fail('not_found', 'This phone is no longer paired.');
       this.#asking.over();
       const said = await this.#ask(here, { add: ref, replace });
-      // The list says what became of it. It is never sent again by itself: somebody may have removed the device since.
-      if (said === 'lost') await this.#ask(here, {});
+      // The list says what became of it, or who has the places. It is never sent again by itself: somebody may have removed
+      // the device since.
+      const read = said === 'lost' || said === 'places' ? await this.#ask(here, {}) : said;
       const added = this.#of(here.kept).devices.some(({ id }) => id === ref);
-      if (said === 'later' || (said === 'lost' && !added))
+      if (said === 'later' || (!added && (said === 'lost' || read === 'later' || read === 'lost')))
         return fail('conflict', 'That didn’t work. Check your internet connection and try again.');
       // Its phones come after it, while there is room.
       if (added && ref === here.self) await this.#keep(here.kept, { want: true });
@@ -353,6 +366,7 @@ export class Places {
     if (stop.aborted || !selling()) return undefined;
     const here = await this.#here();
     if (!here) return undefined;
+    if (this.#proof && this.#proof.room !== here.room) this.#proof = null;
     const s = this.#of(here.kept);
     const has = (ref: string) => s.devices.some(({ id }) => id === ref);
     const pause = this.#asking.left;
@@ -386,7 +400,9 @@ export class Places {
         };
       }
       const changed = has(here.self) && this.#phones(here, s.devices).join() !== s.phones.join();
-      if (s.paid && changed) return () => this.#ask(here, {});
+      // The last one never got there, or Connect was turned off and on since.
+      const owed = has(here.self) && !this.#proof && s.brought !== here.room && this.#declined !== here.room;
+      if (s.paid && (changed || owed)) return () => this.#ask(here, {});
       const since = now() - s.at;
       if (s.due !== null && s.paid && (now() >= s.due || since < 0)) return () => this.#ask(here, {});
       // Connect has no proof, and nobody here knows why: perhaps somebody has subscribed on a phone.
@@ -441,7 +457,7 @@ export class Places {
       return 'ok';
     }
     const routes = phones.filter(({ ref }) => devices.some(({ id }) => id === ref)).map((p) => p.route);
-    this.#proof = { ...proof, routes: routes.slice(0, proof.phones) };
+    this.#proof = { ...proof, room, routes: routes.slice(0, proof.phones) };
     this.#bringing.over();
     // By how long it lasts, not by the day it ends, because this computer's clock can be wrong. The same end can come again.
     // So within its last half hour the next question waits until it is over, and for one that is over until the next day.
@@ -449,7 +465,7 @@ export class Places {
     const day = EVERY + random() * SPREAD;
     const soon = lasts > BEFORE_END ? lasts - BEFORE_END : lasts > 0 ? lasts + MINUTE : day;
     const due = at + Math.min(day, Math.max(LEAST, soon));
-    await this.#keep(here.kept, { at, due, paid: true, devices, phones: listed, known });
+    await this.#keep(here.kept, { at, due, paid: true, devices, brought: null, phones: listed, known });
     return 'ok';
   }
 
@@ -463,7 +479,10 @@ export class Places {
       if (this.#of(here.kept).paid) this.#host.turned();
       return this.#keep(here.kept, { at: this.#host.now(), due: null, paid: false });
     }
-    if (no === 'places') return this.#asking.over();
+    if (no === 'places') {
+      this.#unsure = true;
+      return this.#asking.over();
+    }
     // The list is read at once. Only if that has no answer either is it time to wait.
     if (no === 'lost' && adds) this.#unsure = true;
     else this.#asking.failed();
@@ -478,17 +497,20 @@ export class Places {
       this.#proof = null;
       this.#bringing.over();
       this.#unwanted.over();
-      return this.#keep(here.kept, { until: proof.until });
+      return this.#keep(here.kept, { until: proof.until, brought: proof.room });
     }
     if (status === 400) {
       // Not these phones. A new proof names them as they are now.
       this.#proof = null;
+      this.#declined = proof.room;
       this.#unwanted.failed();
       return this.#keep(here.kept, { due: this.#host.now() + this.#unwanted.left });
     }
     // It wants none of this. If it does one day, it says so.
-    if (status === 401 || status === 403 || status === 404) this.#proof = null;
-    else this.#bringing.failed();
+    if (status === 401 || status === 403 || status === 404) {
+      this.#proof = null;
+      this.#declined = proof.room;
+    } else this.#bringing.failed();
   }
 
   /** Nothing starts any more, and what is under way has ended. */

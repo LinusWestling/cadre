@@ -232,20 +232,7 @@ export function connectRows(
     const rows = sub.silent ? [silent(worksUntil(sub))] : [];
     // Nobody has to put a phone in order while its computer has no place either.
     if (sub.place === false) return [...rows, others()];
-    return [
-      ...rows,
-      ...sub.waiting.map((phone) =>
-        phone.old
-          ? {
-              id: phone.deviceId,
-              title: `Update ${APP_NAME} on ${phone.name}`,
-              hint: 'This version can’t use your subscription.',
-              warn: true,
-              buttons: [],
-            }
-          : others(phone),
-      ),
-    ];
+    return [...rows, ...sub.waiting.map(others)];
   }
   if (!needs) return [];
   if (sub.state !== 'pending' && inBrowser(sub, status)) return [browserRow(unopened)];
@@ -257,7 +244,7 @@ export function connectRows(
     {
       id: 'needed',
       title: `${APP_NAME} Connect needs a subscription now`,
-      hint: `Your phones stay paired. 14 days free, then ${PRICE}.`,
+      hint: `Your phones stay paired. 14 days free for new subscribers, then ${PRICE}.`,
       warn: true,
       buttons: [{ does: 'subscribe', label: 'Subscribe', tone: 'pri' }],
     },
@@ -286,6 +273,11 @@ export function pairStep(
   if (sub.silent || sub.state === 'unknown') return 'silent';
   return sub.state === 'unread' ? 'wait' : 'subscribe';
 }
+
+/** Whether another device has to go for this phone, or without one for this computer. */
+export const mustReplace = (sub: AccountSubscription, phone?: WaitingPhone): boolean =>
+  full(sub) &&
+  (phone ? sub.waiting.some(({ deviceId }) => deviceId === phone.deviceId) : sub.place === false);
 
 /** The phone that came after `before` and found all places taken. */
 export const newPhone = (sub: AccountSubscription, before: string[]): WaitingPhone | undefined =>
@@ -325,5 +317,10 @@ export function deviceRows(devices: SubscriptionDevice[], now: number): DeviceRo
 }
 
 /** The question before somebody signs out, if that ends something. */
-export const signOutCosts = (sub: AccountSubscription | null | undefined): boolean =>
-  !!sub && gives(sub) && sub.place === true;
+export const signOutCosts = (sub: AccountSubscription | null | undefined) =>
+  sub && gives(sub) && sub.place
+    ? {
+        title: 'Sign out?',
+        body: 'If you stay signed out, phones lose Connect on this computer within three days. Your subscription goes on.',
+      }
+    : undefined;

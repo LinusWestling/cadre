@@ -91,7 +91,7 @@ describe('who gets a place', () => {
     expect(await now()).toMatchObject({
       place: true,
       devices: [{ here: true }, { name: 'anna' }, { name: 'bert' }],
-      waiting: [{ deviceId: 'cleo', old: false }],
+      waiting: [{ deviceId: 'cleo' }],
     });
     // Once: nobody gets the free place by itself.
     await c.ok('account.devices.remove', { id: own('b') });
@@ -135,7 +135,7 @@ describe('who gets a place', () => {
     room.pair('dora', { installation: told('d') });
     await c.changed();
     expect(ids(service)).not.toContain(own('d'));
-    expect((await now()).waiting).toEqual([{ deviceId: 'dora', name: 'dora', old: false }]);
+    expect((await now()).waiting).toEqual([{ deviceId: 'dora', name: 'dora' }]);
     const brought = room.brought.length;
     await c.ok('account.devices.add', { deviceId: 'dora', replace: own('b') });
     expect(ids(service).slice(1)).toEqual([own('a'), own('d')]);
@@ -183,7 +183,7 @@ describe('a phone that tells its own name', () => {
     await c.changed();
     await c.changed();
     expect(ids(service)).toHaveLength(1);
-    expect((await now()).waiting).toMatchObject([{ deviceId: 'anna', old: false }]);
+    expect((await now()).waiting).toMatchObject([{ deviceId: 'anna' }]);
     expect(room.brought.at(-1)!.routes).toEqual([]);
   });
 
@@ -421,7 +421,153 @@ describe('when it asks', () => {
   });
 });
 
+describe('a proof that Connect has not got', () => {
+  const again = (service: ReturnType<typeof soldService>, c: Awaited<ReturnType<typeof soldComputer>>) =>
+    soldComputer(service, { room: c.room, vault: c.vault, dataDir: c.dataDir, who: null });
+
+  it('is made anew and brought at once after a restart, and nobody is added for it', async () => {
+    const { time, service, room, c } = await subscriber();
+    room.says = 0;
+    room.pair('dora', { installation: told('d') });
+    await c.changed();
+    expect(ids(service)).toContain(own('d'));
+    await c.stop();
+    const asked = service.asked('/proof');
+    const brought = room.brought.length;
+    room.says = 200;
+    const next = await again(service, c);
+    await next.start();
+    expect(service.bodies('/proof').slice(asked)).not.toEqual([]);
+    expect(
+      service
+        .bodies('/proof')
+        .slice(asked)
+        .every(({ add }) => add === ''),
+    ).toBe(true);
+    expect(room.brought.length).toBeGreaterThan(brought);
+    expect(room.brought.at(-1)!.routes).toEqual(['route-dora-0']);
+    // Delivered, so it is over: also after another restart.
+    const delivered = service.asked('/proof');
+    await time.pass(5 * HOUR, 5 * MINUTE);
+    await next.stop();
+    await (await again(service, next)).start();
+    expect(service.asked('/proof')).toBe(delivered);
+  });
+
+  it('is made anew when Connect was turned off and on, also without a phone', async () => {
+    const { service, room, c } = await subscriber();
+    const asked = service.asked('/proof');
+    room.object = null;
+    await c.changed('connect.changed');
+    expect(service.asked('/proof')).toBe(asked);
+    room.object = 'b'.repeat(64);
+    await c.changed('connect.changed');
+    await c.changed('connect.changed');
+    expect(service.bodies('/proof').slice(asked)).toMatchObject([{ room: roomOf(room.object), add: '' }]);
+    expect(claimsOf(room.brought.at(-1)!.token).sub).toBe(roomOf(room.object));
+  });
+
+  it('never goes to another room than its own', async () => {
+    const { time, room, c } = await subscriber({ phones: ['anna'] });
+    room.says = 503;
+    room.phones = [];
+    await c.changed();
+    const brought = room.brought.length;
+    room.says = 200;
+    room.object = 'b'.repeat(64);
+    await c.changed('connect.changed');
+    await time.pass(HOUR);
+    expect(room.brought.slice(brought).map(({ token }) => claimsOf(token).sub)).toEqual([
+      roomOf(room.object),
+    ]);
+  });
+
+  it('is not asked for in a loop where Connect wants none, after a restart either', async () => {
+    const { time, service, room, c } = await subscriber();
+    room.says = 404;
+    room.pair('dora', { installation: told('d') });
+    await c.changed();
+    await c.stop();
+    await (await again(service, c)).start();
+    const asked = service.asked('/proof');
+    await time.pass(5 * HOUR, 5 * MINUTE);
+    expect(service.asked('/proof')).toBe(asked);
+  });
+});
+
+describe('a place that somebody else took meanwhile', () => {
+  const others = (...letters: string[]) =>
+    letters.map((letter) => ({ id: own(letter), system: 'macos', added: 1, seen: 1 }));
+  /** It has seen two devices. Since then there are three. */
+  async function late() {
+    madeUpTime();
+    const service = soldService();
+    service.subs.set(alice.user, [yearly()]);
+    service.places.set(alice.user, others('x', 'y'));
+    const c = await soldComputer(service);
+    await c.open();
+    service.places.set(alice.user, others('x', 'y', 'z'));
+    return { service, c };
+  }
+
+  it('brings the list as it is now, so that somebody can say which one goes', async () => {
+    const { service, c } = await late();
+    const asked = service.asked('/proof');
+    const now = await c.ok<AccountSubscription>('account.devices.add', {});
+    expect(now).toMatchObject({ place: false, devices: [{}, {}, { id: own('z') }] });
+    expect(
+      service
+        .bodies('/proof')
+        .slice(asked)
+        .map(({ add }) => !!add),
+    ).toEqual([true, false]);
+    expect(await c.ok('account.devices.add', { replace: own('z') })).toMatchObject({ place: true });
+  });
+
+  it('fails if the list can’t be read then', async () => {
+    const { service, c } = await late();
+    for (const said of ['lost', { status: 503, body: { error: 'unavailable' } }] as const) {
+      service.reply = (_, body, real) => (body.add ? real() : said);
+      await expect(c.ok('account.devices.add', {})).rejects.toThrow('didn’t work');
+    }
+  });
+
+  it('brings that list too where nobody waits for the answer', async () => {
+    const { service, c } = await late();
+    await c.ok('account.subscribe');
+    expect(await c.ok('account.subscription')).toMatchObject({ place: false, devices: [{}, {}, {}] });
+    expect(service.bodies('/proof').filter(({ add }) => add)).toHaveLength(1);
+  });
+});
+
 describe('another account', () => {
+  it('brings no phone back that somebody removed before', async () => {
+    const { time, service, room, c } = await subscriber({ phones: ['anna'] });
+    await c.ok('account.devices.remove', { id: own('a') });
+    const as = async (who: typeof alice, before: Pick<typeof c, 'stop'>) => {
+      await before.stop();
+      await signedIn(c.dataDir, c.vault, who);
+      const next = await soldComputer(service, { room, vault: c.vault, dataDir: c.dataDir, who: null });
+      await next.open();
+      return next;
+    };
+    const second = await as(bob, c);
+    // Paired while somebody else was signed in.
+    room.pair('dora', { installation: told('d') });
+    await second.changed();
+    const third = await as(alice, second);
+    await time.pass(MINUTE);
+    expect(ids(service)).toHaveLength(1);
+    expect((await third.ok<AccountSubscription>('account.subscription')).waiting).toHaveLength(2);
+    expect(room.brought.at(-1)!.routes).toEqual([]);
+    // One that is paired now is new, and a click counts as always.
+    room.pair('emil', { installation: told('e') });
+    await third.changed();
+    expect(ids(service).slice(1)).toEqual([own('e')]);
+    await third.ok('account.devices.add', { deviceId: 'anna' });
+    expect(ids(service).slice(1)).toEqual([own('e'), own('a')]);
+  });
+
   it('starts with nothing of the one before', async () => {
     const { service, room, c } = await subscriber({ phones: ['anna'] });
     await c.stop();

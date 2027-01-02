@@ -105,7 +105,7 @@ it('does not ask for a subscription because one phone has no place', async () =>
   expect(await c.status()).toMatchObject({ needsPlan: false });
   expect(await c.ok('account.subscription')).toMatchObject({
     place: true,
-    waiting: [{ deviceId: phone!.id, old: true }],
+    waiting: [{ deviceId: phone!.id }],
   });
   // It gets through as soon as it has a place again.
   await c.ok('account.devices.add', { deviceId: phone!.id });

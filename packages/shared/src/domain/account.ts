@@ -88,8 +88,6 @@ export interface SubscriptionDevice {
 export interface WaitingPhone {
   deviceId: string;
   name: string;
-  /** Its version of the app knows nothing of subscriptions. */
-  old: boolean;
 }
 
 /** The subscription of the account on this computer. */

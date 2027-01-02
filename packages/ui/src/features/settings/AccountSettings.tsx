@@ -129,17 +129,13 @@ export function AccountSettings({
         <ConfirmModal
           // This section scrolls. The question covers the whole window.
           origin={null}
-          {...(signOutCosts(subscription.sub)
-            ? {
-                title: 'Sign out?',
-                body: 'Phones can’t reach this computer with Connect until you sign in again. Your subscription goes on.',
-              }
-            : navigator.onLine
+          {...(signOutCosts(subscription.sub) ??
+            (navigator.onLine
               ? { title: 'Sign out on this computer?', body: 'Your chats and paired phones stay.' }
               : {
                   title: 'Sign out while offline?',
                   body: 'This computer stays in your list until you remove it on the website.',
-                })}
+                }))}
           confirmLabel={signingOut ? 'Signing out…' : 'Sign out'}
           busy={signingOut}
           onConfirm={() => void flow.signOut(asking)}

@@ -62,7 +62,7 @@ export class SubscriptionService {
       refused: (kept) => account.refused(kept),
       turned: () => void this.look(true),
     });
-    account.onPurpose = (kept, to) => this.#arrived(kept, to);
+    account.onSignedIn = (kept, to) => this.#arrived(kept, to);
   }
 
   #about(kept: SignedIn) {
@@ -114,7 +114,7 @@ export class SubscriptionService {
           ...(id === self && { here: true as const }),
         };
       }),
-      waiting: waiting.map(({ deviceId, name, installation }) => ({ deviceId, name, old: !installation })),
+      waiting: waiting.map(({ deviceId, name }) => ({ deviceId, name })),
     };
   }
 
@@ -170,7 +170,8 @@ export class SubscriptionService {
 
   /* ---------------- subscribing ---------------- */
 
-  #arrived(kept: SignedIn, to: Purpose): void {
+  #arrived(kept: SignedIn, to?: Purpose): void {
+    if (!to) return void this.look(false);
     if (to === 'subscribe') this.#subscribing = kept;
     void this.places.want(kept, true);
     // With `subscribe` nobody has paid yet. They come back to the app for that.

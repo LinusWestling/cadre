@@ -5,6 +5,7 @@ import {
   accountRows,
   connectRows,
   deviceRows,
+  mustReplace,
   newPhone,
   pairStep,
   signOutCosts,
@@ -97,7 +98,7 @@ describe('Settings → Remote & devices', () => {
       expect(connect(subscription({ state }))).toEqual([
         [
           `${APP_NAME} Connect needs a subscription now`,
-          'Your phones stay paired. 14 days free, then $39.99 a year or $4.99 a month.',
+          'Your phones stay paired. 14 days free for new subscribers, then $39.99 a year or $4.99 a month.',
           'Subscribe',
         ],
         ['Free instead', 'Tailscale or Cloudflare.', 'Set up'],
@@ -124,8 +125,8 @@ describe('Settings → Remote & devices', () => {
 
   it('says that this computer or one of its phones has no place', () => {
     const waiting = [
-      { deviceId: 'ipad', name: 'Alex’s iPad', old: false },
-      { deviceId: 'old', name: 'Alex’s iPhone', old: true },
+      { deviceId: 'ipad', name: 'Alex’s iPad' },
+      { deviceId: 'phone', name: 'Alex’s iPhone' },
     ];
     expect(connect(active({ place: false, waiting }))).toEqual([
       ['Not one of your three devices', 'Your subscription is used by other devices.', 'Use Connect here'],
@@ -138,8 +139,24 @@ describe('Settings → Remote & devices', () => {
         'Your subscription is used by other devices.',
         'Use Connect on it',
       ],
-      [`Update ${APP_NAME} on Alex’s iPhone`, 'This version can’t use your subscription.', ''],
+      [
+        'Alex’s iPhone is not one of your three devices',
+        'Your subscription is used by other devices.',
+        'Use Connect on it',
+      ],
     ]);
+  });
+
+  it('asks which device goes only when there is no place left for the one that wants it', () => {
+    const waiting = [{ deviceId: 'ipad', name: 'Alex’s iPad' }];
+    const two = threeDevices.slice(0, 2);
+    expect(mustReplace(active({ waiting }), waiting[0])).toBe(true);
+    expect(mustReplace(active({ place: false }))).toBe(true);
+    // It has its place, or there is room.
+    expect(mustReplace(active(), waiting[0])).toBe(false);
+    expect(mustReplace(active())).toBe(false);
+    expect(mustReplace(active({ waiting, devices: two }), waiting[0])).toBe(false);
+    expect(mustReplace(active({ place: false, devices: two }))).toBe(false);
   });
 });
 
@@ -171,7 +188,7 @@ describe('before the code for a phone', () => {
 });
 
 it('asks about a phone that was just paired, if there is no place left for it', () => {
-  const phone = (deviceId: string) => ({ deviceId, name: deviceId, old: false });
+  const phone = (deviceId: string) => ({ deviceId, name: deviceId });
   const waiting = [phone('before'), phone('new')];
   expect(newPhone(active({ waiting }), ['before'])?.deviceId).toBe('new');
   expect(newPhone(active({ waiting }), ['before', 'new'])).toBeUndefined();
@@ -197,7 +214,10 @@ it('names the devices, and tells twins apart', () => {
 });
 
 it('says before a sign-out that the phones lose their way, only where that is so', () => {
-  expect(signOutCosts(active())).toBe(true);
+  expect(signOutCosts(active())).toEqual({
+    title: 'Sign out?',
+    body: 'If you stay signed out, phones lose Connect on this computer within three days. Your subscription goes on.',
+  });
   for (const sub of [null, undefined, subscription({ state: 'none' }), active({ place: false })])
-    expect(signOutCosts(sub)).toBe(false);
+    expect(signOutCosts(sub)).toBeUndefined();
 });

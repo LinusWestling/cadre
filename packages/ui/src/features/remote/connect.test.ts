@@ -12,7 +12,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FakeApi } from '../../../test/support/fakeApi.ts';
-import { subscription } from '../../../test/support/subscription.ts';
+import { subscription, threeDevices } from '../../../test/support/subscription.ts';
 import {
   checkoutCurrency,
   connectSummary,
@@ -22,7 +22,7 @@ import {
   turnOffWarning,
 } from '../../domains/remote/logic.ts';
 import { ConnectAccessRow, ConnectSettings, TurnOffModal } from './ConnectSettings.tsx';
-import { needsAccount } from './logic.ts';
+import { addComputer, needsAccount } from './logic.ts';
 import { PairConnect } from './PairPhone.tsx';
 import { PairSubscribe } from './PairSubscribe.tsx';
 import { PairWords } from './PairWords.tsx';
@@ -267,9 +267,11 @@ it('asks Connect for nothing more before pairing while nothing is sold', async (
   const api = new FakeApi();
   const plan = (said: ConnectPlan) => api.answer('connect.plan', () => said);
   api.setState('open');
-  api.answer('account.refresh', () => null).answer('account.subscription', () => null);
+  // Looking at the account can ask for a password, or take as long as the network does.
+  api.answer('account.refresh', () => new Promise(() => {})).answer('account.subscription', () => null);
   expect(await needsAccount(api)).toBe(false);
-  expect(api.callsOf('connect.plan')).toBe(0);
+  expect(api.calls.map(({ method }) => method)).toEqual(['account.subscription']);
+  api.answer('account.refresh', () => null);
   api.answer('account.subscription', () => subscription({ state: 'out' }));
   plan({ access: 'free' });
   expect(await needsAccount(api)).toBe(false);
@@ -278,6 +280,22 @@ it('asks Connect for nothing more before pairing while nothing is sold', async (
   // Pairing itself needs no subscription, so no answer never stops it.
   api.answer('connect.plan', () => Promise.reject(new Error('offline')));
   expect(await needsAccount(api)).toBe(false);
+});
+
+it('adds this computer before the code, and never waits for a place that it did not get', async () => {
+  const api = new FakeApi();
+  api.setState('open');
+  const said = (over: Partial<AccountSubscription>) =>
+    api.answer('account.devices.add', () => subscription({ state: 'active', ...over }));
+  said({ place: true, devices: threeDevices });
+  expect(await addComputer(api)).toBe(true);
+  // All places are taken. The list that came back leads to the question which one goes.
+  said({ place: false, devices: threeDevices });
+  expect(await addComputer(api)).toBe(true);
+  said({ place: false, devices: threeDevices.slice(1) });
+  await expect(addComputer(api)).rejects.toThrow('wasn’t added');
+  api.answer('account.devices.add', () => Promise.reject(new Error('offline')));
+  await expect(addComputer(api)).rejects.toThrow('offline');
 });
 
 it.each([

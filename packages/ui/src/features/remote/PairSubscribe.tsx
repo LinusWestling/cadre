@@ -8,6 +8,7 @@ import { ReplaceDevice } from '../../domains/account/ReplaceDevice.tsx';
 import { useSubscriptionActions } from '../../domains/account/SubscriptionRows.tsx';
 import { type PairStep, PRICE, type SubscriptionButton } from '../../domains/account/subscriptionLogic.ts';
 import { useApp } from '../../state/app.tsx';
+import { addComputer } from './logic.ts';
 
 const ROW = { id: 'pair', title: '', buttons: [] };
 
@@ -30,7 +31,7 @@ export function PairSubscribe({
   const { api } = useApp();
   const { press, busy, working } = useSubscriptionActions(here);
   const [signIn, signingIn] = useAction(() => accountFlow(api).signIn('connect'));
-  const [addHere, adding] = useAction(() => api.call('account.devices.add', {}));
+  const [addHere, adding] = useAction(() => addComputer(api));
   const [failed, setFailed] = useState(false);
   // There is room, and somebody wants Connect here right now. So nobody is asked. Once: a failure waits for a press.
   const added = useRef(false);
@@ -39,6 +40,8 @@ export function PairSubscribe({
     if (!(await addHere())) setFailed(true);
   };
   useEffect(() => {
+    // Somebody said which device goes. If it had gone already, there is room now.
+    if (step === 'replace') added.current = false;
     if (step !== 'add' || added.current) return;
     added.current = true;
     void add();

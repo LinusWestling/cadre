@@ -145,7 +145,7 @@ export function soldService() {
 export type SoldService = ReturnType<typeof soldService>;
 
 /** What a proof says. Nobody here signs one, so nobody here can check it either. */
-export const claimsOf = (token: string): { phones: number; n: number } =>
+export const claimsOf = (token: string): { sub: string; phones: number; n: number } =>
   JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
 
 /** Connect on this computer, as the account sees it. */

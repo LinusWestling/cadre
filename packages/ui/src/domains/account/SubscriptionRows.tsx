@@ -1,4 +1,4 @@
-import { SUBSCRIPTION_DEVICES, type WaitingPhone } from '@aieditor/shared';
+import type { AccountSubscription, WaitingPhone } from '@aieditor/shared';
 import { useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { SettingsRow } from '../../design/layout.tsx';
@@ -7,7 +7,7 @@ import { copyText } from '../CopyButton.tsx';
 import type { SubscriptionHere } from './data.ts';
 import { accountFlow } from './flow.ts';
 import { ReplaceDevice } from './ReplaceDevice.tsx';
-import type { SubscriptionButton, SubscriptionRow } from './subscriptionLogic.ts';
+import { mustReplace, type SubscriptionButton, type SubscriptionRow } from './subscriptionLogic.ts';
 
 /** What each button about the subscription does, wherever it stands. `free`: pick another way to reach this computer. */
 export function useSubscriptionActions({ flow, sub, status, unopened }: SubscriptionHere, free?: () => void) {
@@ -34,10 +34,16 @@ export function useSubscriptionActions({ flow, sub, status, unopened }: Subscrip
         return status?.state === 'in' ? accountFlow(api).switchAccount(status.number) : undefined;
       case 'free':
         return free?.();
-      case 'use':
-        if (sub && sub.devices.length >= SUBSCRIPTION_DEVICES) setReplacing({ phone });
-        else await api.call('account.devices.add', phone ? { deviceId: phone.deviceId } : {});
+      case 'use': {
+        const taken = (now: AccountSubscription | null | undefined) => !!now && mustReplace(now, phone);
+        // Somebody else can have taken the last place meanwhile.
+        if (
+          taken(sub) ||
+          taken(await api.call('account.devices.add', phone ? { deviceId: phone.deviceId } : {}))
+        )
+          setReplacing({ phone });
         return;
+      }
       default:
         return flow.page(does);
     }

@@ -8,6 +8,7 @@ import type {
   Settings,
 } from '@aieditor/shared';
 import type { LiveApi } from '../../api/live.ts';
+import { pairStep } from '../../domains/account/subscriptionLogic.ts';
 
 export type PairMethod = 'connect' | RemoteProviderId;
 
@@ -115,15 +116,25 @@ export function pairingLost(relay: boolean, outcome: EventMap['pairing.resolved'
 const ASK_MS = 5000;
 
 /**
- * Whether a phone that is paired over Connect needs the account's subscription. While nothing is sold, Connect is not even
- * asked. Without an answer pairing goes on: it needs no subscription, and Settings says what is missing.
+ * Whether a phone that is paired over Connect needs the account's subscription. While nothing is sold, nobody is asked and
+ * nothing waits. Without an answer pairing goes on: it needs no subscription, and Settings says what is missing.
  */
 export async function needsAccount(api: Pick<LiveApi, 'call'>): Promise<boolean> {
   const late = new Promise<null>((resolve) => setTimeout(resolve, ASK_MS, null));
   const asked = (async () => {
-    await api.call('account.refresh', {});
     if (!(await api.call('account.subscription', {}))) return null;
+    await api.call('account.refresh', {});
     return api.call('connect.plan', {});
   })().catch(() => null);
   return (await Promise.race([asked, late]))?.needs === 'account';
+}
+
+/**
+ * Makes this computer one of the devices, so that it can show a code. All places can be taken by now: then the list that
+ * came back leads to the question which device goes. Fails if it has no place although there is one.
+ */
+export async function addComputer(api: Pick<LiveApi, 'call'>): Promise<true> {
+  const now = await api.call('account.devices.add', {});
+  if (pairStep(now, undefined) === 'add') throw new Error('This computer wasn’t added. Try again.');
+  return true;
 }

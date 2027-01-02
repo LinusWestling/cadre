@@ -439,14 +439,18 @@ shown about one while the public list does not say that something is sold. Every
   to an hour, and the window hears `silent` and until when Connect works.
 - Every change of the phones that Connect gets is a new proof. What belongs to one proof never changes, also when it is sent
   again. One request at a time.
+- The list is saved with the room that took its proof (`brought`). Without one, after a restart or once Connect was turned off
+  and on, a new proof is asked for and brought at once. Connect's own no is not asked about again in the same run.
 - Only a person adds a device: somebody subscribes or wants Connect here, pairs a phone, or says which device goes. When the
-  answer to an addition is lost, the list is read, and the addition is never sent again by itself.
+  answer to an addition is lost, or there was no place for it, the list is read, and the addition is never sent again by itself.
+- A phone gets a place by itself once, when it is paired. For another account, the phones that are here already are not new.
 - A phone that has not said what it is called has a name that is made from its key. When it says it, the new name takes the
   place of the other one, and only while the list still has that. A list without it is accepted.
 - A proof is replaced after about a day, and a shorter one half an hour before its end, counted by how long it lasts and not by
   this computer's clock. The same end is not asked for again until it is over. Nothing is polled: a timer looks at the clock
   every five minutes, because it stands still during sleep.
-- The window asks when somebody opens Settings (at most once an hour), presses Retry or comes back from the browser.
+- The window asks when somebody opens Settings (at most once an hour), has just signed in, presses Retry or comes back from
+  the browser.
 - `<data folder's parent>/Cadre Device/device.json` names this computer, once for Cadre and Cadre Beta. It says nothing by itself.
 
 Test with `packages/daemon/test/support/soldService.ts` (the service in the process, on a made-up clock) and

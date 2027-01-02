@@ -1,7 +1,9 @@
 import { type AccountStatus, type AccountSubscription, DESKTOP_ONLY_TOPICS } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { readProof, readSubscription } from '../src/modules/account/subscriptionApi.ts';
+import { callPort } from './support/accountService.ts';
 import { device } from './support/context.ts';
+import { eventually } from './support/eventually.ts';
 import {
   alice,
   DAY,
@@ -156,6 +158,38 @@ it('lets no answer from before take back what is newer', async () => {
   go();
   await settled();
   expect(await see(c)).toMatchObject({ state: 'active', place: true, devices: [{ here: true }] });
+});
+
+describe('an ordinary sign-in', () => {
+  const signIn = async (service: ReturnType<typeof soldService>) => {
+    const c = await soldComputer(service, { who: null });
+    await c.open();
+    const { url } = await c.ok<{ url: string }>('account.signIn');
+    const login = new URL(url).searchParams;
+    service.reply = (path, _, real) =>
+      path === '/token' ? { status: 200, body: { ...alice, session: 'a'.repeat(80) } } : real();
+    const body = `code=${'c'.repeat(80)}&state=${login.get('state')}`;
+    await callPort(Number(new URL(login.get('redirect')!).port), { body });
+    await eventually(async () => (await c.ok<AccountStatus>('account.status')).state === 'in', {
+      what: 'the sign-in',
+    });
+    return c;
+  };
+
+  it('looks once what there is, and adds nobody', async () => {
+    const service = soldService();
+    service.subs.set(alice.user, [yearly()]);
+    const c = await signIn(service);
+    expect(await see(c)).toMatchObject({ state: 'active', place: false });
+    expect(service.asked('/subscription')).toBe(1);
+  });
+
+  it('asks nothing more while nothing is sold', async () => {
+    const service = soldService();
+    service.selling = false;
+    await signIn(service);
+    expect(service.requests.map(({ path }) => path)).toEqual(['/accounts.json', '/token']);
+  });
 });
 
 describe('subscribing', () => {

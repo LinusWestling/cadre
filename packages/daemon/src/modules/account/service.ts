@@ -91,8 +91,8 @@ export class AccountService {
     this.#stop.signal.addEventListener('abort', reject);
   });
   readonly #farewell = new AbortController();
-  /** Somebody signed in on this computer just now, for more than that. */
-  onPurpose?: (kept: SignedIn, to: Purpose) => void;
+  /** Somebody signed in on this computer just now. `to`: for more than that. */
+  onSignedIn?: (kept: SignedIn, to?: Purpose) => void;
   /** A session can still arrive with these, or ends with them. Closing waits for them. */
   readonly #pending = new Set<Promise<unknown>>();
 
@@ -295,7 +295,7 @@ export class AccountService {
         this.#leaving = saving.left && 'busy';
         if (!saving.left) {
           this.#kept = { ...kept, stale: false };
-          if (attempt.to) this.onPurpose?.(this.#kept, attempt.to);
+          this.onSignedIn?.(this.#kept, attempt.to);
         }
       } else if (!saving.left) {
         this.#end(session);
