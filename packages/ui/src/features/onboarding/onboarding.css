@@ -23,7 +23,7 @@
 @keyframes setup-controls-out{from{opacity:var(--setup-controls-opacity,1);transform:var(--setup-controls-transform,none)}to{opacity:0;transform:translateY(-13px) scale(.98)}}
 @keyframes setup-welcome-leave{0%,30%{opacity:1}to{opacity:0}}
 .setup-welcome{position:relative;min-height:100%;overflow:hidden;background:var(--bg)}
-.setup-mark{position:absolute;inset:0;display:block;width:100%;height:100%;color:var(--ac);pointer-events:none}
+.setup-mark{position:absolute;inset:0;display:block;width:100%;height:100%;color:var(--brand-mark);pointer-events:none}
 .setup-welcome-controls{position:absolute;inset:auto 0 clamp(22px,18%,164px);display:grid;justify-items:center;gap:var(--s4);text-align:center;animation:setup-title 420ms 1150ms var(--settle) both}
 .setup-welcome-controls:focus-within{animation:none}
 .setup-welcome-controls h1{font-size:clamp(29px,3vw,40px);font-weight:550;letter-spacing:-.035em;margin:0}
@@ -86,7 +86,7 @@
 .workspace-entrance{z-index:15}
 .workspace-entrance-curtain,.workspace-entrance canvas{position:absolute;inset:0;width:100%;height:100%}
 .workspace-entrance-curtain{background:var(--bg)}
-.workspace-entrance canvas{display:block;color:var(--ac)}
+.workspace-entrance canvas{display:block;color:var(--brand-mark)}
 .workspace-entrance[hidden]{display:none}
 @keyframes setup-dissolve{to{opacity:0}}
 .setup-departure.setup-crossfade{animation:none;background:var(--bg)}
