@@ -15,8 +15,8 @@ export interface UpdateReleaseNotes {
 
 /** Sent to the UI through `DesktopBridge.onUpdate`. */
 export interface UpdateEvent {
-  /** `off`: this build never checks (development or local build, no feed, Store): `reason` says why. */
-  state: 'none' | 'checking' | 'available' | 'downloaded' | 'error' | 'off';
+  /** `off`: this build never checks (development or local build, no feed): `reason` says why. */
+  state: 'none' | 'checking' | 'available' | 'downloaded' | 'error' | 'off' | 'store';
   /** With `off`: why this build does not check for updates. */
   reason?: string;
   version?: string;
@@ -24,7 +24,7 @@ export interface UpdateEvent {
   error?: string;
   /** Set on an error: the page to download the latest build from by hand. */
   releasesUrl?: string;
-  /** With `downloaded`: installing is under way; the app restarts by itself. */
+  /** With `store`, waiting for Windows consent or installation. With `downloaded`, restarting. */
   installing?: boolean;
   /** A newer release being downloaded before the requested restart. */
   gettingVersion?: string;

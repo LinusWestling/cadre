@@ -9,6 +9,13 @@ export interface UpdateChipView {
 
 /** What the top-bar update chip shows; null until a check has something to report. */
 export function updateChip(u: UpdateEvent, whenIdle = false): UpdateChipView | null {
+  if (u.state === 'store')
+    return {
+      label: u.installing ? 'Updating…' : 'Update',
+      tone: 'ac',
+      busy: !!u.installing,
+      title: u.installing ? 'Waiting for Microsoft Store' : 'Update with Microsoft Store',
+    };
   if (u.state === 'error')
     return {
       label: 'Update issue',

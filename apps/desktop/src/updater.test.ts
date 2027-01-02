@@ -336,3 +336,24 @@ describe('createUpdater without a feed', () => {
     }
   });
 });
+
+it('routes Store checks away from electron-updater even when a feed override exists', async () => {
+  const saved = Object.getOwnPropertyDescriptor(process, 'windowsStore');
+  Object.defineProperty(process, 'windowsStore', { value: true, configurable: true });
+  vi.stubEnv(envVar('UPDATE_URL'), 'https://example.test');
+  try {
+    mocks.checkForUpdates.mockClear();
+    const beforeInstall = vi.fn();
+    // A missing window prevents a native call and reports a Store-specific failure.
+    const updater = createUpdater(vi.fn(), beforeInstall);
+    await updater.check();
+    await updater.restart();
+    expect(updater.state()).toEqual({ state: 'error', error: expect.stringContaining('Microsoft Store') });
+    expect(mocks.checkForUpdates).not.toHaveBeenCalled();
+    expect(beforeInstall).not.toHaveBeenCalled();
+  } finally {
+    if (saved) Object.defineProperty(process, 'windowsStore', saved);
+    else Reflect.deleteProperty(process, 'windowsStore');
+    vi.unstubAllEnvs();
+  }
+});

@@ -3,9 +3,11 @@ import path from 'node:path';
 import { envVar, isBeta, type UpdateEvent, type UpdateReleaseNotes } from '@aieditor/shared';
 import { app, autoUpdater as squirrel } from 'electron';
 import { createInstaller, settlesWithin, squirrelStage } from './install.ts';
+import { storeCommands, storeUpdate } from './storeUpdate.ts';
 
 interface UpdateSupport {
   enabled: boolean;
+  store?: boolean;
   reason?: string;
   /** Runtime feed override (`<PREFIX>_UPDATE_URL`); otherwise the feed baked into app-update.yml at build time. */
   feedUrl?: string;
@@ -18,7 +20,7 @@ interface UpdateSupport {
  */
 function updateSupport(): UpdateSupport {
   if (!app.isPackaged) return { enabled: false, reason: 'development build' };
-  if (process.windowsStore) return { enabled: false, reason: 'Microsoft Store build (the Store updates it)' };
+  if (process.windowsStore) return { enabled: true, store: true };
   if (process.platform === 'linux' && !process.env.APPIMAGE)
     return { enabled: false, reason: 'not an AppImage' };
   const feedUrl = process.env[envVar('UPDATE_URL')]?.trim() || undefined;
@@ -111,7 +113,11 @@ interface Refresh {
 export type Updater = ReturnType<typeof createUpdater>;
 
 /** Wires electron-updater to the UI. `emit` is called for every state change. */
-export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () => Promise<void>) {
+export function createUpdater(
+  emit: (e: UpdateEvent) => void,
+  beforeInstall: () => Promise<void>,
+  windowHandle: () => Buffer | undefined = () => undefined,
+) {
   const support = updateSupport();
   let last: UpdateEvent = { state: 'none' };
   let updater: AppUpdater | null = null;
@@ -127,6 +133,7 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
     last = e;
     emit(e);
   };
+  const store = support.store ? storeUpdate(set, storeCommands(windowHandle)) : undefined;
   const errorState = (error: unknown) =>
     set({
       state: 'error',
@@ -168,7 +175,7 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
   });
 
   async function load(): Promise<AppUpdater | null> {
-    if (!support.enabled) return null;
+    if (!support.enabled || store) return null;
     if (updater) return updater;
     const mod = (await import('electron-updater')) as unknown as {
       autoUpdater?: AppUpdater;
@@ -273,6 +280,10 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
   }
 
   async function check(): Promise<void> {
+    if (store) {
+      lastCheck = Date.now();
+      return store.check();
+    }
     if (!restarting && !stage?.pending()) await beginRefresh().done;
   }
 
@@ -289,7 +300,9 @@ export function createUpdater(emit: (e: UpdateEvent) => void, beforeInstall: () 
     activity(): void {
       if (support.enabled && Date.now() - lastCheck >= ACTIVITY_THROTTLE) void check();
     },
+    stop: () => store?.stop(),
     async restart(): Promise<void> {
+      if (store) return store.install();
       if (!ready || restarting) return;
       restarting = true;
       set({ ...ready.event, installing: true, gettingVersion: refresh?.gettingVersion });
