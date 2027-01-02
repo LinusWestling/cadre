@@ -66,7 +66,6 @@ export function NativeSessionView({
   sessions,
   modeControl,
   info,
-  headerExtra,
   onSelect,
   onStartNew,
 }: {
@@ -75,8 +74,6 @@ export function NativeSessionView({
   sessions: SessionSummary[];
   /** W2's mode pill + picker; a static pill when absent. */
   modeControl?: ReactNode;
-  /** The Chat toggle (W3). */
-  headerExtra?: ReactNode;
   /** agents.list entry for claude-native (the composer's agent pill). */
   info?: AgentBackendInfo | undefined;
   onSelect?: (sessionId: string) => void;
@@ -135,7 +132,6 @@ export function NativeSessionView({
           <span className="ttl ell">{s.title}</span>
           <span className="t3 sm ell">{meta}</span>
           <span className="sp" />
-          {headerExtra}
           <SessionBranch s={s} worktrees={worktrees} />
           {modeControl}
           {desktop && (
@@ -150,7 +146,12 @@ export function NativeSessionView({
             />
           )}
         </div>
-        {failed && failed.id !== dismissed && (
+        {attention?.blockedDraft && (
+          <div className="banner warn" role="status">
+            Claude has an unsent draft. Review and send it or clear it here to return to chat.
+          </div>
+        )}
+        {failed && !attention?.blockedDraft && failed.id !== dismissed && (
           <div className="banner warn native-notice" role="alert" data-testid="native-notice">
             <Icon name="warn" size="s" />
             <span className="ell native-notice-txt">{failed.text}</span>
@@ -172,7 +173,7 @@ export function NativeSessionView({
         )}
         <NativeAsk
           attention={attention}
-          onTerminal={focusTerminal}
+          workingPath={s.worktreePath}
           onCancelQueued={stop}
           afterChoose={focusTerminal}
         />
@@ -190,7 +191,12 @@ export function NativeSessionView({
               <span>Claude Code runs in a terminal on your desktop. Approvals and activity are below.</span>
             </Empty>
           ) : terminal ? (
-            <XtermView key={terminal.id} terminalId={terminal.id} autoFocus alwaysDark />
+            <XtermView
+              key={terminal.id}
+              terminalId={terminal.id}
+              autoFocus={!attention?.blockedDraft}
+              alwaysDark
+            />
           ) : (
             <TermPlaceholder s={s} connected={conn === 'open'} />
           )}

@@ -81,9 +81,9 @@ export function Chat({
   repoPath,
   onSelect,
   back,
-  headerExtra,
+  waitingForTrust,
+  nativeBlock,
   aboveComposer,
-  onSent,
   onStartNew,
   initialItem,
   onMapOpen,
@@ -98,12 +98,10 @@ export function Chat({
   onSelect: (id: string) => void;
   /** A sub-agent's transcript: the way back to where the user opened it. */
   back?: { id: string; title: string; run: () => void } | undefined;
-  /** Claude native (W3): the Terminal toggle in the header. */
-  headerExtra?: ReactNode;
-  /** Claude native (W3): "Claude is asking you something" + the queued-message banner. */
+  waitingForTrust?: boolean;
+  nativeBlock?: string | undefined;
+  /** Native Claude prompts and queue status. */
   aboveComposer?: ReactNode;
-  /** Claude native (W3): a slash command opens the TUI, where its output is. */
-  onSent?: (text: string) => void;
   onStartNew: (preset: DraftPreset) => void;
   initialItem?: string | undefined;
   onMapOpen: (id: string, item?: string) => void;
@@ -188,9 +186,7 @@ export function Chat({
   // Optimistic: the message is in the chat at once and `send` only resolves false when it did not go out.
   const send = async (text: string, images?: ComposerImage[], origin?: Origin) => {
     pinned.pin();
-    const ok = await draftSends.send(text, images, map.active ? map.sending : lift(origin));
-    if (ok) onSent?.(text);
-    return ok;
+    return draftSends.send(text, images, map.active ? map.sending : lift(origin));
   };
   const { stopping, stop } = useStopping(s.id, isBusy(s.state), actions.cancel);
 
@@ -294,7 +290,6 @@ export function Chat({
             {parent && back?.id !== parent.id ? ' · ' : ''}
             {meta.join(' · ')}
           </span>
-          {headerExtra}
           {info?.mock && (
             <span className="t3 xs ag-mock" title="Dev/QA mock agent, not the real CLI">
               MOCK
@@ -351,6 +346,7 @@ export function Chat({
                   locate={map.branches.length ? map.locate : undefined}
                   sessions={sessions}
                   sessionId={s.id}
+                  waitingForTrust={waitingForTrust}
                   onUnsent={(itemId, action) => {
                     if (action === 'send') pinned.pin();
                     void actions.unsent(itemId, action);
@@ -494,7 +490,8 @@ export function Chat({
           modePending={modePending}
           info={info}
           provider={s.provider}
-          working={working && !isChild}
+          working={working && !isChild && !waitingForTrust && !nativeBlock}
+          blocked={nativeBlock}
           stopping={stopping}
           disabled={!!controlLock}
           controlsLocked={controlLock}

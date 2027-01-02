@@ -363,13 +363,13 @@ export type GateBlock =
 
 export const BLOCK_MESSAGES: Record<GateBlock, string> = {
   exited: 'Claude has exited',
-  'not-ready': 'Claude is still starting (or waiting for its startup prompt in the terminal)',
+  'not-ready': 'Claude is still starting or waiting for your answer',
   'permission-pending': 'Claude is waiting for an approval: answer it first',
-  'elicitation-pending': 'Claude is asking for input in the terminal: answer it first',
-  'dialog-tool': 'Claude is showing a question or plan in the terminal: answer it first',
-  'screen-dialog': 'Claude’s terminal shows a dialog: answer it there first',
+  'elicitation-pending': 'Answer Claude’s prompt first',
+  'dialog-tool': 'Answer Claude’s question or review its plan first',
+  'screen-dialog': 'Answer Claude’s prompt first',
   'screen-unknown': 'Can’t read Claude’s input box, so the prompt was not sent',
-  draft: 'Claude’s input box has an unsent draft: send or clear it in the terminal first',
+  draft: 'Clear the unsent draft in Claude’s input box before sending your message.',
   typing: 'Someone is typing in Claude’s terminal',
   busy: 'Another prompt is being delivered',
 };

@@ -8,7 +8,6 @@ import {
   type ProviderUsage,
   type SessionSummary,
   type Settings,
-  STARTER_TOUR,
   type WhileWorking,
 } from '@aieditor/shared';
 import { fail, RpcFailure } from '../../core/errors.ts';
@@ -199,7 +198,12 @@ export class PromptDelivery {
       else if (e.summary.state === 'running' && !e.stopTimer && !e.limitLive) e.live?.sendNow?.(itemId);
       return;
     }
-    if (it?.kind !== 'user' || it.delivery !== 'not-sent')
+    const removed =
+      it?.kind === 'user' &&
+      it.delivery === 'queued' &&
+      action === 'discard' &&
+      e.live?.discardStartupPrompt?.(itemId);
+    if (it?.kind !== 'user' || (it.delivery !== 'not-sent' && !removed))
       return fail('not_found', 'this message was already sent or discarded');
     if (action === 'discard') {
       if (e.firstPrompt === itemId) e.firstPrompt = afterDiscard(e.items);
@@ -592,6 +596,8 @@ export class PromptDelivery {
   /** Back at work without a restart (the user logged in inside the CLI): send the hub messages kept meanwhile. */
   releaseHeld(e: Entry): void {
     if (!e.heldHub || !e.live) return;
+    // A native startup message still waiting for the input box will take these notes itself.
+    if (e.live.awaitingStartup) return;
     this.#run(e, { text: HELD_PROMPT, source: 'desktop' }, 'new');
   }
 
@@ -633,7 +639,6 @@ export class PromptDelivery {
     }
     const item = queuedId ? findItem(e, queuedId) : undefined;
     let waiting = item?.kind === 'user' && item.delivery === 'queued' ? queuedId : undefined;
-    let guidance = '';
     let asks = false;
     let accepted = false;
     const started = () => {
@@ -646,14 +651,7 @@ export class PromptDelivery {
       waiting = undefined;
     };
     const sideQuestion = !images?.length && live.isSideQuestion?.(text.trim()) === true;
-    const heldTask = !sideQuestion && e.heldHub === 'task' && !!e.notes?.length;
-    const notes = !sideQuestion && e.notes?.length ? `${e.notes.join('\n')}\n\n` : '';
-    const taken = notes ? { notes: e.notes ?? [], hub: e.heldHub } : undefined;
-    if (notes) {
-      e.notes = [];
-      e.heldHub = undefined;
-      this.#host.save(e);
-    }
+    let taken: { notes: string[]; hub: Entry['heldHub'] } | undefined;
     if (rate === 'new' && e.rate) {
       clearTimeout(e.rate.timer);
       e.rate = undefined;
@@ -674,20 +672,32 @@ export class PromptDelivery {
     } catch (err) {
       this.#host.log.warn('could not save a long message to a file', { error: String(err) });
     }
-    if (!prompt.background && queuedId && item?.kind === 'user' && e.hubConnected && !sideQuestion) {
-      if (e.firstPrompt === true) {
-        e.firstPrompt = queuedId;
+    const prefix = () => {
+      let guidance = '';
+      if (!sideQuestion && e.notes?.length) {
+        taken = { notes: e.notes, hub: e.heldHub };
+        e.notes = [];
+        e.heldHub = undefined;
         this.#host.save(e);
       }
-      guidance = promptGuidance(
-        text,
-        this.#host.prompts(),
-        e.firstPrompt === queuedId,
-        this.#host.tasksAvailable() && !e.taskOffered,
-      );
-      asks = true;
-    }
-    const result = live.prompt(notes + guidance + body, from, {
+      if (!prompt.background && queuedId && item?.kind === 'user' && e.hubConnected && !sideQuestion) {
+        if (e.firstPrompt === true) {
+          e.firstPrompt = queuedId;
+          this.#host.save(e);
+        }
+        guidance = promptGuidance(
+          text,
+          this.#host.prompts(),
+          e.firstPrompt === queuedId,
+          this.#host.tasksAvailable() && !e.taskOffered,
+        );
+        asks = true;
+      }
+      return (taken ? `${taken.notes.join('\n')}\n\n` : '') + guidance;
+    };
+    const defer = live.awaitingStartup && queuedId && !sideQuestion;
+    const result = live.prompt(defer ? body : prefix() + body, from, {
+      ...(defer ? { startupPrefix: prefix } : {}),
       onStart: started,
       canDeliver: canDeliver && (() => e.live === live && canDeliver()),
       images,
@@ -705,7 +715,7 @@ export class PromptDelivery {
       },
       (err: Error & { failure?: ErrorClass; cancelled?: boolean; notSent?: boolean }) => {
         if (err.cancelled) {
-          if (waiting || (heldTask && !accepted)) restoreNotes();
+          if (waiting || (taken?.hub === 'task' && !accepted)) restoreNotes();
           // Stopped before the CLI ever saw it: say so and offer Send / Discard (never lose it silently).
           if (waiting) this.#mark(e, waiting, 'not-sent');
           return;
@@ -738,7 +748,7 @@ export class PromptDelivery {
         }
         // `notSent`: the CLI exited before the backend handed this one over, so it can be sent again.
         if (err.notSent || e.closing || !e.live) {
-          if (err.notSent && (waiting || (heldTask && !accepted))) restoreNotes();
+          if (err.notSent && (waiting || (taken?.hub === 'task' && !accepted))) restoreNotes();
           if (waiting) this.#mark(e, waiting, err.notSent ? 'not-sent' : 'unconfirmed');
           return;
         }
