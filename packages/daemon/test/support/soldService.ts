@@ -187,11 +187,14 @@ export const told = (letter: string, system: 'ios' | 'android' = 'ios') => ({
   system,
 });
 
-/** Everything under way has come to its end: no file is being read or written, and nothing follows from the last one. */
+/**
+ * Everything under way has come to its end: no file is being read, written or closed, and nothing follows from the last one.
+ * Node names the closing of a file on its own. On a busy computer that alone can take longer than all the turns here.
+ */
 export async function settled() {
   for (let quiet = 0; quiet < 40; quiet++) {
     await new Promise(setImmediate);
-    if (process.getActiveResourcesInfo().some((one) => one.startsWith('FSReq'))) quiet = 0;
+    if (process.getActiveResourcesInfo().some((one) => /^(FS|Close)Req/.test(one))) quiet = 0;
   }
 }
 

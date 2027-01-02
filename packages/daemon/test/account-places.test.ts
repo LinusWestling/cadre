@@ -12,6 +12,7 @@ import {
   HOUR,
   MINUTE,
   madeUpTime,
+  type Said,
   settled,
   signedIn,
   soldComputer,
@@ -160,6 +161,45 @@ describe('who gets a place', () => {
   });
 });
 
+describe('a phone that somebody removes while the free places are still being given', () => {
+  /** Somebody subscribes. This computer and anna have their places, and bert is next. */
+  async function giving(reply: (service: ReturnType<typeof soldService>, real: () => Said) => Said) {
+    const time = madeUpTime();
+    const service = soldService();
+    const room = fakeRoom();
+    for (const name of ['bert', 'anna']) room.pair(name, { installation: told(name[0]!) });
+    room.phones[0]!.lastSeenAt = new Date(Date.now() - MINUTE).toISOString();
+    const c = await soldComputer(service, { room });
+    await c.open();
+    service.subs.set(alice.user, [yearly()]);
+    service.reply = (_, body, real) => (body.add === own('b') ? reply(service, real) : real());
+    await c.ok('account.subscribe');
+    await c.ok('account.subscription.check');
+    return { time, service, c };
+  }
+
+  it('does not get its place back after a pause', async () => {
+    const { time, service, c } = await giving(() => ({ status: 503, body: { error: 'unavailable' } }));
+    expect(ids(service).slice(1)).toEqual([own('a')]);
+    await c.ok('account.devices.remove', { id: own('a') });
+    service.reply = undefined;
+    await time.pass(2 * HOUR, 5 * MINUTE);
+    expect(ids(service)).not.toContain(own('a'));
+  });
+
+  it('does not get it back when that was on another computer, during the next request', async () => {
+    const { time, service } = await giving((all, real) => {
+      all.places.set(
+        alice.user,
+        all.places.get(alice.user)!.filter(({ id }) => id !== own('a')),
+      );
+      return real();
+    });
+    await time.pass(2 * HOUR, 5 * MINUTE);
+    expect(ids(service).slice(1)).toEqual([own('b')]);
+  });
+});
+
 describe('a phone that tells its own name', () => {
   it('keeps the place that it has under the other one', async () => {
     const { service, room, c } = await subscriber({ phones: ['anna'], tell: false });
@@ -226,7 +266,7 @@ describe('an answer that was lost', () => {
     room.pair('dora', { installation: told('d') });
     await c.changed();
     service.reply = undefined;
-    await time.pass(23 * HOUR);
+    await time.pass(23 * HOUR, 5 * MINUTE);
     const bodies = service.bodies('/proof').slice(asked);
     expect(bodies.length).toBeGreaterThan(1);
     expect(bodies.filter(({ add }) => add)).toHaveLength(1);
@@ -385,24 +425,39 @@ describe('when it asks', () => {
     expect(service.asked('/proof')).toBe(asked + 1);
   });
 
-  it('goes on by itself after a restart and a night of sleep', async () => {
-    const { time, service, c } = await subscriber({ phones: ['anna'] });
-    await c.stop();
-    const requests = service.requests.length;
-    const asked = service.asked('/proof');
-    await time.pass(30 * HOUR, HOUR);
-    expect(service.requests).toHaveLength(requests);
-    const again = await soldComputer(service, {
-      room: c.room,
-      vault: c.vault,
-      dataDir: c.dataDir,
-      who: null,
-    });
-    await again.start();
-    expect(service.asked('/proof')).toBe(asked + 1);
-    expect(service.bodies('/proof').at(-1)).toMatchObject({ add: '', replace: '' });
-    expect(c.room.brought.at(-1)!.routes).toHaveLength(1);
-  });
+  it.each([[['/proof', '/subscription']], [['/subscription', '/proof']]])(
+    'goes on by itself after a restart and a night of sleep, answered in the order %j',
+    async (order) => {
+      const { time, service, c } = await subscriber({ phones: ['anna'] });
+      await c.stop();
+      const requests = service.requests.length;
+      const asked = service.asked('/proof');
+      await time.pass(30 * HOUR, HOUR);
+      expect(service.requests).toHaveLength(requests);
+      // Both are under way at once, and answered in this order.
+      const held = new Map<string, () => void>();
+      service.reply = async (path, _, real) => {
+        if (order.includes(path)) await new Promise<void>((go) => void held.set(path, go));
+        return real();
+      };
+      const again = await soldComputer(service, {
+        room: c.room,
+        vault: c.vault,
+        dataDir: c.dataDir,
+        who: null,
+      });
+      await again.start();
+      expect([...held.keys()].toSorted()).toEqual(order.toSorted());
+      service.reply = undefined;
+      for (const path of order) {
+        held.get(path)!();
+        await settled();
+      }
+      expect(service.asked('/proof')).toBe(asked + 1);
+      expect(service.bodies('/proof').at(-1)).toMatchObject({ add: '', replace: '' });
+      expect(c.room.brought.at(-1)!.routes).toHaveLength(1);
+    },
+  );
 
   it('asks once an hour while phones wait and nobody pays, and not at all without a phone that waits', async () => {
     const time = madeUpTime();

@@ -444,6 +444,7 @@ shown about one while the public list does not say that something is sold. Every
 - Only a person adds a device: somebody subscribes or wants Connect here, pairs a phone, or says which device goes. When the
   answer to an addition is lost, or there was no place for it, the list is read, and the addition is never sent again by itself.
 - A phone gets a place by itself once, when it is paired. For another account, the phones that are here already are not new.
+  If somebody removes one of them while the free places are still being given after subscribing, the rest wait to be added.
 - A phone that has not said what it is called has a name that is made from its key. When it says it, the new name takes the
   place of the other one, and only while the list still has that. A list without it is accepted.
 - A proof is replaced after about a day, and a shorter one half an hour before its end, counted by how long it lasts and not by

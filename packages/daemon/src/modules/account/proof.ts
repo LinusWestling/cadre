@@ -190,11 +190,27 @@ export class Places {
       const routes = [this.#saved?.known, next.known, here?.phones.map(({ route }) => route)];
       next.known = [...new Set(routes.flatMap((some) => some ?? []))].slice(-50);
     }
+    // Somebody removed one of the phones while the free places were still being given. None of them gets one by itself now.
+    if (before.want && change.devices && this.#removed(before, next)) {
+      next.want = false;
+      next.known = [...new Set([...next.known, ...next.phones.map((one) => one.split(' ')[0]!)])].slice(-50);
+    }
     if (this.#saved === before && JSON.stringify(before) === JSON.stringify(next)) return;
     this.#saved = next;
     this.#host.changed();
     // What the disk refuses is asked for again after a restart.
     if (this.#file) await writeJson(this.#file, next).catch(() => {});
+  }
+
+  /** Whether a phone that is still here had a place and has none now. One that changed its name has kept it. */
+  #removed(before: Saved, next: Saved): boolean {
+    const placed = ({ phones, devices }: Saved, has: boolean) =>
+      phones.flatMap((one) => {
+        const [route, ref] = one.split(' ');
+        return devices.some(({ id }) => id === ref) === has ? [route] : [];
+      });
+    const had = placed(before, true);
+    return placed(next, false).some((route) => had.includes(route));
   }
 
   async #here(): Promise<Here | null> {
@@ -278,7 +294,7 @@ export class Places {
 
   /**
    * What the service said elsewhere about the subscription, and who has a place. An answer that came here meanwhile may be
-   * newer, so then the list is read again instead.
+   * newer, so then the list is read again instead, unless both say the same.
    */
   learn(kept: SignedIn, paid: boolean | null, devices: Device[], heard: number): Promise<void> {
     return this.#inTurn(async () => {
@@ -289,8 +305,10 @@ export class Places {
       const late = heard !== this.#heard;
       if (late && paid === false) return;
       if (paid !== null) this.#asking.over();
+      const ids = (all: Device[]) => all.map(({ id }) => id).join();
+      const unclear = late && ids(devices) !== ids(before.devices);
       // From here on it asks by itself again.
-      const due = late || (paid && before.paid !== true) ? this.#host.now() : before.due;
+      const due = unclear || (paid && before.paid !== true) ? this.#host.now() : before.due;
       await this.#keep({ user }, { ...(!late && { devices }), due, ...(paid !== null && { paid }) });
       await this.#rounds();
     });
