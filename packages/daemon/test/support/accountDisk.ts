@@ -17,6 +17,8 @@ export function accountDisk() {
     renamed: undefined as Gate | undefined,
     /** Before the file is read. */
     reading: undefined as Gate | undefined,
+    /** What is in the file was read, and nobody knows yet. */
+    read: undefined as Gate | undefined,
     /** An error code for each write, or for each read. */
     noWrites: undefined as string | undefined,
     noReads: undefined as string | undefined,
@@ -37,7 +39,9 @@ export function accountDisk() {
       if (!ours(args[0])) return readFile(...args);
       await disk.reading?.pass();
       if (disk.noReads && disk.brokenReads-- > 0) throw broken(disk.noReads);
-      return readFile(...args);
+      const text = await readFile(...args);
+      await disk.read?.pass();
+      return text;
     },
     async rename(from: string, to: string) {
       if (!ours(to)) return rename(from, to);

@@ -50,6 +50,8 @@ export class AccountStore {
   #owed = false;
   #closed = false;
   #writes: Promise<unknown> = Promise.resolve();
+  /** The reads that began beside them, each with the removal it makes up for. */
+  #reads: Promise<unknown> = Promise.resolve();
   readonly #news: () => void;
 
   /** `news`: called each time `available` changes, whatever changed it, and when a removal is made up for. */
@@ -86,13 +88,23 @@ export class AccountStore {
     this.#closed = true;
   }
 
-  /** Rejects when the disk does not give the file, and the next use tries again. */
+  /**
+   * Rejects when the disk does not give the file, and the next use tries again. Reads beside the turns of `#write`, so one
+   * that hangs holds up none of them. Only a removal that is owed by then takes a turn, also after `close`.
+   */
   async load(): Promise<void> {
-    if (!this.#read) await this.#write(() => undefined, false, false);
+    if (!this.#read && !this.#closed) {
+      const reading = this.#load().then(
+        () => this.#owed && this.#write(() => undefined, false, true),
+        () => {},
+      );
+      this.#reads = Promise.all([this.#reads, reading]);
+      await reading;
+    }
     if (!this.#read) throw new Error('The account file could not be read');
   }
 
-  /** Only in a turn of `#write`. Only a file that is not there counts as empty. Any other failure rejects. */
+  /** Only a file that is not there counts as empty. Any other failure rejects. The first of two reads at once counts. */
   async #load(): Promise<void> {
     if (this.#read) return;
     const data = this.#file
@@ -101,6 +113,7 @@ export class AccountStore {
           throw error;
         })
       : EMPTY;
+    if (this.#read) return;
     this.#read = true;
     this.#keep(merged(record.parse(data), this.#saved));
   }
@@ -153,14 +166,14 @@ export class AccountStore {
     await this.#write(patch, true, false);
   }
 
-  /** When everything asked for so far is written, or has failed. */
+  /** When everything asked for so far is read and written, or has failed. */
   async settled(): Promise<void> {
-    await this.#writes;
+    await Promise.all([this.#reads, this.#writes]);
   }
 
   /**
-   * The only way to the file, one after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk
-   * says. Otherwise only once it is written. `finishes`: also after `close`.
+   * One after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk says. Otherwise only once
+   * it is written. `finishes`: also after `close`.
    *
    * Once a removal is owed, each turn that has the file writes it, whatever the turn was for. If the app closed during its
    * read, it writes nothing else.

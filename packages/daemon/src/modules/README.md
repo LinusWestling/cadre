@@ -405,8 +405,10 @@ until `available`, unless something of a sign-in is on this computer.
 - `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
 - Whether the list has to be asked for is decided in the turn that notes the question, after the file was read if that is
   possible at all. What a disk gives late counts for that and for the account in the same look.
-- Every read and write of the file takes its turn in the store (`#write`). Once a removal is owed, whatever read succeeds
-  later writes that removal, whatever it was for, also after closing and after the 3 seconds.
+- Every write of the file takes its turn in the store (`#write`), with the read it needs if nothing was read yet. A plain
+  read (`load`) goes beside the turns, so one that hangs holds up none of them. Of two reads at once the first counts.
+- Once a removal is owed, whatever read succeeds later writes that removal, whatever it was for, also after closing and
+  after the 3 seconds. A plain read takes one turn for that. Closing waits for the reads too.
 - Once the app closes, the store (`close`) starts no read and no note any more, also none that waits for its turn. What
   still reads the file by then writes nothing but a removal that is owed, with what had counted before. Only a sign-in
   that is being saved and a removal still go on, also when a disk that hangs lets go after the 3 seconds. A removal reads
