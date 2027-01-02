@@ -478,7 +478,6 @@ export function AgentTab({
         ) : pending ? (
           <SwitchingChat key={pending.id} session={pending} />
         ) : showDraft ? null : cur && cur.backend === 'claude-native' && !cur.parentId ? (
-          // Claude native mode (W3): a chat from Claude's transcript + hooks by default; its TUI on a toggle.
           <NativeSwitch
             key={cur.id}
             s={cur}
@@ -493,18 +492,18 @@ export function AgentTab({
                 perms={perms}
                 repoPath={repo?.path}
                 onSelect={select}
-                headerExtra={x.headerExtra}
+                waitingForTrust={x.waitingForTrust}
+                nativeBlock={x.nativeBlock}
                 aboveComposer={x.aboveComposer}
                 initialOpening={initialOpening}
                 onStartNew={openDraftWith}
               />
             )}
-            terminal={(x) => (
+            terminal={() => (
               <NativeSessionView
                 s={cur}
                 sessions={repoSessions}
                 info={byBackend.get(cur.backend)}
-                headerExtra={x.headerExtra}
                 onSelect={select}
                 onStartNew={openDraftWith}
               />

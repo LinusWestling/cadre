@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { NativeAttention } from '@aieditor/shared';
-import { envVar, HUB_MCP_NAME } from '@aieditor/shared';
+import { DEFAULT_PROMPTS, envVar, folderTrustChoices, HUB_MCP_NAME } from '@aieditor/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
@@ -22,10 +22,14 @@ import { HookRouter } from '../src/modules/agents/claude-native/hooks.ts';
 import type { NativeSession } from '../src/modules/agents/claude-native/session.ts';
 
 import { HOOK_TOKEN_ENV, HOOK_TOKEN_HEADER } from '../src/modules/agents/claude-native/settings.ts';
+import { type DeliveryHost, PromptDelivery } from '../src/modules/sessions/promptDelivery.ts';
+import type { Entry } from '../src/modules/sessions/store.ts';
+import { newTimeline, putItem } from '../src/modules/sessions/timeline.ts';
 import { TerminalService } from '../src/modules/terminal/service.ts';
 import {
   FakePty,
   PERMISSION_DIALOG,
+  recorded,
   recordingSink,
   SIDECHAIN,
   tempDirSync,
@@ -136,7 +140,8 @@ async function rig(
     dataDir,
     close: async () => {
       await session.close();
-      server.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dataDir, { recursive: true, force: true });
     },
   };
   rigs.push(r);
@@ -293,6 +298,156 @@ describe('prompt delivery through the gate', () => {
     const next = (await r.session.attention()).dialog!.reply!;
     await r.session.answerDialog(next.id, { key: 'enter' });
     expect(r.pty.written.at(-1)).toBe(ENTER);
+  });
+
+  describe('Claude returns a draft after Edit prompt', () => {
+    const original = 'Describe the blue square.';
+    const revised = 'Describe the green circle.';
+    const discard = { discardReturnedDraft: true } as const;
+    const choices = (edit: number) => [
+      ' Details: [cyber]',
+      ...[1, 2].map(
+        (n) =>
+          `${n === edit ? '   ' : ' ❯ '}${n}. ${n === edit ? 'Edit prompt and retry with Opus 5.6' : 'Switch to Opus 4.8'}`,
+      ),
+    ];
+    async function open(edit: number, prefix = '') {
+      const r = await rig();
+      await start(r.session);
+      await r.session.prompt(original, 'desktop', prefix ? { startupPrefix: () => prefix } : undefined);
+      r.pty.emit(tui({ dialog: choices(edit) }));
+      const dialog = (await r.session.attention()).dialog!;
+      return { ...r, replyId: dialog.reply!.id };
+    }
+
+    it.each([1, 2])(
+      'discards the verified draft and sends a fresh chat message once (Edit is option %i)',
+      async (edit) => {
+        const prefix = edit === 2 ? 'Remember the project notes.\n\n' : '';
+        const r = await open(edit, prefix);
+        const echo = r.pty.onWrite;
+        r.pty.onWrite = (data) => {
+          if (data.endsWith(ENTER) && data !== ENTER)
+            r.pty.emit(tui({ input: (prefix + original).replaceAll('\n', '\r\n') }));
+          else if (data === '\x03') r.pty.emit(tui());
+          else echo?.(data);
+        };
+        await r.session.answerDialog(r.replyId, { option: edit });
+        expect(r.pty.written.at(-1)).toBe(`${edit === 1 ? '\x1b[A' : '\x1b[B'}${ENTER}`);
+        const attention = await r.session.attention();
+        expect(attention).toMatchObject({
+          dialog: null,
+          blockedDraft: true,
+          returnedDraft: { id: expect.any(String) },
+        });
+        const id = attention.returnedDraft!.id;
+        expect(JSON.stringify(attention)).not.toContain(original);
+        await r.session.onHook(
+          { hook_event_name: 'Notification', notification_type: 'permission_prompt' },
+          signal(),
+        );
+        await expect(r.session.prompt(revised, 'desktop')).rejects.toMatchObject({ data: { gate: 'draft' } });
+        const attempts = await Promise.allSettled([1, 2].map(() => r.session.answerDialog(id, discard)));
+        expect(attempts.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+        expect(await r.session.attention()).toMatchObject({ dialog: null, queued: null });
+        expect((await r.session.attention()).returnedDraft).toBeUndefined();
+        expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+        const onStart = vi.fn();
+        await r.session.prompt(revised, 'desktop', { itemId: 'revision', onStart });
+        expect(onStart).toHaveBeenCalledOnce();
+        await r.session.onHook(
+          { hook_event_name: 'Stop', last_assistant_message: 'A green circle.' },
+          signal(),
+        );
+        expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
+        expect(r.pty.written.slice(2)).toEqual([
+          `${edit === 1 ? '\x1b[A' : '\x1b[B'}${ENTER}`,
+          '\x03',
+          `${PASTE_START}${revised}${PASTE_END}`,
+          ENTER,
+        ]);
+        expect(r.sinkLog.items.filter((i) => i.item.kind === 'user')).toHaveLength(0);
+      },
+    );
+
+    it('releases a waiting chat when Edit returns an empty box without a Stop hook', async () => {
+      const r = await open(2);
+      await r.session.onHook(
+        { hook_event_name: 'Notification', notification_type: 'permission_prompt' },
+        signal(),
+      );
+      await r.session.answerDialog(r.replyId, { option: 2 });
+      r.pty.emit(tui());
+      await until(() => r.sinkLog.states.at(-1)?.[0] === 'idle');
+      await r.session.prompt(revised, 'desktop');
+      expect(r.pty.written.slice(2)).toEqual(['\x1b[B\r', PASTE_START + revised + PASTE_END, ENTER]);
+    });
+
+    it('accepts a fully visible prompt wrapped by Claude and invalidates a changed draft', async () => {
+      const r = await open(2);
+      await r.session.answerDialog(r.replyId, { option: 2 });
+      r.pty.emit(tui({ input: 'Describe the\r\n  blue square.' }));
+      const id = (await r.session.attention()).returnedDraft?.id;
+      expect(id).toBeTruthy();
+      r.pty.emit(tui({ input: 'Describe the blue square. More.' }));
+      await expect(r.session.answerDialog(id!, discard)).rejects.toMatchObject({ code: 'conflict' });
+      expect(r.pty.written).not.toContain('\x03');
+    });
+
+    it('never claims a draft after choosing the model switch or when a different draft appears', async () => {
+      for (const [option, input] of [
+        [1, original],
+        [2, 'An unrelated draft.'],
+      ] as const) {
+        const r = await open(2);
+        await r.session.answerDialog(r.replyId, { option });
+        r.pty.emit(tui({ input }));
+        expect(await r.session.attention()).toMatchObject({ blockedDraft: true });
+        expect((await r.session.attention()).returnedDraft).toBeUndefined();
+        await expect(r.session.answerDialog(r.replyId, discard)).rejects.toThrow();
+        expect(r.pty.written).not.toContain('\x03');
+      }
+    });
+
+    it('rejects a late discard if another dialog opened or the terminal keyboard was used', async () => {
+      for (const changed of ['dialog', 'keyboard', 'hook', 'exit']) {
+        const r = await open(2);
+        await r.session.answerDialog(r.replyId, { option: 2 });
+        r.pty.emit(tui({ input: original }));
+        const id = (await r.session.attention()).returnedDraft!.id;
+        if (changed === 'dialog') r.pty.emit(tui({ dialog: PERMISSION_DIALOG }));
+        else if (changed === 'keyboard') r.terminals.write(r.session.terminalId, 'x');
+        else if (changed === 'hook')
+          await r.session.onHook(
+            { hook_event_name: 'UserPromptSubmit', prompt: 'A different user message.' },
+            signal(),
+          );
+        else r.pty.exit(0);
+        await expect(r.session.answerDialog(id, discard)).rejects.toThrow();
+        expect(r.pty.written).not.toContain('\x03');
+      }
+    });
+
+    it('does not reissue an Edit answer while Claude is still drawing the same dialog', async () => {
+      const r = await open(2);
+      await r.session.answerDialog(r.replyId, { option: 2 });
+      const reply = (await r.session.attention()).dialog!.reply!;
+      await expect(r.session.answerDialog(reply.id, { option: 2 })).rejects.toMatchObject({
+        code: 'conflict',
+      });
+      expect(r.pty.written.slice(2)).toEqual(['\x1b[B\r']);
+    });
+
+    it('sends one clear key and reports a conflict when the terminal keeps the draft', async () => {
+      const r = await open(2);
+      await r.session.answerDialog(r.replyId, { option: 2 });
+      r.pty.emit(tui({ input: original }));
+      const id = (await r.session.attention()).returnedDraft!.id;
+      await expect(r.session.answerDialog(id, discard)).rejects.toMatchObject({ code: 'conflict' });
+      await expect(r.session.answerDialog(id, discard)).rejects.toMatchObject({ code: 'conflict' });
+      await expect(r.session.prompt(revised, 'desktop')).rejects.toMatchObject({ data: { gate: 'draft' } });
+      expect(r.pty.written.slice(2)).toEqual(['\x1b[B\r', '\x03']);
+    });
   });
 
   it('keeps unnumbered prompts and elicitation pages interactive without guessing a selection', async () => {
@@ -473,7 +628,8 @@ describe('prompt delivery through the gate', () => {
   });
 
   it('reports failure when the text is left in the input box, and does not retry (rule 5)', async () => {
-    const r = await rig({ claudeEchoes: false });
+    const seen: NativeAttention[] = [];
+    const r = await rig({ claudeEchoes: false, onAttention: (a) => seen.push(a) });
     await start(r.session);
     r.pty.onWrite = (d) => {
       if (d === ENTER) r.pty.emit(tui({ input: 'hello' }));
@@ -483,6 +639,11 @@ describe('prompt delivery through the gate', () => {
       data: { gate: 'not-confirmed' },
     });
     expect(r.pty.written.filter((w) => w.startsWith(PASTE_START))).toHaveLength(1);
+    expect(seen.some((a) => a.blockedDraft)).toBe(false);
+    expect((await r.session.attention()).blockedDraft).toBe(true);
+    await until(() => !!seen.at(-1)?.blockedDraft);
+    r.pty.emit(tui());
+    await until(() => !seen.at(-1)?.blockedDraft);
   });
 
   describe('messages with images', () => {
@@ -578,6 +739,23 @@ describe('prompt delivery through the gate', () => {
       await tick(160);
       expect(r.pty.written).not.toContain(ENTER);
       r.session.gate.permissions.clear();
+      await until(() => r.pty.written.includes(ENTER));
+      r.pty.emit(tui());
+      await sent;
+    });
+
+    it('allows a verified dialog answer while a slow image blocks automatic Enter', async () => {
+      const r = await rig({ claudeEchoes: false });
+      await start(r.session);
+      const sent = r.session.prompt('look', 'desktop', hooks);
+      await until(() => r.session.gate.injecting === 'reading-images');
+      r.pty.emit(tui({ dialog: [' Project name?', ' Name:', ' Tab to move · Esc to cancel'] }));
+      const dialog = (await r.session.attention()).dialog;
+      expect(dialog?.reply?.context).toContain('Project name?');
+      await r.session.answerDialog(dialog!.reply!.id, { text: 'n' });
+      r.pty.emit(tui({ input: SHOWN }));
+      await tick(100);
+      expect(r.pty.written).not.toContain(ENTER);
       await until(() => r.pty.written.includes(ENTER));
       r.pty.emit(tui());
       await sent;
@@ -703,6 +881,70 @@ describe('prompt delivery through the gate', () => {
       message: expect.stringContaining('Could not tell'),
       data: { gate: 'not-confirmed' },
     });
+  });
+
+  it('takes startup notes and first-message guidance only for the surviving prompt', async () => {
+    const r = await rig({ drawn: false });
+    r.pty.emit(recorded('trust-dialog'));
+    const users = ['remove', 'keep'].map((id) => ({
+      kind: 'user' as const,
+      id,
+      text: id,
+      at: new Date().toISOString(),
+      delivery: 'queued' as const,
+      source: 'desktop' as const,
+    }));
+    const e = {
+      ...newTimeline(users),
+      live: r.session,
+      summary: { id: 'sess-1', backend: 'claude-native', state: 'starting' },
+      firstPrompt: true,
+      hubConnected: true,
+      notes: ['Remember the edits'],
+      heldHub: 'task',
+      pendingPrompts: users.map((u) => ({ itemId: u.id, text: u.text, source: u.source })),
+    } as unknown as Entry;
+    const delivery = new PromptDelivery({
+      dataDir: r.dataDir,
+      log,
+      save: () => undefined,
+      item: (_: Entry, _op: string, it: Entry['items'][number]) => putItem(e, it),
+      prompts: () => DEFAULT_PROMPTS,
+      tasksAvailable: () => false,
+    } as unknown as DeliveryHost);
+    delivery.sendPending(e);
+    await until(() => r.sinkLog.states.at(-1)?.[0] === 'waiting');
+    await delivery.unsent(e, 'remove', 'discard');
+    r.pty.emit(tui());
+    await start(r.session);
+    // SessionStart can precede the first paste and another click on Send.
+    expect(r.session.awaitingStartup).toBe(true);
+    delivery.releaseHeld(e);
+    await until(() => e.items.some((i) => i.kind === 'user' && i.id === 'keep' && i.delivery === 'sent'));
+    const paste = r.pty.written.find((w) => w.startsWith(PASTE_START));
+    expect(paste).toContain('Remember the edits');
+    expect(paste).toContain(DEFAULT_PROMPTS.modelFit.text);
+    expect(paste).toContain('keep');
+    expect(r.session.awaitingStartup).toBe(false);
+    expect(e.notes).toEqual([]);
+    expect(e.firstPrompt).toBeUndefined();
+  });
+
+  it('returns to idle after removing the task and trusting without SessionStart', async () => {
+    const r = await rig({ drawn: false });
+    r.pty.emit(recorded('trust-dialog'));
+    const sent = r.session.prompt('hello', 'desktop');
+    await until(() => r.sinkLog.states.at(-1)?.[0] === 'waiting');
+    const d = (await r.session.attention()).dialog!;
+    expect(folderTrustChoices(d)).toEqual({ trust: 2, exit: 1 });
+    await r.session.cancel();
+    await expect(sent).rejects.toMatchObject({ cancelled: true });
+    await r.session.answerDialog(d.reply!.id, { option: 2 });
+    await expect(r.session.answerDialog(d.reply!.id, { option: 2 })).rejects.toThrow();
+    expect(r.pty.written).toEqual(['\x1b[B\r']);
+    r.pty.emit(tui());
+    await until(() => r.session.gate.ready, 2000);
+    expect(r.sinkLog.states.at(-1)?.[0]).toBe('idle');
   });
 
   it('becomes ready from the screen when SessionStart never arrives (folder trusted after launch)', async () => {
@@ -958,7 +1200,7 @@ describe('approvals go through the hook reply, never keystrokes (rule 8)', () =>
       if (overlap) await until(() => r.sinkLog.permissions.length === 2);
       ac.abort();
       await reply;
-      if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'needs you in the terminal']);
+      if (!overlap) expect(r.sinkLog.states.at(-1)).toEqual(['waiting', 'waiting for your answer']);
       await until(() => seen.at(-1)?.dialog != null);
       expect(seen.at(-1)?.dialog?.options).toEqual([]);
       expect(seen.at(-1)?.dialog?.reply).toBeUndefined(); // still at the ordinary input box

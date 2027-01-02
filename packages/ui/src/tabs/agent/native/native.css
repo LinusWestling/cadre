@@ -23,8 +23,8 @@
 .native-vert{writing-mode:vertical-rl;margin-top:var(--s2)}
 .native-btn{border:0;background:transparent;width:100%;text-align:left;font:inherit;color:inherit}
 .native-reverted{text-decoration:line-through;opacity:.6}
-/* "Claude is asking you something": a dialog in Claude's terminal with no hook behind it. */
-.native-ask{margin:var(--s2) var(--s3) 0;padding:var(--s3) var(--s4);border-radius:var(--r2,10px);background:var(--pop-solid);box-shadow:inset 0 0 0 1px var(--line-2);display:flex;flex-direction:column;gap:var(--s3);flex:none}
+/* Startup and other Claude prompts without a permission hook. */
+.native-ask{max-height:48%;overflow:auto;overflow-wrap:anywhere;margin:var(--s2) var(--s3) 0;padding:var(--s3) var(--s4);border-radius:var(--r2,10px);background:var(--pop-solid);box-shadow:inset 0 0 0 1px var(--line-2);display:flex;flex-direction:column;gap:var(--s3);flex:none}
 .native-question{margin:var(--s2) var(--s3) 0;flex:none;max-height:55%;overflow:auto}
 .native-ask-hd{gap:var(--s3);align-items:flex-start}
 .native-ask-hd .dot{margin-top:6px}
@@ -32,4 +32,13 @@
 .native-ask-txt{min-width:0;display:flex;flex-direction:column;gap:2px}
 .native-ask-opts{gap:var(--s2);flex-wrap:wrap}
 .native-queued{border-top:1px solid var(--line)}
-.native-ask-cur::before{content:'❯';margin-right:6px;opacity:.6}
+.native-ask-opts .btn,.native-decision-actions .btn{max-width:100%;height:auto;min-height:var(--ctl-sm);white-space:normal;overflow-wrap:anywhere}
+.native-dialog{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+.native-dialog-keys{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.native-decision{padding:var(--s4);gap:var(--s2)}
+.native-decision .warn-t{display:flex}
+.native-decision-detail{padding:var(--s2) var(--s3);background:var(--sunk);border:var(--sunk-bd);border-radius:var(--r1)}
+.native-decision-detail code{min-width:0;white-space:pre-wrap;user-select:all;unicode-bidi:isolate}
+.native-decision-footer{gap:var(--s3)}
+.native-decision-footer>.t2{flex:1 1 340px;line-height:1.5}
+.native-decision-actions{max-width:100%;margin-left:auto;justify-content:flex-end}

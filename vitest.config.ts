@@ -17,7 +17,7 @@ const pureUi = [
   'features/{phone/phone,remote/logic,settings/limitOptions,settings/modeTable}',
   'state/{accentTone,checkout,previewLink,repoLabel,repoPill,settingsSections,toast,updateChip,updateNotes}',
   'tabs/agent/{composerDraft,draftRepo,finishBarState,hub/handoff,mapActivity,relaunchNotice,sessionSelection}',
-  'tabs/agent/{sidebar/childMotion,native/nativeView,sidebar/layout,timeline/history,trail}',
+  'tabs/agent/{sidebar/childMotion,sidebar/layout,timeline/history,trail}',
   'tabs/preview/{navigation,preview}',
   'tabs/review/{branchPicker,comparison,conflict,gitignore,reviewSources,selection}',
 ].map((path) => `packages/ui/src/${path}.test.ts`);

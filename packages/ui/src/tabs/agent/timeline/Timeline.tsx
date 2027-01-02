@@ -59,6 +59,7 @@ export function Timeline({
   working = false,
   renderItem,
   tools = {},
+  waitingForTrust,
   onUnsent,
   sessionId,
   sessions = [],
@@ -76,7 +77,8 @@ export function Timeline({
   /** Return a node to replace the default rendering of an item, or undefined to keep it. */
   renderItem?: (it: ChatItem) => ReactNode | undefined;
   tools?: TimelineToolActions;
-  /** Send or drop a message that never reached the agent (shown as "Not sent · Send · Discard"). */
+  waitingForTrust?: boolean | undefined;
+  /** Send or drop a message that never reached the agent. */
   onUnsent?: (itemId: string, action: 'send' | 'discard') => void;
   /** The session the items belong to: needed to show attached images. */
   sessionId?: string;
@@ -164,7 +166,14 @@ export function Timeline({
         ),
       )}
       {pending.map((u) => (
-        <UserBubble key={u.id} item={u} sessionId={sessionId} knownSkills={knownSkills} onUnsent={onUnsent} />
+        <UserBubble
+          key={u.id}
+          item={u}
+          waitingForTrust={waitingForTrust}
+          sessionId={sessionId}
+          knownSkills={knownSkills}
+          onUnsent={onUnsent}
+        />
       ))}
       {sends && <PendingSends {...sends} knownSkills={knownSkills} />}
       {children}
@@ -174,11 +183,13 @@ export function Timeline({
 
 function UserBubble({
   item,
+  waitingForTrust,
   knownSkills,
   sessionId,
   onUnsent,
 }: {
   item: UserItem;
+  waitingForTrust?: boolean | undefined;
   knownSkills: ReadonlySet<string>;
   sessionId?: string | undefined;
   onUnsent?: ((itemId: string, action: 'send' | 'discard') => void) | undefined;
@@ -199,7 +210,13 @@ function UserBubble({
       </MessageBubble>
       <div className="row">
         {d === 'queued' || d === 'unconfirmed' || d === 'not-sent' ? (
-          <UserMessageStatus itemId={item.id} delivery={d} queueUntil={item.queueUntil} onUnsent={onUnsent} />
+          <UserMessageStatus
+            waitingForTrust={waitingForTrust}
+            itemId={item.id}
+            delivery={d}
+            queueUntil={item.queueUntil}
+            onUnsent={onUnsent}
+          />
         ) : (
           <span className="ag-ts">
             {item.source === 'device' ? 'from phone · ' : ''}

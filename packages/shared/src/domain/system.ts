@@ -104,6 +104,45 @@ export interface NativeDialog {
   options: { n: number; label: string; selected: boolean }[];
 }
 
+/** Only replace a known pair. Claude has shipped both orders and either cursor position. */
+export function folderTrustChoices(dialog: NativeDialog | null | undefined) {
+  if (dialog?.options.length !== 2) return null;
+  const title = dialog.title?.trim().replace(/\s+/g, ' ');
+  if (
+    !title ||
+    !/^(?:Quick safety check: )?(?:Do you trust (?:the files in )?this folder|Is this a project you created or one you trust)\?(?: \(Like .*)?$/i.test(
+      title,
+    )
+  )
+    return null;
+  const trust = dialog.options.find((o) => /^yes,?\s+(?:i trust this folder|proceed)$/i.test(o.label.trim()));
+  const exit = dialog.options.find((o) => /^no,?\s+exit$/i.test(o.label.trim()));
+  if (!trust || !exit || trust.n === exit.n || trust.selected === exit.selected) return null;
+  return { trust: trust.n, exit: exit.n };
+}
+
+/** Claude's flagged-prompt dialog offers an explicit model switch or a return to the editor. */
+export function flaggedPromptChoices(dialog: NativeDialog | null | undefined) {
+  if (dialog?.options.length !== 2) return null;
+  // Inspect one terminal row at a time. Whitespace and borders belong to the row, not the label.
+  const rows = [dialog.title, dialog.reply?.context].join('\n').split('\n');
+  let category: string | undefined;
+  for (const row of rows) {
+    const label = row
+      .trim()
+      .replace(/^[│|]|[│|]$/g, '')
+      .trim();
+    category = /^Details:\s*`?\[([^\]]+)\]`?$/i.exec(label)?.[1]?.trim();
+    if (category) break;
+  }
+  if (!category) return null;
+  const edit = dialog.options.find((o) => /^Edit prompt and retry with \S/i.test(o.label));
+  const switchModel = dialog.options.find((o) => /^Switch to \S/i.test(o.label));
+  if (!edit || !switchModel || edit.n === switchModel.n || edit.selected === switchModel.selected)
+    return null;
+  return { edit: edit.n, switchModel: switchModel.n, category };
+}
+
 /** What a Claude native session needs from the user right now (W3, event + method `native.attention`). */
 export interface NativeAttention {
   sessionId: string;
@@ -111,6 +150,10 @@ export interface NativeAttention {
   dialog: NativeDialog | null;
   /** A message waiting for Claude's input box (sent by itself once it is free). */
   queued: string | null;
+  /** The desktop can resolve a draft blocking the next paste. Never send the draft itself. */
+  blockedDraft?: boolean;
+  /** One explicit discard of the draft Claude returned to its input box. */
+  returnedDraft?: { id: string };
   /** The chat view is built from Claude's transcript; 'broken' = it cannot be followed, show the TUI. */
   transcript: 'ok' | 'broken';
 }

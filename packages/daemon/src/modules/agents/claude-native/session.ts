@@ -120,6 +120,7 @@ export class NativeSession implements BackendSession, HookTarget {
   readonly #background: BackgroundTasks;
   #statusLine: string | undefined;
   #closed = false;
+  #declinedTrust = false;
   /** The model alias in use: `--model` at launch, then `/model` switches (survives a restart). */
   #model: string | undefined;
   /** `--effort` level in use (survives a restart). */
@@ -292,6 +293,7 @@ export class NativeSession implements BackendSession, HookTarget {
     });
     this.#pty = pty;
     this.#delivery.resetConfirms();
+    this.#declinedTrust = false;
     this.gate.exited = false;
     this.gate.ready = false;
     pty.onData((d) => {
@@ -302,8 +304,14 @@ export class NativeSession implements BackendSession, HookTarget {
     void this.#watchReady(gen);
     pty.onExit(({ exitCode }) => {
       if (gen !== this.#generation) return;
+      if (this.#declinedTrust && !this.gate.ready && !this.#closed) {
+        this.#delivery.cancel();
+        void this.close();
+        this.#sink.exited(exitCode, undefined, 'trust-declined');
+        return;
+      }
       this.gate.exited = true;
-      this.#attention.invalidate();
+      this.#attention.resetDraft();
       this.gate.ready = false;
       this.#delivery.resetConfirms();
       this.#tools.failPending('cancelled');
@@ -324,7 +332,7 @@ export class NativeSession implements BackendSession, HookTarget {
         onUserInput: (data) => {
           // xterm.js answers claude's terminal queries through the same channel: not typing.
           if (!isTerminalReport(data)) {
-            this.#attention.invalidate();
+            this.#attention.resetDraft();
             this.gate.keyboardRevision++;
             this.gate.lastKeyboardAt = Date.now();
           }
@@ -353,6 +361,14 @@ export class NativeSession implements BackendSession, HookTarget {
     return /^[!/]/.test(text.trimStart()) ? 'turn' : 'step';
   }
 
+  get awaitingStartup(): boolean {
+    return this.#delivery.awaitingStartup;
+  }
+
+  discardStartupPrompt(itemId: string): boolean {
+    return this.#delivery.discardStartupPrompt(itemId);
+  }
+
   sendNow(itemId: string): void {
     this.#delivery.sendNow(itemId);
   }
@@ -378,10 +394,66 @@ export class NativeSession implements BackendSession, HookTarget {
 
   async answerDialog(id: string, action: ParsedParams<'native.answer'>['action']): Promise<void> {
     await this.#screen.flushed();
-    const data = this.#attention.consume(id, action);
+    if ('discardReturnedDraft' in action) return this.#discardReturnedDraft(id);
+    const { data, declined, editing } = this.#attention.consume(id, action);
     this.gate.lastKeyboardAt = Date.now();
     this.#requirePty().write(data);
+    this.#declinedTrust = declined;
+    if (editing) {
+      // The editor now belongs to the user. Never submit the returned draft as an image paste.
+      this.gate.keyboardRevision++;
+      void this.#waitForEditor(false);
+    }
     if (data === '\x1b') void this.#interrupts.watch();
+  }
+
+  async #discardReturnedDraft(id: string): Promise<void> {
+    this.#attention.consumeReturnedDraft(id);
+    try {
+      // Ctrl+C clears a draft at Claude's idle input. Discard sends only this key, once.
+      this.#requirePty().write('\x03');
+      if (await this.#waitForEditor(true)) return;
+      throw new RpcFailure(
+        'conflict',
+        'Could not confirm Claude cleared the draft. Check the latest prompt.',
+      );
+    } finally {
+      this.#attention.finishDiscard(id);
+    }
+  }
+
+  /** Edit may return an empty editor without a Stop hook. Never finish a newer turn. */
+  async #waitForEditor(clearing: boolean): Promise<boolean> {
+    const generation = this.#generation;
+    const turn = this.#turnGeneration;
+    const until = Date.now() + (clearing ? this.#timing.commandConfirmMs : this.#timing.screenWaitMs);
+    let empty = false;
+    do {
+      const screen = await this.#screen.state();
+      if (!this.isAlive() || generation !== this.#generation || turn !== this.#turnGeneration) return false;
+      const block = this.gate.check(screen, Date.now());
+      if ((!block || block === 'typing') && !showsWork(this.#screen.rows())) {
+        // A brief blank frame can precede the restored draft.
+        if (clearing || empty) {
+          if (this.#state === 'running' || this.#state === 'waiting') {
+            this.#endTurn();
+            this.#setState('idle', undefined);
+          }
+          return true;
+        }
+        empty = true;
+      } else {
+        if (clearing ? screen.dialog : screen.input.draft) return false;
+        empty = false;
+      }
+      await sleep(clearing ? 25 : 80);
+    } while (
+      Date.now() < until &&
+      this.isAlive() &&
+      generation === this.#generation &&
+      turn === this.#turnGeneration
+    );
+    return false;
   }
 
   /** Current dialog / queued message, for a view that mounts later. */
@@ -402,8 +474,9 @@ export class NativeSession implements BackendSession, HookTarget {
         stableSince ||= Date.now();
         if (Date.now() - stableSince >= READY_STABLE_MS && !this.gate.ready) {
           this.#log.info('ready from screen (no SessionStart seen)', { session: this.#opts.sessionId });
+          this.#declinedTrust = false;
           this.gate.ready = true;
-          if (this.#state === 'starting') this.#setState('idle', undefined);
+          if (this.#state === 'starting' || this.#state === 'waiting') this.#setState('idle', undefined);
           return;
         }
       } else stableSince = 0;
@@ -417,6 +490,7 @@ export class NativeSession implements BackendSession, HookTarget {
     if (this.#delivery.cancel()) return;
     if (this.#state !== 'running' && this.#state !== 'waiting') return;
     if (!this.#interrupts.takeEsc()) return;
+    this.#attention.resetDraft();
     this.#requirePty().write('\x1b');
     void this.#interrupts.watch();
   }
@@ -507,7 +581,7 @@ export class NativeSession implements BackendSession, HookTarget {
     this.#generation += 1; // ignore the old process's exit
     old.kill();
     // The old process's rows (its dialogs included) must not outlive it in the gate's screen.
-    this.#attention.invalidate();
+    this.#attention.resetDraft();
     this.#screen.write('\x1bc');
     this.gate.ready = false;
     this.#setState('starting', statusLine);
@@ -666,7 +740,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return this.#tools.postTool(p, true);
       case 'Notification':
         if (p.notification_type === 'permission_prompt' && this.#tools.openPermissions === 0)
-          this.#setState('waiting', 'needs you in the terminal');
+          this.#setState('waiting', 'waiting for your answer');
         return {};
       case 'SubagentStart':
         return this.#onSubagentStart(p);
@@ -683,7 +757,7 @@ export class NativeSession implements BackendSession, HookTarget {
       case 'Elicitation':
         this.#attention.invalidate();
         this.gate.elicitations.add(`${str(p.mcp_server_name) ?? ''}:${str(p.message) ?? ''}`);
-        this.#setState('waiting', 'needs you in the terminal');
+        this.#setState('waiting', 'waiting for your answer');
         return {};
       case 'ElicitationResult':
         this.gate.elicitations.clear();
@@ -691,6 +765,7 @@ export class NativeSession implements BackendSession, HookTarget {
         return {};
       case 'SessionEnd':
         this.gate.ready = false;
+        this.#attention.resetDraft();
         this.#endTurn();
         // After a restart the old process's SessionEnd can arrive behind the new SessionStart (seen
         // with claude 2.1.341). A process that is still at its input box becomes ready again.
@@ -707,6 +782,7 @@ export class NativeSession implements BackendSession, HookTarget {
   }
 
   #onSessionStart(p: HookPayload): unknown {
+    this.#attention.resetDraft();
     const sid = str(p.session_id);
     if (sid && sid !== this.#claudeId) {
       // `/clear` starts a new conversation: it is saved only once a prompt goes in.
@@ -717,6 +793,7 @@ export class NativeSession implements BackendSession, HookTarget {
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
     this.gate.clearDialogs();
+    this.#declinedTrust = false;
     this.gate.ready = true;
     // A compacted conversation goes on in the same process; any other start has nothing in the background.
     if (p.source === 'compact') {
@@ -755,14 +832,16 @@ export class NativeSession implements BackendSession, HookTarget {
   async #onPrompt(p: HookPayload): Promise<unknown> {
     const prompt = str(p.prompt) ?? '';
     if (this.#delivery.confirmSide(prompt)) return {};
+    const synthetic = isSyntheticPrompt(prompt);
+    this.#attention.resetDraft(synthetic || p.agent_id ? '' : prompt);
     this.#turnGeneration += 1;
-    this.#promptTaken = !isSyntheticPrompt(prompt);
+    this.#promptTaken = !synthetic;
     this.#prompted = true;
     const tp = str(p.transcript_path);
     if (tp) this.#transcript.follow(tp);
     this.#transcript.turnStarted();
     this.#setState('running', 'thinking');
-    if (isSyntheticPrompt(prompt)) {
+    if (synthetic) {
       for (const t of endedTasks(prompt)) {
         if (t.how === 'done') await this.#subagentDone(t.id);
         else this.#subagentEnded(t.id, t.how);
@@ -881,7 +960,7 @@ export class NativeSession implements BackendSession, HookTarget {
    */
   #report(): void {
     if (this.#state === 'running' && this.gate.needsTerminal) {
-      this.#sink.state('waiting', 'needs you in the terminal');
+      this.#sink.state('waiting', 'waiting for your answer');
       return;
     }
     const subs = this.#state === 'idle' ? this.#subagents.live().length : 0;

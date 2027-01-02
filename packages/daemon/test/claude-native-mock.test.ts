@@ -15,12 +15,13 @@ import { writeScenarioFiles } from '../../../scripts/qa-seed.mjs';
 import { EventBus } from '../src/core/events.ts';
 import { createLogger } from '../src/core/log.ts';
 import { ClaudeNativeBackend } from '../src/modules/agents/claude-native/backend.ts';
-import { LONG_PASTE_LEAD } from '../src/modules/agents/claude-native/gate.ts';
+import { ENTER, LONG_PASTE_LEAD, PASTE_END, PASTE_START } from '../src/modules/agents/claude-native/gate.ts';
 import { HookRouter } from '../src/modules/agents/claude-native/hooks.ts';
 import { resolveLaunch } from '../src/modules/agents/launch.ts';
 import { LiveSessionRegistry } from '../src/modules/sessions/live.ts';
 import { SettingsStore } from '../src/modules/settings/store.ts';
 import { TerminalService } from '../src/modules/terminal/service.ts';
+import { FakePty, tui } from './claude-native-helpers.ts';
 import { eventually } from './support/eventually.ts';
 import { tempDir } from './support/tmp.ts';
 
@@ -29,6 +30,7 @@ const log = createLogger('test', true);
 
 interface Rig {
   reg: LiveSessionRegistry;
+  backend: ClaudeNativeBackend;
   terminals: TerminalService;
   server: Server;
   cwd: string;
@@ -49,7 +51,7 @@ afterEach(async () => {
   }
 });
 
-async function rig(speed = '0'): Promise<Rig> {
+async function rig(speed = '0', trusted = true, pty?: FakePty): Promise<Rig> {
   const cwd = await tempDir('w3-mock-repo-');
   writeScenarioFiles(cwd);
   const dir = await tempDir('w3-mock-data-');
@@ -68,30 +70,31 @@ async function rig(speed = '0'): Promise<Rig> {
   await new Promise<void>((res) => server.listen(0, '127.0.0.1', res));
   const port = (server.address() as AddressInfo).port;
   const terminals = new TerminalService(bus, log);
-  reg.registerBackend(
-    new ClaudeNativeBackend({
-      terminals,
-      hooks,
-      log,
-      dataDir: dir,
-      baseUrl: () => `http://127.0.0.1:${port}`,
-      resolveLaunch: () => {
-        const l = resolveLaunch('claude-native', { env: { ...process.env, [envVar('MOCK_AGENTS')]: '1' } });
-        return {
-          ...l,
-          env: {
-            ...l.env,
-            MOCK_SPEED: speed,
-            MOCK_TRUST: '1',
-            MOCK_LOG: gateLog,
-            MOCK_STATE_DIR: path.join(dir, 'state'),
-            CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
-          },
-        };
-      },
-    }),
-  );
+  const backend = new ClaudeNativeBackend({
+    terminals,
+    hooks,
+    log,
+    dataDir: dir,
+    baseUrl: () => `http://127.0.0.1:${port}`,
+    ...(pty ? { spawn: () => pty } : {}),
+    resolveLaunch: () => {
+      const l = resolveLaunch('claude-native', { env: { ...process.env, [envVar('MOCK_AGENTS')]: '1' } });
+      return {
+        ...l,
+        env: {
+          ...l.env,
+          MOCK_SPEED: speed,
+          MOCK_TRUST: trusted ? '1' : '0',
+          MOCK_LOG: gateLog,
+          MOCK_STATE_DIR: path.join(dir, 'state'),
+          CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
+        },
+      };
+    },
+  });
+  reg.registerBackend(backend);
   const r: Rig = {
+    backend,
     reg,
     terminals,
     server,
@@ -158,6 +161,55 @@ async function start(r: Rig, prompt: string, mode: ApprovalMode = 'ask') {
   return s.id;
 }
 
+it('records a revised desktop chat send after discarding a returned Claude draft', async () => {
+  const pty = new FakePty();
+  const r = await rig('0', true, pty);
+  const original = 'Describe a blue square.';
+  const revised = 'Describe a green circle.';
+  const id = await start(r, original);
+  const session = await eventually(() => (r.backend.session(id)?.pid ? r.backend.session(id) : undefined));
+  const signal = new AbortController().signal;
+  const users = () => r.reg.items(id).filter((it) => it.kind === 'user');
+  const attempts: string[] = [];
+  let paste = '';
+  pty.onWrite = (data) => {
+    if (data.startsWith(PASTE_START)) paste = data.slice(PASTE_START.length, -PASTE_END.length);
+    else if (data === ENTER && paste) {
+      const prompt = paste;
+      paste = '';
+      attempts.push(prompt);
+      void session.onHook({ hook_event_name: 'UserPromptSubmit', prompt }, signal);
+    } else if (data === '\x1b[B\r') pty.emit(tui({ input: attempts[0]?.replaceAll('\n', '\r\n') }));
+    else if (data === '\x03') pty.emit(tui());
+  };
+  pty.emit(tui());
+  await session.onHook({ hook_event_name: 'SessionStart' }, signal);
+  await eventually(() => users().some((it) => it.delivery === 'sent'));
+  pty.emit(
+    tui({
+      dialog: [' Details: [cyber]', ' ❯ 1. Switch to Opus 4.8', '   2. Edit prompt and retry with Opus 5.6'],
+    }),
+  );
+  const dialog = (await session.attention()).dialog!;
+  await session.answerDialog(dialog.reply!.id, { option: 2 });
+  const draft = await eventually(async () => (await session.attention()).returnedDraft);
+  await session.answerDialog(draft.id, { discardReturnedDraft: true });
+  expect(r.reg.get(id)?.state).toBe('idle');
+
+  await r.reg.prompt(id, revised, 'desktop', undefined, false, 'revised-chat-send');
+  await eventually(() =>
+    users().some((it) => it.clientSendId === 'revised-chat-send' && it.delivery === 'sent'),
+  );
+  await session.onHook({ hook_event_name: 'Stop', last_assistant_message: 'A green circle.' }, signal);
+  expect(users().map((it) => [it.text, it.delivery])).toEqual([
+    [original, 'sent'],
+    [revised, 'sent'],
+  ]);
+  expect(attempts).toEqual([expect.stringContaining(original), revised]);
+  expect(r.reg.get(id)?.state).toBe('idle');
+  expect((await session.attention()).queued).toBeNull();
+});
+
 describe('W3 × W0 claude-tui (real PTY)', () => {
   it('the mock knows the gate’s rule-6 lead line', () => {
     const src = readFileSync(path.join(ROOT, 'packages/mock-agent/src/tui/claude-tui.ts'), 'utf8');
@@ -169,6 +221,39 @@ describe('W3 × W0 claude-tui (real PTY)', () => {
     const info = (await r.reg.probeAll(true)).find((i) => i.backend === 'claude-native');
     expect(info).toMatchObject({ installed: true, mock: true });
   });
+
+  it('declining folder trust stops Claude without a crash or losing the unsent task', async () => {
+    const r = await rig('0', false);
+    const id = await start(r, '#scenario:chat hello');
+    const d = await eventually(async () => (await r.backend.attention(id))?.dialog);
+    expect(d.options.map((o) => o.label)).toEqual(['Yes, proceed', 'No, exit']);
+    await r.backend.session(id)!.answerDialog(d.reply!.id, { option: 2 });
+    await eventually(() => ['error', 'stopped'].includes(r.reg.get(id)!.state));
+    expect(r.reg.get(id)?.state).toBe('stopped');
+    await eventually(() => r.reg.items(id).some((i) => i.kind === 'user' && i.delivery === 'not-sent'));
+    expect(r.reg.items(id).some((i) => i.kind === 'system' && i.level === 'error')).toBe(false);
+    expect(await r.backend.attention(id)).toBeNull();
+    expect(violations(r)).toEqual([]);
+  }, 15_000);
+
+  it('removes just one queued task without answering trust, then sends the other once', async () => {
+    const r = await rig('0', false);
+    const id = await start(r, '#scenario:chat remove me');
+    const d = await eventually(async () => (await r.backend.attention(id))?.dialog);
+    const first = r.reg.items(id).find((i) => i.kind === 'user')!;
+    await r.reg.prompt(id, '#scenario:chat keep me', 'desktop');
+    await r.reg.unsent(id, first.id, 'discard');
+    expect((await r.backend.attention(id))?.dialog?.reply?.id).toBe(d.reply!.id);
+    await r.backend.session(id)!.answerDialog(d.reply!.id, { option: 1 });
+    await eventually(() => r.reg.items(id).some((i) => i.kind === 'user' && i.delivery === 'sent'));
+    expect(
+      r.reg
+        .items(id)
+        .filter((i) => i.kind === 'user')
+        .map((i) => i.delivery),
+    ).toEqual(['discarded', 'sent']);
+    expect(violations(r)).toEqual([]);
+  }, 15_000);
 
   it('initial task, approvals from the app, a second prompt: tools reach the registry, MOCK_LOG stays empty', async () => {
     const r = await rig();

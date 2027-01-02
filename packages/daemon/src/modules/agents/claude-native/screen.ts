@@ -23,8 +23,12 @@ export class HeadlessScreen {
   }
 
   /** Waits until every write so far is parsed. */
-  flushed(): Promise<void> {
-    return this.#pending;
+  async flushed(): Promise<void> {
+    let pending: Promise<void>;
+    do {
+      pending = this.#pending;
+      await pending;
+    } while (pending !== this.#pending);
   }
 
   rows(): ScreenRow[] {

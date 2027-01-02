@@ -24,12 +24,14 @@ export function UserMessageStatus({
   itemId,
   delivery,
   queueUntil,
+  waitingForTrust,
   onUnsent,
   className = 'ag-deliv',
   testIds = 'msg',
 }: {
   itemId: string;
   delivery: Delivery;
+  waitingForTrust?: boolean | undefined;
   queueUntil?: 'step' | 'turn' | undefined;
   onUnsent?: ((itemId: string, action: 'send' | 'discard') => void) | undefined;
   className?: string;
@@ -39,14 +41,20 @@ export function UserMessageStatus({
     return (
       <span className={className} data-testid={`${testIds}-queued`}>
         <Icon name="clock" size="s" />
-        {queueUntil === 'step'
-          ? 'Queued · sent after this step'
-          : queueUntil
-            ? 'Queued · sent when the agent is done'
-            : 'Queued'}
+        {waitingForTrust
+          ? 'Queued'
+          : queueUntil === 'step'
+            ? 'Queued · sent after this step'
+            : queueUntil
+              ? 'Queued · sent when the agent is done'
+              : 'Queued'}
         {onUnsent && (
-          <button type="button" className="btn sm" onClick={() => onUnsent(itemId, 'send')}>
-            Send now
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => onUnsent(itemId, waitingForTrust ? 'discard' : 'send')}
+          >
+            {waitingForTrust ? 'Remove message' : 'Send now'}
           </button>
         )}
       </span>
