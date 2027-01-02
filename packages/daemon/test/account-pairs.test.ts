@@ -213,7 +213,7 @@ async function run(
   }
   go();
   await soon(Promise.all(running), 'an answer to each press');
-  await wire.quiet();
+  await wire.quiet(() => disk.busy(c.dataDir));
 
   /* ---------------- what it came to ---------------- */
   const now = await c.status();
@@ -256,28 +256,28 @@ async function run(
   return { end, last };
 }
 
-it.each(Object.keys(STATES) as State[])(
-  'AP-8.desktop: %s, whatever two things happen at once',
-  async (state) => {
-    // One for all of them: each new one would take more of the computer's ports.
+// Small groups: each calls some closed ports, and a system can take half a second to refuse one.
+const states = Object.keys(STATES) as State[];
+it.each([0, 1, 2, Number.POSITIVE_INFINITY].flatMap((n) => states.map((it) => [it, n] as const)))(
+  'AP-8.desktop: %s, whatever two things happen at once (refusals of the disk: %s)',
+  async (state, refusals) => {
+    // One for all of a group: each new one would take more of the computer's ports.
     const service = await fakeAccounts();
     const disk = accountDisk();
     onTestFinished(disk.restore);
     const wrong: string[] = [];
     const late: (() => unknown)[] = [];
-    for (const refusals of [0, 1, 2, Number.POSITIVE_INFINITY])
-      for (const one of ACTIONS)
-        for (const two of ACTIONS) {
-          const not = (e: Error) => wrong.push(`${one} + ${two}, ${refusals} refusals: ${e.message}`);
-          const holds: [Gate, Gate, Gate] = [gate(), gate(), gate()];
-          const more = new Error('something came long after closing');
-          await run(service, disk, state, [one, two], refusals, holds).then(
-            ({ end, last }) => late.push(() => last() === end || not(more)),
-            not,
-          );
-          // After a failure too, so that nothing of it hangs on.
-          for (const hold of holds) hold.go();
-        }
+    for (const one of ACTIONS)
+      for (const two of ACTIONS) {
+        const not = (why: string) => wrong.push(`${one} + ${two}: ${why}`);
+        const holds: [Gate, Gate, Gate] = [gate(), gate(), gate()];
+        await run(service, disk, state, [one, two], refusals, holds).then(
+          ({ end, last }) => late.push(() => last() === end || not('something came long after closing')),
+          (e: Error) => not(e.message),
+        );
+        // After a failure too, so that nothing of it hangs on.
+        for (const hold of holds) hold.go();
+      }
     await new Promise((resolve) => setTimeout(resolve, 60));
     for (const check of late) check();
     expect(wrong).toEqual([]);

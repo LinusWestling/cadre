@@ -251,29 +251,54 @@ describe('closing, while the disk hangs longer than it waits', () => {
     expect(service.requests).toEqual([]);
   });
 
-  it('AP-8.desktop: a removal that the disk refused before is made up for, also when its read lets go by then', async () => {
-    const { disk, start, c } = await computer();
-    await c.signedIn();
-    await c.stop();
-    disk.noReads = 'EIO';
-    const store = new AccountStore(fakeVault(), c.dataDir, () => {});
-    expect(await store.remove()).toBe(false);
-    disk.noReads = undefined;
-    const held = gate();
-    disk.reading = held;
-    const removing = store.finishRemoval();
-    await held.reached;
-    store.close();
-    held.go();
-    await removing;
-    expect(saved(c).sealed).toBeNull();
-    expect(await (await start(c.dataDir)).ok('account.refresh')).toEqual({ state: 'out', available: true });
-  });
+  const details = { sealed: 'newer', asked: { good: 1, tried: 1, failures: 0 } };
+  /** Every way into the file, each with its own part to write or none. */
+  const ways: Record<string, (store: AccountStore) => Promise<unknown>> = {
+    load: (store) => store.load(),
+    open: (store) => store.open(new AbortController().signal),
+    finishRemoval: (store) => store.finishRemoval(),
+    note: (store) => store.note({ list: { tried: 1, open: false } }),
+    'note of nothing': (store) => store.note(() => undefined),
+    replace: (store) => store.replace(details),
+    remove: (store) => store.remove(),
+  };
+  it.each(Object.keys(ways).flatMap((way) => [true, false].map((closes) => [way, closes] as const)))(
+    'AP-8.desktop: once a removal is owed, the read of `%s` makes up for it (closed by then: %s)',
+    async (way, closes) => {
+      const { disk, c } = await computer();
+      await c.signedIn();
+      await c.stop();
+      const before = saved(c);
+      disk.noReads = 'EIO';
+      const store = new AccountStore(fakeVault(), c.dataDir, () => {});
+      expect(await store.remove()).toBe(false);
+      disk.noReads = undefined;
+      disk.reading = gate();
+      const using = ways[way]!(store).catch(() => {});
+      await disk.reading.reached;
+      if (closes) store.close();
+      const settled = store.settled();
+      disk.reading.go();
+      // Closing waits for no more than this.
+      await settled;
+      if (closes) expect(saved(c)).toEqual({ ...before, sealed: null });
+      else expect(saved(c).sealed).toBe(way === 'replace' ? 'newer' : null);
+      expect(store.owed).toBe(false);
+      await using;
+    },
+  );
 
-  const lists = ['a recent list', 'an old list'] as const;
-  it.each(lists.flatMap((list) => [false, true].map((late) => [list, late] as const)))(
-    'AP-8.desktop: with %s, a note whose read lets go by then only makes up for a removal (after the wait: %s)',
-    async (list, late) => {
+  /** What somebody presses while a removal is owed, and how often it reads the file as long as the disk fails. */
+  const presses = { 'account.refresh': 4, 'account.signIn': 2, 'account.signOut': 2 };
+  const reads = Object.entries(presses).flatMap(([press, count]) =>
+    Array.from({ length: count }, (_, i) => [press, i + 1] as const),
+  );
+  const moments = ['a recent list', 'an old list'].flatMap((list) =>
+    [false, true].map((late) => [list, late] as const),
+  );
+  it.each(reads.flatMap((read) => moments.map((moment) => [...read, ...moment] as const)))(
+    'AP-8.desktop: the app closes during %s, read %i, with %s: only the removal is written (after the wait: %s)',
+    async (press, held, list, late) => {
       const { service, disk, clock, start, c } = await computer();
       await c.signedIn();
       await c.stop();
@@ -283,20 +308,23 @@ describe('closing, while the disk hangs longer than it waits', () => {
       disk.noReads = 'EIO';
       const number = await anew.number();
       await expect(anew.leave(number)).rejects.toThrow('could not be saved');
+      const here = gate();
+      let count = 0;
+      disk.reading = { ...here, pass: () => (++count === held ? here.pass() : Promise.resolve()) };
+      const pressed = anew.call(press, press === 'account.signOut' ? { number } : {});
+      await here.reached;
       const requests = service.requests.length;
-      const held = gate();
-      let reads = 0;
-      // The removal that is owed, the question for the list, and then its note.
-      disk.reading = { ...held, pass: () => (++reads < 3 ? Promise.resolve() : held.pass()) };
-      const looking = anew.ok('account.refresh');
-      await held.reached;
       const stopping = late ? closed(anew) : anew.stop();
       if (late) await stopping;
       disk.noReads = undefined;
-      held.go();
-      await Promise.all([looking, stopping]);
-      expect(saved(c)).toEqual({ ...before, sealed: null });
-      expect(service.requests.length).toBe(requests);
+      here.go();
+      await stopping;
+      if (!late) expect(saved(c).sealed).toBeNull();
+      await pressed;
+      // The last read is for the answer about the list. That the list was asked for counted before the app closed.
+      const asked = press === 'account.refresh' && held === 4 && { list: { tried: clock.now, open: true } };
+      expect(saved(c)).toEqual({ ...before, ...asked, sealed: null });
+      expect([count, service.requests.length]).toEqual([held, requests]);
       expect(await (await start(c.dataDir)).status()).toEqual({ state: 'out', available: true });
     },
   );

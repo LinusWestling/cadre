@@ -5,9 +5,11 @@ import type { Gate } from './accountVault.ts';
 
 /** The disk below `account.json`, which a test can stop or break. Every other file is left alone. Ends with `restore`. */
 export function accountDisk() {
-  const { readFile, rename } = fs;
+  const { mkdir, readFile, rename, unlink, writeFile } = fs;
   const ours = (file: unknown) => path.basename(String(file)) === 'account.json';
   const broken = (code: string) => Object.assign(new Error(code), { code });
+  /** What each step under way is about. */
+  const busy: string[] = [];
   const disk = {
     /** The new file is complete beside the old one. */
     written: undefined as Gate | undefined,
@@ -21,12 +23,16 @@ export function accountDisk() {
     /** How many more writes `noWrites` is for, and reads `noReads`. */
     brokenWrites: Number.POSITIVE_INFINITY,
     brokenReads: Number.POSITIVE_INFINITY,
+    /** Whether a step for the account in this folder is under way, held or not. Nothing else in the process counts. */
+    busy: (folder: string) =>
+      busy.some((at) => at === folder || at.startsWith(path.join(folder, 'account.json'))),
     restore() {
-      Object.assign(fs, { readFile, rename });
+      Object.assign(fs, { mkdir, readFile, rename, unlink, writeFile });
       syncBuiltinESMExports();
     },
   };
-  Object.assign(fs, {
+  const steps = {
+    ...{ mkdir, unlink, writeFile },
     async readFile(...args: Parameters<typeof readFile>) {
       if (!ours(args[0])) return readFile(...args);
       await disk.reading?.pass();
@@ -40,7 +46,19 @@ export function accountDisk() {
       await rename(from, to);
       await disk.renamed?.pass();
     },
-  });
+  };
+  for (const [name, step] of Object.entries(steps) as [string, (...args: unknown[]) => Promise<unknown>][])
+    Object.assign(fs, {
+      async [name](...args: unknown[]) {
+        const at = String(args[0]);
+        busy.push(at);
+        try {
+          return await step(...args);
+        } finally {
+          busy.splice(busy.indexOf(at), 1);
+        }
+      },
+    });
   syncBuiltinESMExports();
   return disk;
 }

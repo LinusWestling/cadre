@@ -80,18 +80,19 @@ export class AccountStore {
 
   /**
    * The app closes. From here on no note is written and no read starts, also none that waits for its turn. Only a sign-in
-   * that is being saved and a removal still go on.
+   * that is being saved and a removal still go on, and a read that has begun makes up for a removal that is owed.
    */
   close(): void {
     this.#closed = true;
   }
 
-  /** Only a file that is not there counts as empty. Any other failure rejects, and the next use tries again. */
+  /** Rejects when the disk does not give the file, and the next use tries again. */
   async load(): Promise<void> {
-    if (this.#closed) throw new Error('The app is closing');
-    await this.#load();
+    if (!this.#read) await this.#write(() => undefined, false, false);
+    if (!this.#read) throw new Error('The account file could not be read');
   }
 
+  /** Only in a turn of `#write`. Only a file that is not there counts as empty. Any other failure rejects. */
   async #load(): Promise<void> {
     if (this.#read) return;
     const data = this.#file
@@ -100,7 +101,6 @@ export class AccountStore {
           throw error;
         })
       : EMPTY;
-    if (this.#read) return;
     this.#read = true;
     this.#keep(merged(record.parse(data), this.#saved));
   }
@@ -159,8 +159,11 @@ export class AccountStore {
   }
 
   /**
-   * One after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk says. Otherwise only once
-   * it is written. `finishes`: also after `close`.
+   * The only way to the file, one after the other. Whether it is on disk. `counts`: from its turn on, whatever the disk
+   * says. Otherwise only once it is written. `finishes`: also after `close`.
+   *
+   * Once a removal is owed, each turn that has the file writes it, whatever the turn was for. If the app closed during its
+   * read, it writes nothing else.
    */
   #write(
     what: Partial<Saved> | (() => Partial<Saved> | undefined),
@@ -168,30 +171,24 @@ export class AccountStore {
     finishes: boolean,
   ): Promise<boolean> {
     const turn = this.#writes.then(async () => {
-      if (this.#closed && !finishes) throw new Error('The app is closing');
-      const unread = await this.#load().then(
-        () => undefined,
-        (error: unknown) => ({ error }),
-      );
+      const over = () => this.#closed && !finishes;
+      if (over()) return false;
+      await this.#load().catch(() => {});
       const late = this.#owed;
-      // The app can have closed during that read. Then only a removal that is still owed is written, and nothing else.
-      const closed = this.#closed && !finishes;
-      if (closed && !late) throw new Error('The app is closing');
-      const change = closed ? {} : typeof what === 'function' ? what() : what;
-      if (!change) return;
+      const own = over() ? undefined : typeof what === 'function' ? what() : what;
+      const change = own ?? (late && {});
+      if (!change) return false;
       if (counts) this.#keep(merged(this.#saved, change));
       if (counts && change.sealed === null) this.#owed = true;
-      if (unread) throw unread.error;
+      if (!this.#read) return false;
       const next = merged(this.#saved, change);
       if (this.#file && next.sealed !== FOREIGN) await writeJson(this.#file, next);
       this.#owed = false;
       this.#keep(next);
       if (late) this.#news();
+      return true;
     });
-    const written = turn.then(
-      () => true,
-      () => false,
-    );
+    const written = turn.catch(() => false);
     this.#writes = written;
     return written;
   }

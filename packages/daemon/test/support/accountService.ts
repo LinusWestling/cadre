@@ -142,7 +142,7 @@ export const portOf = (url: string) => Number(new URL(url).port);
 export const bring = ({ redirect, code, state }: Form) =>
   callPort(portOf(redirect), { body: `${new URLSearchParams({ code, state })}` });
 
-/** One computer's requests: how many it has sent, and whether anything is still under way. */
+/** One computer's requests: how many it has sent, and whether anything of it is still under way. */
 export function countedFetch() {
   const wire = {
     sent: 0,
@@ -157,12 +157,12 @@ export function countedFetch() {
         wire.open--;
       }
     }) as typeof fetch,
-    /** No request without its whole answer, and nothing at the disk. Whatever the status says, nothing more comes then. */
-    quiet: () =>
+    /** No request without its whole answer, and its disk not `busy`. Whatever the status says, nothing more comes then. */
+    quiet: (busy: () => boolean) =>
       eventually(
         async () => {
           await new Promise(setImmediate);
-          return !wire.open && !process.getActiveResourcesInfo().some((it) => /^(FSReq|CloseReq)/.test(it));
+          return !wire.open && !busy();
         },
         { what: 'an end of what is under way', intervalMs: 0, timeoutMs: 2000 },
       ),
