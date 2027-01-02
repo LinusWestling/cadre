@@ -47,7 +47,7 @@ import {
 } from './composerDraft.ts';
 import { DraftChat } from './DraftChat.tsx';
 import { archiveDeletion, deleteArchived } from './deleteChats.ts';
-import { busyRepoIds, draftRepoId } from './draftRepo.ts';
+import { draftRepoId } from './draftRepo.ts';
 import { HandoffHost } from './hub/index.ts';
 import { NativeSessionView } from './native/NativeSessionView.tsx';
 import { NativeSwitch } from './native/NativeSwitch.tsx';
@@ -398,7 +398,6 @@ export function AgentTab({
     };
   const showDraft = draftActive || (loaded && !cur);
   const mountDraft = !pendingFirstQuestion && (showDraft || (draftOpen && draftUnsent));
-  const busyRepos = useMemo(() => busyRepoIds(all), [all]);
   const pending =
     loadingRepo?.current() && loadingRepo.from === repo?.id
       ? all.find(
@@ -540,7 +539,6 @@ export function AgentTab({
             <DraftChat
               key={draftKey}
               agents={agents}
-              busyRepos={busyRepos}
               onRepo={setDraftRepo}
               wantRepo={wantRepo}
               preset={draftPreset}

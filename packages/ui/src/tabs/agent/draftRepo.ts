@@ -1,4 +1,4 @@
-import type { ChatItem, RecentRepo, SessionSummary } from '@aieditor/shared';
+import type { ChatItem, RecentRepo } from '@aieditor/shared';
 
 /** The projects whose name or path holds every word typed in the project menu's filter, name matches first. */
 export function matchRepos(
@@ -29,17 +29,6 @@ export function draftRepoId(picked: string | null, repos: readonly RecentRepo[])
   if (picked && repos.some((r) => r.id === picked)) return picked;
   const items = repos.filter((r) => !r.hidden);
   return items.length === 1 ? items[0]?.id : undefined;
-}
-
-/** Repositories where a top-level session is working: a new session there starts in its own worktree. */
-export function busyRepoIds(sessions: readonly SessionSummary[]): Set<string> {
-  return new Set(
-    sessions
-      .filter(
-        (s) => s.origin !== 'subagent' && !s.archived && ['running', 'waiting', 'starting'].includes(s.state),
-      )
-      .map((s) => s.repoId),
-  );
 }
 
 /**

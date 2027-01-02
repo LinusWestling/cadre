@@ -51,7 +51,6 @@ const PROVIDER_IDS = Object.keys(PROVIDERS) as ProviderId[];
  */
 export function DraftChat({
   agents,
-  busyRepos,
   onRepo,
   onStarting,
   onCreated,
@@ -66,8 +65,6 @@ export function DraftChat({
   deferFocus = false,
 }: {
   agents: ReturnType<typeof useAgentList>['agents'];
-  /** Repositories where another session is working: a new session there starts in its own worktree. */
-  busyRepos: ReadonlySet<string>;
   /** The repository the new session will start in (for the sidebar's draft row). */
   onRepo?: ((repoId: string | undefined) => void) | undefined;
   onStarting: () => void;
@@ -156,10 +153,10 @@ export function DraftChat({
   const [pickedRepo, setPickedRepo] = useState<string | null>(() =>
     integration ? (integration.repoId ?? null) : (wantRepo?.id ?? unsentDraftRepo()),
   );
-  const [wt, setWt] = useState<boolean | null>(null);
+  const [wt, setWt] = useState(false);
   const pickRepo = (id: string | null) => {
     setPickedRepo(id);
-    setWt(null);
+    setWt(false);
   };
   // Each request once: effects run again when this screen is shown after another one (Settings, Code review),
   // and that must not undo what was picked since.
@@ -168,7 +165,7 @@ export function DraftChat({
     if (integration || !wantRepo || asked.current === wantRepo.n) return;
     asked.current = wantRepo.n;
     setPickedRepo(wantRepo.id);
-    setWt(null);
+    setWt(false);
   }, [integration, wantRepo]);
   const repoId = draftRepoId(pickedRepo ?? first.repoId ?? null, repos);
   const [firstQuestionKey] = useState(() => (integration || preset ? undefined : firstQuestionDraftKey()));
@@ -180,9 +177,8 @@ export function DraftChat({
   useEffect(() => onRepo?.(repoId), [repoId, onRepo]);
   const target = repos.find((r) => r.id === repoId);
   const inWindow = !!repo && repo.id === repoId;
-  const mainBusy = !!repoId && busyRepos.has(repoId);
   const folder = inWindow ? repo.kind === 'folder' : target?.kind === 'folder';
-  const ownWt = !folder && (wt ?? mainBusy);
+  const ownWt = !folder && wt;
   const [error, setError] = useState('');
   const [startStatus, setStartStatus] = useState<'creating' | 'canceling' | 'sending' | 'canceled'>();
   const cancelStart = useRef(false);
