@@ -1,4 +1,5 @@
 import {
+  type AccountSubscription,
   buildConnectQr,
   type ConnectPlan,
   type ConnectStatus,
@@ -9,6 +10,8 @@ import {
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { FakeApi } from '../../../test/support/fakeApi.ts';
+import { subscription } from '../../../test/support/subscription.ts';
 import {
   checkoutCurrency,
   connectSummary,
@@ -18,7 +21,9 @@ import {
   turnOffWarning,
 } from '../../domains/remote/logic.ts';
 import { ConnectAccessRow, ConnectSettings, TurnOffModal } from './ConnectSettings.tsx';
+import { needsAccount } from './logic.ts';
 import { PairConnect } from './PairPhone.tsx';
+import { PairSubscribe } from './PairSubscribe.tsx';
 import { PairWords } from './PairWords.tsx';
 import { QrCode } from './QrCode.tsx';
 
@@ -29,6 +34,10 @@ const app = vi.hoisted(() => ({
   error: undefined as Error | undefined,
   busy: false,
   plan: undefined as ConnectPlan | undefined,
+  sub: undefined as AccountSubscription | null | undefined,
+}));
+vi.mock('../../domains/account/data.ts', () => ({
+  useSubscription: () => ({ sub: app.sub, status: undefined, unopened: undefined, flow: {} }),
 }));
 vi.mock('../../domains/remote/data.ts', async (original) => ({
   ...(await original<typeof import('../../domains/remote/data.ts')>()),
@@ -38,6 +47,7 @@ vi.mock('../../domains/remote/data.ts', async (original) => ({
 vi.mock('../../api/action.ts', () => ({ useAction: () => [vi.fn(), app.busy] }));
 afterEach(() => {
   app.plan = undefined;
+  app.sub = undefined;
   app.loading = false;
   app.error = undefined;
   app.busy = false;
@@ -54,7 +64,7 @@ const status = (over: Partial<ConnectStatus> = {}): ConnectStatus => ({
   ...over,
 });
 const render = (data: ConnectStatus | null, error?: Error) =>
-  renderToStaticMarkup(createElement(ConnectSettings, { data, error, reload: () => {} }));
+  renderToStaticMarkup(createElement(ConnectSettings, { data, error, reload: () => {}, onPair: () => {} }));
 
 it('leaves turning on and pairing to Pair phone, and has no word of payment while no subscription is needed', () => {
   const off = render(status({ state: 'off', link: 'idle', phones: 0 }));
@@ -237,4 +247,63 @@ it('picks the currency of the region', () => {
     'USD',
     'USD',
   ]);
+});
+
+it('leaves selling to the account once Connect asks for its subscription', () => {
+  app.plan = { access: 'inactive' };
+  app.sub = subscription({ state: 'none' });
+  const html = render(status({ needsPlan: true, needs: 'account', link: 'offline' }));
+  expect(html).toContain('Cadre Connect needs a subscription now');
+  expect(html).toContain('Free instead');
+  expect(html).not.toMatch(/Annual|Monthly|Subscription required/);
+  // Nobody offers a second subscription beside one that gives access.
+  app.sub = subscription({ state: 'active', place: true });
+  app.plan = { access: 'active' };
+  expect(render(status())).not.toMatch(/subscription|where you bought it/i);
+});
+
+it('asks Connect for nothing more before pairing while nothing is sold', async () => {
+  const api = new FakeApi();
+  const plan = (said: ConnectPlan) => api.answer('connect.plan', () => said);
+  api.setState('open');
+  api.answer('account.refresh', () => null).answer('account.subscription', () => null);
+  expect(await needsAccount(api)).toBe(false);
+  expect(api.callsOf('connect.plan')).toBe(0);
+  api.answer('account.subscription', () => subscription({ state: 'out' }));
+  plan({ access: 'free' });
+  expect(await needsAccount(api)).toBe(false);
+  plan({ access: 'unavailable', needs: 'account' });
+  expect(await needsAccount(api)).toBe(true);
+  // Pairing itself needs no subscription, so no answer never stops it.
+  api.answer('connect.plan', () => Promise.reject(new Error('offline')));
+  expect(await needsAccount(api)).toBe(false);
+});
+
+it.each([
+  [
+    'subscribe',
+    { state: 'out' },
+    [
+      /Cadre Connect needs a subscription</,
+      /14 days free for new subscribers, then \$39.99 a year or \$4.99 a month. For three devices: computers and phones together./,
+      /Already subscribed\?/,
+      /Use Tailscale or Cloudflare/,
+      />Subscribe</,
+    ],
+  ],
+  [
+    'browser',
+    { state: 'none', subscribing: true },
+    [/Finish in your browser/, /Cadre continues here by itself./, />Cancel</, />Open again</],
+  ],
+  ['pending', { state: 'pending' }, [/Not confirmed yet/, /Don’t pay again/, />Check again</]],
+  ['silent', { state: 'unread', silent: true }, [/Couldn’t check your subscription/, />Retry</]],
+  ['replace', { state: 'active', place: false }, [/You already have three devices/]],
+] as const)('before the code: %s', (step, sub, texts) => {
+  const here = { sub: subscription(sub), status: undefined, unopened: undefined, flow: {} as never };
+  const html = renderToStaticMarkup(
+    createElement(PairSubscribe, { step, here, onOther: () => {}, onClose: () => {} }),
+  );
+  for (const text of texts) expect(html).toMatch(text);
+  if (step !== 'subscribe') expect(html).not.toContain('>Subscribe<');
 });

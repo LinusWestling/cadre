@@ -110,3 +110,20 @@ export async function startProvider(
 export function pairingLost(relay: boolean, outcome: EventMap['pairing.resolved']['outcome']): boolean {
   return outcome === 'expired' || (outcome === 'cancelled' && !relay);
 }
+
+/** So long a press of Select waits for the account service before it goes on as if nothing were sold. */
+const ASK_MS = 5000;
+
+/**
+ * Whether a phone that is paired over Connect needs the account's subscription. While nothing is sold, Connect is not even
+ * asked. Without an answer pairing goes on: it needs no subscription, and Settings says what is missing.
+ */
+export async function needsAccount(api: Pick<LiveApi, 'call'>): Promise<boolean> {
+  const late = new Promise<null>((resolve) => setTimeout(resolve, ASK_MS, null));
+  const asked = (async () => {
+    await api.call('account.refresh', {});
+    if (!(await api.call('account.subscription', {}))) return null;
+    return api.call('connect.plan', {});
+  })().catch(() => null);
+  return (await Promise.race([asked, late]))?.needs === 'account';
+}

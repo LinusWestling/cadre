@@ -11,6 +11,9 @@ export const accountStatus = createLiveValue({
   reloadOn: 'account.changed',
 });
 
+/** `subscribe`: somebody pays in the same browser page right after it. `connect`: they have paid already. */
+export type SignInFor = 'subscribe' | 'connect';
+
 type Bridge = Pick<DesktopBridge, 'openInBrowser' | 'comeForward'>;
 /** So long a visit to the account section waits for the daemon before what is known decides. */
 const LOOK_MS = 10_000;
@@ -31,8 +34,8 @@ export class AccountFlow {
   #press = 0;
   /** What failed for this press or an earlier one is over, also if the daemon says so only later. */
   #over = 0;
-  /** The sign-ins that began in this window and have not arrived. One that was ended never does. */
-  readonly #ours = new Set<number>();
+  /** The sign-ins that began in this window and have not arrived, each with what it is for. One that was ended never does. */
+  readonly #ours = new Map<number, SignInFor | undefined>();
   #watching = false;
   #page: 'account' | 'other' | null = null;
   #visits = 0;
@@ -66,7 +69,7 @@ export class AccountFlow {
   /** What the daemon says now. A lost connection keeps what was known, and the next one asks again. */
   #read = (): Promise<unknown> => this.status.reload().catch(() => {});
 
-  async signIn(): Promise<void> {
+  async signIn(to?: SignInFor): Promise<void> {
     const mine = this.#begin('signIn');
     if (!mine) return;
     const press = this.#press;
@@ -74,8 +77,8 @@ export class AccountFlow {
     // Another window can sign in, and then this is over.
     this.#watch();
     try {
-      const { url, number } = await this.#api.call('account.signIn', {});
-      this.#ours.add(number);
+      const { url, number } = await this.#api.call('account.signIn', to ? { to } : {});
+      this.#ours.set(number, to);
       void this.#read();
       // Something else was pressed meanwhile, about another one. This one waits with its own Cancel, or was ended by the
       // daemon if that was a newer Sign in.
@@ -111,6 +114,12 @@ export class AccountFlow {
     await this.#api.call('account.signOut', { number }).catch(() => {});
     await this.#read();
     if (mine()) this.#set({ busy: undefined, problem: undefined, unopened: undefined });
+  }
+
+  /** Signs out of this one, and asks for another. */
+  async switchAccount(number: number): Promise<void> {
+    await this.signOut(number);
+    if (this.status.getSnapshot().data?.state === 'out') await this.signIn('connect');
   }
 
   /** "Try again" where something is saved that does not open. */
@@ -176,7 +185,10 @@ export class AccountFlow {
     }
     if (data.state !== 'in') return;
     // Only this one sign-in can have that number, whatever else was read, missed or is from before a lost connection.
+    const to = this.#ours.get(data.number);
     if (!this.#ours.delete(data.number)) return;
+    // They are about to pay, in the browser. This window stays where it is.
+    if (to === 'subscribe') return;
     this.#set({ arrived: this.#here.arrived + 1 });
     this.#bridge?.comeForward();
   };

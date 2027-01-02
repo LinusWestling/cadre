@@ -5,6 +5,9 @@ import { Checkbox, Segmented } from '../../design/controls.tsx';
 import { Dot } from '../../design/Dot.tsx';
 import { Disclosure, SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
+import { useSubscription } from '../../domains/account/data.ts';
+import { SubscriptionRows } from '../../domains/account/SubscriptionRows.tsx';
+import { connectRows } from '../../domains/account/subscriptionLogic.ts';
 import { copyText } from '../../domains/CopyButton.tsx';
 import { type useConnect, useConnectPlan } from '../../domains/remote/data.ts';
 import {
@@ -18,8 +21,14 @@ import {
 import { useApp } from '../../state/app.tsx';
 
 /** The managed relay. Pairing a phone turns it on (`PairPhone`); this is its state, recovery and end. */
-export function ConnectSettings({ data, error, reload }: ReturnType<typeof useConnect>) {
+export function ConnectSettings({
+  data,
+  error,
+  reload,
+  onPair,
+}: ReturnType<typeof useConnect> & { onPair: () => void }) {
   const { api } = useApp();
+  const subscription = useSubscription();
   const [more, setMore] = useState(false);
   const [turnOff, setTurnOff] = useState(false);
 
@@ -94,7 +103,15 @@ export function ConnectSettings({ data, error, reload }: ReturnType<typeof useCo
               </button>
             )}
           </SettingsRow>
-          <Subscription key={String(data.needsPlan)} needed={data.needsPlan === true} />
+          <SubscriptionRows
+            rows={connectRows(subscription.sub, data, subscription.status, !!subscription.unopened)}
+            here={subscription}
+            onFree={onPair}
+          />
+          {/* Connect sells by itself only where the account does not. */}
+          {data.needs !== 'account' && (!subscription.sub || data.needsPlan) && (
+            <Subscription key={String(data.needsPlan)} needed={data.needsPlan === true} />
+          )}
           <Disclosure label="Recovery code and turning off" open={more} onToggle={() => setMore(!more)}>
             <div className="stack gap-3">
               <RecoveryCode />
