@@ -27,6 +27,7 @@ in one settings write. Settings → Privacy can change both choices. Guided setu
 | `onboarding/WorkspaceEntrance.tsx` | The one-time overlay that reveals the laid-out workspace, measured in the DOM. It shares the welcome mark’s geometry and camera in `design/markGeometry.ts`. |
 | `settings/SettingsPage.tsx` | Grouped desktop navigation, compact section picker, URL/overlay state and section mounting. |
 | `settings/AccountSettings.tsx` | The optional account: one row, and the link to delete the account. The section exists only where `useAccount` has something to show. Each opening of Settings, and each visit to this page, asks the daemon to look (`account.refresh`). That is the only place that asks. A link to the page waits for that answer before it is dropped, at most 10 seconds and not after an error. Somebody who saw the section when it goes stays in Settings, on Agents. Nothing of an earlier visit counts. |
+| `settings/AccountSubscription.tsx` | Under the account: its subscription to Connect and its devices. Nothing while nothing is sold. |
 | `signedIn/SignedInMoment.tsx` | Mounted in the shell. Plays the film when a sign-in that began in this window arrives, and tells a screen reader. |
 | `signedIn/moment.ts` | Runs and ends the film, and keeps the input that ended it from the app. It measures the screen. Its key listener is there before every other one, so keep the import static. |
 | `signedIn/film.ts` | The drawing, loaded when it is needed: the points come in from the left, are the mark and open into the screen. |
@@ -44,6 +45,7 @@ in one settings write. Settings → Privacy can change both choices. Guided setu
 | `remote/Phones.tsx` | Paired device status, notification switches and unpairing. Settings also shows Connect access controls. |
 | `remote/ConnectSettings.tsx` | The managed relay after pairing: state, recovery, subscription, turning off, and what each Connect phone may do. |
 | `remote/PairPhone.tsx` | The one way to pair: pick a method, set up what is missing, then `PairPanel`. |
+| `remote/PairSubscribe.tsx` | What stands between a phone and its code when Connect needs the account's subscription. It goes on by itself. |
 | `remote/PairWords.tsx` | The word check and the paired note. |
 | `remote/RemoteSettings.tsx` | Provider switch, pairing and paired phones. Advanced saves the push relay on blur and resets it to the shared default. |
 | `remote/settings.tsx` | Settings-page adapter for remote/device management. |

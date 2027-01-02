@@ -173,28 +173,33 @@ arguments, never looked up. RPC tables live in `packages/shared/src/methods/`; e
   native APNs registrations and push notifications. Tunnels retry with backoff; the daemon
   opens and connects Tailscale once per run when it is down (D78).
   Native sends use the current `remote.pushRelayUrl`. A 403 drops the registration so the phone can renew it on reconnect.
-- **Entry / public:** `remote/index.ts` → `registerRemote`, `mockRunner`.
+- **Entry / public:** `remote/index.ts` → `registerRemote` (returns its stop, and `room`: Connect on this computer for **account**), `ConnectRoom`, `ConnectPhone`, `mockRunner`.
 - **Files:** `service.ts` remote state; `provider.ts`, `proc.ts` provider/process contracts;
   `tailscale.ts`, `cloudflare.ts`, `serve-supervisor.ts` tunnels; `devices.ts`, `words.ts` pairing;
   `connect*.ts`, `network.ts` the managed relay (see Connect below);
   `notify.ts` what calls the user; `apns.ts` relay signing and AES-256-GCM alerts; `activity.ts` minimal ActivityKit pushes (one card per session tree, D121); `gather.ts` waits for more news before either sends (D123); `fake.ts` dev/QA provider double.
 - **RPCs:** `remote.status/providers/enable/disable`; `connect.*` (desktop only); `pairing.start/list/confirm/cancel` (desktop only);
-  `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.notificationPreferences.get/set`; `push.status`; `push.native.registration/register/summary/activity`.
+  `devices.list/revoke/unpairSelf/setAccess`; `devices.access.get/set`; `devices.identify` (a phone says what it is called among the devices of a subscription); `devices.notificationPreferences.get/set`; `push.status`; `push.native.registration/register/summary/activity`.
 - **Events:** `remote.status`, `settings.changed` after saving the provider, `connect.changed`, `pairing.pending/resolved`, `devices.changed`.
 - **Talks to:** `ctx.auth.devices`, `ctx.repos`, `ctx.sessions` and session/permission/spawn events for push (when it
   calls the user: D104), **hub** for which requests a parent agent may answer.
 
 ### `account`
 - **Owns:** the optional account on this computer: one sign-in at a time, its loopback port, the session in
-  `<dataDir>/account.json`, and when the account service is asked about it. Nothing else in the app may need an account.
+  `<dataDir>/account.json`, and when the account service is asked about it. Also the account's subscription to Connect: its
+  devices, and the proof that Connect gets (`<dataDir>/subscription.json`). Nothing else in the app may need an account.
 - **Entry / public:** `account/index.ts` → `registerAccount` (returns its stop), `accountDeps`, `AccountDeps`.
 - **Files:** `service.ts` states, sign-in and sign-out; `questions.ts` when the service is asked and what its answers
   change; `listener.ts` the port that waits for the browser, and
-  for how long; `api.ts` the HTTPS calls and what each answer means; `store.ts` the only writer of `account.json`.
-- **RPCs:** `account.status/refresh/signIn/signOut` (all desktop only). `signOut` is also Cancel. Without the desktop app
-  `signIn` fails with `unsupported` and the other three answer null.
+  for how long; `api.ts` the HTTPS calls and what each answer means; `store.ts` the only writer of `account.json`;
+  `subscription.ts` what the window sees and does about the subscription; `proof.ts` (`Places`) who has a place, the proof and when
+  to ask for it, the only writer of `subscription.json`; `subscriptionApi.ts` what those answers mean; `device.ts` what a
+  device, a room and an account are called.
+- **RPCs:** `account.status/refresh/signIn/signOut`, `account.subscription`, `account.subscription.check`, `account.subscribe`,
+  `account.subscribe.cancel`, `account.devices.add/remove` (all desktop only). `signOut` is also Cancel. Without the desktop app
+  what reads answers null and what acts fails with `unsupported`.
 - **Events:** `account.changed` (desktop only, carries nothing: read `account.status`).
-- **Talks to:** **remote** for the sealer only. `daemon.ts` stops it beside remote access, before it waits
+- **Talks to:** **remote** for the sealer and for `ConnectRoom`, which `modules/index.ts` passes on. `daemon.ts` stops it beside remote access, before it waits
   for the agents. See Account below.
 
 ### `skills`
@@ -311,13 +316,15 @@ the UI shows nothing. There is no environment switch and no plaintext fallback.
 |---|---|
 | `remote/connect.ts` | `ConnectService`: the account, the sealed record (`<dataDir>/connect.json`) and one link per phone |
 | `remote/connectPairing.ts` | The open QR, from drawing it until both screens showed the same words |
+| `remote/connectPlan.ts` | Whether Connect asks for a subscription, and whose: its own, or that of the account |
 | `remote/connectRelay.ts` | The HTTPS calls. Checks and bounds every reply. Errors carry a status and nothing else |
 | `remote/connectVault.ts` | The daemon's side of the private vault port |
 | `remote/network.ts` | Notices another address or a resumed computer, so links are dialed again at once |
 | `server/connect.ts` | One phone's socket: grant, Noise channel, renewal in place, text ping, redial and backoff |
 
 **Rules**
-- 401 ends the account on this computer, 410 ends one phone, 402 waits for a subscription. After any other failure the
+- 401 ends the account on this computer, 410 ends one phone, 402 waits for a subscription. Then Connect is asked once
+  what it needs, because one phone without a place gets a 402 too. After any other failure the
   pairing stays and the link tries again. A 410 is followed by one account request, because a recovery on another
   computer also ends the routes.
 - Removing a phone ends its authority here first. The relay is told afterwards and again until it answers. Other
@@ -350,7 +357,8 @@ Test with `packages/daemon/test/support/connectRelay.ts` (a relay and a phone on
 
 ## Account
 
-Optional. Nothing is read, sent or written before the window calls one of its methods. The UI says nothing about accounts
+Optional. Nothing is read, sent or written before the window calls one of its methods, unless this computer uses the
+account's subscription or Connect says that it needs one (see below). The UI says nothing about accounts
 until `available`, unless something of a sign-in is on this computer.
 
 1. `account.refresh` (Settings or its Account page was opened) reads the public list of open apps, at most once an hour.
@@ -381,7 +389,7 @@ until `available`, unless something of a sign-in is on this computer.
 - What is saved is opened, replaced and removed in turns (`#inTurn`). Closing finishes a save and a sign-out that have begun
   and throws away everything else.
 - Never put the session, verifier, code or account ID in a log, error, event, status or argument. Only the link goes to
-  the window. The account ID is checked and not kept.
+  the window. The account ID is sealed with the session and stays in the daemon: devices are named with it.
 - Signing out tells the service once, at once if the session is known, and removes the session here. Meanwhile the status is
   `leaving`. If the disk refuses, the call fails and the status stays `leaving` and `stuck`, for every window, until a later
   write removed it. The next refresh, sign-in or sign-out tries that without opening it, and a sign-in is refused if the
@@ -392,16 +400,16 @@ until `available`, unless something of a sign-in is on this computer.
   401 again at the next question, and that is enough, so the window is not told about it.
 - Closing waits for the disk at most 3 seconds altogether, and then at most 1.5 seconds for the service to hear of a
   sign-out. The desktop app gives the daemon 5.
-- The service is asked about a session only from `account.refresh`, when the last good answer is a day old. Failures in a
+- The service is asked about a session only from `account.refresh` (and once by a version that did not keep the account ID), when the last good answer is a day old. Failures in a
   row pause it for 1, 5 and 30 minutes, then a day, also across restarts. Each pause begins when the answer came, however
   long the disk then takes, or with the question if none came before the app closed. A clock that went back starts it
   anew. Only its own 401 with `session` signs out. Questions at once share the one for the list, and the one about the account if it is about the same session.
 - New details and the time of their answer are saved in one write. If that fails, the window shows them until the app
   closes, `stale` and with the time of the last saved answer, and the service is asked again after a day.
   A disk that refuses that note too does not keep the pause, so after a restart the service can be asked sooner.
-- In `account.json` the session, the address (masked by the service) and the way are sealed together. Not sealed: the times
+- In `account.json` the session, the address (masked by the service), the way and the account ID are sealed together. Not sealed: the times
   of the last questions and answers, the failures in a row, and whether the public list names this app (`list.open`, so
-  that `available` is known without asking).
+  that `available` is known without asking) and that something is sold (`list.selling`, only if so).
 - `account.changed` comes after the state it is about, and once when `available` changes, whatever changed it.
 - Whether the list has to be asked for is decided in the turn that notes the question, after the file was read if that is
   possible at all. What a disk gives late counts for that and for the account in the same look.
@@ -419,6 +427,30 @@ until `available`, unless something of a sign-in is on this computer.
   Sign out are always there). A bad time or count never costs the session.
 - Only the installed desktop app keeps the file: it starts the daemon with `--keep-account`. An unpackaged Electron shell
   shares its folder, so that daemon keeps everything in memory. A daemon on plain Node (`npm run dev`) has no account.
+
+### The subscription
+
+Connect can need a subscription of the account, for three devices, computers and phones together. Nothing is asked, kept or
+shown about one while the public list does not say that something is sold. Everything about money happens on the website:
+`account.subscribe` returns the page, with a mark that tells it which account this computer has.
+
+- The daemon asks the account service for a proof and brings it to Connect. Connect keeps it until it ends, so nobody is cut
+  off because a service is silent. Only the service's own word says that nothing is paid. Everything else is a pause that grows
+  to an hour, and the window hears `silent` and until when Connect works.
+- Every change of the phones that Connect gets is a new proof. What belongs to one proof never changes, also when it is sent
+  again. One request at a time.
+- Only a person adds a device: somebody subscribes or wants Connect here, pairs a phone, or says which device goes. When the
+  answer to an addition is lost, the list is read, and the addition is never sent again by itself.
+- A phone that has not said what it is called has a name that is made from its key. When it says it, the new name takes the
+  place of the other one, and only while the list still has that. A list without it is accepted.
+- A proof is replaced after about a day, and a shorter one half an hour before its end, counted by how long it lasts and not by
+  this computer's clock. The same end is not asked for again until it is over. Nothing is polled: a timer looks at the clock
+  every five minutes, because it stands still during sleep.
+- The window asks when somebody opens Settings (at most once an hour), presses Retry or comes back from the browser.
+- `<data folder's parent>/Cadre Device/device.json` names this computer, once for Cadre and Cadre Beta. It says nothing by itself.
+
+Test with `packages/daemon/test/support/soldService.ts` (the service in the process, on a made-up clock) and
+`account-connect.test.ts` (with the real Connect module).
 
 Test with `packages/daemon/test/support/accountService.ts` (the service and a browser on loopback). Never test against
 the deployed service. `accountExamples.ts` holds the agreed examples. With the service's own example files at hand, set

@@ -1,11 +1,11 @@
-import { APP_NAME, type ConnectStatus, type RemoteProviderId, SUBSCRIPTION_DEVICES } from '@aieditor/shared';
+import { APP_NAME, type ConnectStatus, type RemoteProviderId } from '@aieditor/shared';
 import { useRef, useState } from 'react';
 import { useAction } from '../../api/action.ts';
 import { SettingsGroup, SettingsRow } from '../../design/layout.tsx';
 import { ConfirmModal } from '../../design/Modal.tsx';
 import { useSubscription } from '../../domains/account/data.ts';
 import { ReplaceDevice } from '../../domains/account/ReplaceDevice.tsx';
-import { pairStep } from '../../domains/account/subscriptionLogic.ts';
+import { newPhone, pairStep } from '../../domains/account/subscriptionLogic.ts';
 import { useConnect, useRemoteStatus } from '../../domains/remote/data.ts';
 import { useApp } from '../../state/app.tsx';
 import { Subscription } from './ConnectSettings.tsx';
@@ -135,25 +135,17 @@ export function PairConnect({
   );
 }
 
-/** The phone that was just paired is a fourth device: which one goes? Asked once. Afterwards Settings says it. */
+/**
+ * The phone that was just paired is a fourth device: which one goes? Asked once, because whatever goes waits for a place
+ * from then on too. Afterwards Settings says it.
+ */
 function NewPhone() {
   const { sub } = useSubscription();
-  /** The ones that waited before this one came, or that somebody was asked about. */
-  const before = useRef<Set<string>>(undefined);
-  const [, asked] = useState(0);
+  /** The ones that waited before this one came. */
+  const before = useRef<string[]>(undefined);
+  const [asked, setAsked] = useState(false);
   if (!sub) return null;
-  before.current ??= new Set(sub.waiting.map(({ deviceId }) => deviceId));
-  const phone = sub.place ? sub.waiting.find(({ deviceId }) => !before.current?.has(deviceId)) : undefined;
-  if (!phone || sub.devices.length < SUBSCRIPTION_DEVICES) return null;
-  return (
-    <ReplaceDevice
-      key={phone.deviceId}
-      sub={sub}
-      phone={phone}
-      onClose={() => {
-        before.current?.add(phone.deviceId);
-        asked((n) => n + 1);
-      }}
-    />
-  );
+  before.current ??= sub.waiting.map(({ deviceId }) => deviceId);
+  const phone = asked ? undefined : newPhone(sub, before.current);
+  return phone ? <ReplaceDevice sub={sub} phone={phone} onClose={() => setAsked(true)} /> : null;
 }

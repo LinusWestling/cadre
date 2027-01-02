@@ -54,6 +54,8 @@ export async function fakeRelay() {
     down: false,
     /** Phones get through only with a proof of the account's subscription. */
     account: false,
+    /** A phone that was just paired gets through without a place, so that it can be given one. */
+    firstHour: true,
     /** Change or delay a reply. Undefined keeps the real one. */
     reply: undefined as
       | ((operation: string, real: Reply) => Reply | undefined | Promise<Reply | undefined>)
@@ -146,7 +148,8 @@ export async function fakeRelay() {
       return { status: 200, body: { ok: true } };
     }
     if (!route.confirmed) return { status: 409 };
-    if (state.account && !good?.routes.includes(route.id)) return { status: 402 };
+    if (state.account && !(good && (state.firstHour || good.routes.includes(route.id))))
+      return { status: 402 };
     if (operation === 'renew') return { status: 200, body: { expiresAt: Date.now() + 3_600_000 } };
     const grant = `${object}.${secret()}`;
     grants.set(grant, { role: role === 'phone' ? 'phone' : 'desktop', route: route.id });

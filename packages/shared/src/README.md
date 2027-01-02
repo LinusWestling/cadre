@@ -29,7 +29,7 @@ workspace code. Domain data and wire contracts live here; product behavior stays
 
 | File | Purpose / key exports |
 |---|---|
-| `account.ts` | The optional account as the desktop window sees it: `AccountStatus`, `ACCOUNT_WAYS`, and the website (`ACCOUNT_ORIGIN`, `ACCOUNT_DELETE_URL`). |
+| `account.ts` | The optional account as the desktop window sees it: `AccountStatus`, `ACCOUNT_WAYS`, and the website (`ACCOUNT_ORIGIN`, `ACCOUNT_DELETE_URL`, `ACCOUNT_PAGE_URL`). Its subscription and devices: `AccountSubscription`. |
 | `agents.ts` | Provider/backend ids, approval modes, backend/model metadata, sessions (including wait and completion timestamps), chat items, tool formatting. |
 | `approvals.ts` | Permissions, AskUserQuestion answers, spawn requests, hub messages and session-limit overrides. |
 | `desktop.ts` | Electron bridge contracts for appearance, updates and menu events, plus daemon-to-Electron keep-awake and login messages. |
@@ -56,7 +56,7 @@ owning table, then register its handler in the matching daemon module. `methods.
 | `def.ts` | `MethodDef`, `Access` and the `def` helper. |
 | `schemas.ts` | Shared strict schemas for ids, paths, refs, providers, backends and modes. |
 | `app.ts` | `appMethods`: app information and event subscription. |
-| `account.ts` | `accountMethods`: status, refresh, sign-in link, and the end of one sign-in by its number (cancel and sign-out). Desktop only. |
+| `account.ts` | `accountMethods`: status, refresh, sign-in link, and the end of one sign-in by its number (cancel and sign-out). The subscription: read, check, the page to subscribe, add and remove a device. Desktop only. |
 | `repos.ts` | `repoMethods`: recent/open/get/children/forget and first-run discovery/init. |
 | `git.ts` | `gitMethods`: status, diff, review sources and type paths, staging, commits, refs, sync, stash, merge and conflicts. |
 | `worktrees.ts` | `worktreeMethods`: list/create/remove. |

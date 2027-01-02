@@ -94,6 +94,7 @@ it('does not ask for a subscription because one phone has no place', async () =>
   await c.ok('account.subscription.check');
   await through(1);
   relay.state.account = true;
+  relay.state.firstHour = false;
   const [phone] = await c.devices();
   const places = service.places.get(alice.user)!;
   await c.ok('account.devices.remove', { id: places[1]!.id });

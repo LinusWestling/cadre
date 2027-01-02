@@ -287,6 +287,10 @@ export function pairStep(
   return sub.state === 'unread' ? 'wait' : 'subscribe';
 }
 
+/** The phone that came after `before` and found all places taken. */
+export const newPhone = (sub: AccountSubscription, before: string[]): WaitingPhone | undefined =>
+  sub.place && full(sub) ? sub.waiting.find(({ deviceId }) => !before.includes(deviceId)) : undefined;
+
 const KINDS: Record<DeviceSystem, string> = {
   macos: 'Mac',
   windows: 'Windows computer',

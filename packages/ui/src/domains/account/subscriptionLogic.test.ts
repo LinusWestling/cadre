@@ -1,7 +1,14 @@
 import type { AccountStatus, AccountSubscription } from '@aieditor/shared';
 import { describe, expect, it } from 'vitest';
 import { added, bought, on, subscription, threeDevices } from '../../../test/support/subscription.ts';
-import { accountRows, connectRows, deviceRows, pairStep, signOutCosts } from './subscriptionLogic.ts';
+import {
+  accountRows,
+  connectRows,
+  deviceRows,
+  newPhone,
+  pairStep,
+  signOutCosts,
+} from './subscriptionLogic.ts';
 
 const now = on(6);
 /** Title, hint and buttons, as somebody reads them. */
@@ -161,6 +168,16 @@ describe('before the code for a phone', () => {
     const waiting = { state: 'waiting', number: 1, url: '', available: true } as AccountStatus;
     expect(pairStep(subscription(), waiting)).toBe('browser');
   });
+});
+
+it('asks about a phone that was just paired, if there is no place left for it', () => {
+  const phone = (deviceId: string) => ({ deviceId, name: deviceId, old: false });
+  const waiting = [phone('before'), phone('new')];
+  expect(newPhone(active({ waiting }), ['before'])?.deviceId).toBe('new');
+  expect(newPhone(active({ waiting }), ['before', 'new'])).toBeUndefined();
+  // With room it gets its place by itself. And without a place for the computer it would not help.
+  expect(newPhone(active({ waiting, devices: threeDevices.slice(0, 2) }), ['before'])).toBeUndefined();
+  expect(newPhone(active({ waiting, place: false }), ['before'])).toBeUndefined();
 });
 
 it('names the devices, and tells twins apart', () => {

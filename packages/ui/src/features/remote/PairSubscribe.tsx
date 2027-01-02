@@ -74,7 +74,12 @@ export function PairSubscribe({
           {here.sub?.state === 'out' && (
             <span>
               Already subscribed?{' '}
-              <button type="button" className="acc bare" disabled={signingIn} onClick={() => void signIn()}>
+              <button
+                type="button"
+                className="bare pair-signin"
+                disabled={signingIn}
+                onClick={() => void signIn()}
+              >
                 Sign in
               </button>
             </span>
@@ -142,7 +147,14 @@ export function PairSubscribe({
     replace: { title: '', body: null, buttons: null },
   }[step];
   return (
-    <Modal title={view.title} size="s" onClose={onClose} testId={`pair-${step}`} footer={view.buttons}>
+    <Modal
+      title={view.title}
+      origin={null}
+      size="s"
+      onClose={onClose}
+      testId={`pair-${step}`}
+      footer={view.buttons}
+    >
       <div className="t2 sm" role="status">
         {view.body}
       </div>
