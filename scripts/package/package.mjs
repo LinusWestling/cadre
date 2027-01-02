@@ -125,6 +125,23 @@ try {
 } finally {
   if (sourceMapsDir) rmSync(sourceMapsDir, { recursive: true, force: true });
 }
+if (target === 'win-store') {
+  run(
+    'dotnet',
+    [
+      'build',
+      'store',
+      '-c',
+      'Release',
+      '--artifacts-path',
+      path.join(desktop, 'build/store-artifacts'),
+      '-o',
+      'build/store',
+    ],
+    desktop,
+  );
+  process.env[app.envVar('STORE_PACKAGE')] = '1';
+}
 // electron-builder's own CLI script, run by this Node: no .cmd shim, so no shell and no quoting on any OS.
 const builder = path.join(root, 'node_modules/electron-builder/cli.js');
 run(

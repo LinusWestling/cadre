@@ -8,6 +8,8 @@ on:
       - .github/workflows/windows-store.yml
       - scripts/package/builder-config.mjs
       - scripts/package/package.mjs
+      - apps/desktop/store/**
+      - apps/desktop/src/storeUpdate.ts
 
 permissions:
   contents: read
@@ -52,6 +54,9 @@ jobs:
           if ($files.Count -ne 1) { throw "Expected one Store package" }
           $zip = [IO.Compression.ZipFile]::OpenRead($files[0].FullName)
           try {
+            if (!($zip.Entries | Where-Object { $_.FullName -match '(^|/)resources/store/StoreUpdate.exe$' })) {
+              throw "Store update helper missing"
+            }
             $manifest = [xml]::new()
             $manifest.Load($zip.GetEntry('AppxManifest.xml').Open())
             $identity = $manifest.Package.Identity

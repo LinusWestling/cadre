@@ -36,6 +36,7 @@ async function startMain() {
       state: () => ({ state: 'none' }),
       check: vi.fn(),
       start: vi.fn(),
+      stop: vi.fn(),
       activity: vi.fn(),
       restart: vi.fn(),
     },

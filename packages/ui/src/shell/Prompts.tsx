@@ -200,7 +200,7 @@ export function UpdateChip() {
   );
 }
 
-/** sh-update: macOS and Linux. Because quitting stops everything (D14), the default is to restart when idle. */
+/** sh-update: desktop. Because quitting stops everything (D14), the default is to restart when idle. */
 export function UpdatePrompt() {
   const { update } = useOverlays();
   const u = useUpdate();
@@ -235,6 +235,7 @@ export function UpdatePrompt() {
   useEscape(close, update);
   if (!update) return null;
   const ready = u.state === 'downloaded';
+  const store = u.state === 'store';
   const installed = desktop?.appVersion ?? api.app?.version;
   const notes = ready ? parseUpdateNotes(u.notes, u.releasesUrl) : [];
   const compareUrl = ready ? updateCompareUrl(u.releasesUrl, installed, u.version) : undefined;
@@ -244,28 +245,34 @@ export function UpdatePrompt() {
         <Glyph icon="download" size="l" />
         <div className="grow">
           <b>
-            {ready
-              ? `${APP_NAME} ${u.version} is ready`
-              : u.state === 'checking'
-                ? 'Checking for updates…'
-                : u.state === 'available'
-                  ? `${APP_NAME} ${u.version} is downloading`
-                  : u.state === 'error'
-                    ? 'Could not get the update'
-                    : u.state === 'off'
-                      ? 'This build does not update itself'
-                      : `${APP_NAME} is up to date`}
+            {store
+              ? `A ${APP_NAME} update is available`
+              : ready
+                ? `${APP_NAME} ${u.version} is ready`
+                : u.state === 'checking'
+                  ? 'Checking for updates…'
+                  : u.state === 'available'
+                    ? `${APP_NAME} ${u.version} is downloading`
+                    : u.state === 'error'
+                      ? 'Could not get the update'
+                      : u.state === 'off'
+                        ? 'This build does not update itself'
+                        : `${APP_NAME} is up to date`}
           </b>
           <div className="t3 xs">
-            {ready
-              ? updateSummary(u.notes, installed)
-              : u.state === 'error'
-                ? u.releasesUrl
-                  ? `You’re on ${desktop?.appVersion ?? api.app?.version}. ${APP_NAME} tries again by itself, or download the latest from GitHub Releases.`
-                  : u.error
-                : u.state === 'off'
-                  ? `You’re on ${desktop?.appVersion ?? api.app?.version} (${u.reason}). Rebuild it from the latest checkout, or install ${APP_NAME} from GitHub Releases to get updates.`
-                  : `You’re on ${desktop?.appVersion ?? api.app?.version}`}
+            {store
+              ? u.installing
+                ? 'Waiting for Microsoft Store…'
+                : 'Microsoft Store will ask before installing.'
+              : ready
+                ? updateSummary(u.notes, installed)
+                : u.state === 'error'
+                  ? u.releasesUrl
+                    ? `You’re on ${desktop?.appVersion ?? api.app?.version}. ${APP_NAME} tries again by itself, or download the latest from GitHub Releases.`
+                    : u.error
+                  : u.state === 'off'
+                    ? `You’re on ${desktop?.appVersion ?? api.app?.version} (${u.reason}). Rebuild it from the latest checkout, or install ${APP_NAME} from GitHub Releases to get updates.`
+                    : `You’re on ${desktop?.appVersion ?? api.app?.version}`}
           </div>
         </div>
       </div>
@@ -303,10 +310,10 @@ export function UpdatePrompt() {
           Full changelog
         </a>
       )}
-      {ready && u.installError && (
+      {(ready || store) && u.installError && (
         <div className="card pad t2 xs">Could not install the update: {u.installError}</div>
       )}
-      {ready && (
+      {(ready || store) && (
         <div className="card pad t2 xs">
           {whenIdle && 'The app restarts once no session is running. '}
           Restarting stops {busy?.sessions ?? 0} running session{busy?.sessions === 1 ? '' : 's'} and any dev
@@ -314,7 +321,16 @@ export function UpdatePrompt() {
         </div>
       )}
       <div className="acts">
-        {ready ? (
+        {store ? (
+          <button
+            type="button"
+            className="btn pri"
+            disabled={u.installing}
+            onClick={() => desktop?.restartForUpdate()}
+          >
+            {u.installing ? 'Updating…' : 'Update with Microsoft Store'}
+          </button>
+        ) : ready ? (
           <>
             <button
               type="button"

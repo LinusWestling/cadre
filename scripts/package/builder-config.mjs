@@ -100,6 +100,7 @@ export function buildConfig(app, { env = process.env, version, electronVersion, 
     directories: { output: 'release', buildResources: 'resources' },
     files: ['build/app/**', 'package.json'],
     extraResources: [
+      ...(env[envVar('STORE_PACKAGE')] === '1' ? [{ from: 'build/store', to: 'store' }] : []),
       { from: '../../packages/ui/dist', to: 'ui', filter: ['**/*', '!**/*.map'] },
       // The bundled daemon (utilityProcess entry). Mock agents are deliberately NOT shipped.
       { from: 'build/daemon', to: 'daemon' },
